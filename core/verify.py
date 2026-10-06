@@ -194,6 +194,34 @@ def _r_vsync_off(hw_, spec):
             "меньше задержка ввода")
 
 
+@rule("monitor_hz")
+def _r_monitor(hw_, spec):
+    """
+    Частота монитора.
+
+    Это, вероятно, САМЫЙ частый случай «у меня низкий FPS»:
+    монитор умеет 144 Гц, а Windows выставила 60. Никакие твики
+    не помогут — кадры просто не выводятся на экран.
+    """
+    from . import display as _d
+
+    try:
+        c = _d.check()
+    except Exception as e:
+        return ("unknown", f"Не удалось прочитать настройки экрана: {e}", "")
+
+    if c["status"] == "unknown":
+        return ("unknown", c.get("reason", ""), "")
+
+    if c["status"] == "ok":
+        return ("ok",
+                f"{c['resolution']} @ {c['current']} Гц — максимум для "
+                f"этого монитора. Частота выставлена правильно.",
+                "")
+
+    return ("risk", c["reason"], c["gain"])
+
+
 @rule("expo")
 def _r_expo(hw_, spec):
     """Главная проверка — сколько РЕАЛЬНО выиграешь."""

@@ -24,6 +24,7 @@ from .widgets import Card, PrimaryButton, LineButton, SectionTitle, ToggleSwitch
 
 from core import reg, nvidia_profiles as np, nvidia_tweaks as nv
 from core import verify
+from core import display
 
 
 GFX = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
@@ -516,6 +517,8 @@ class EasyTab(QWidget):
     def __init__(self):
         super().__init__()
         self._rows = []
+        self._mon_layout = None
+        self._monitor_card = None
         self._init_ui()
 
     def _init_ui(self):
@@ -554,6 +557,10 @@ class EasyTab(QWidget):
             """)
             lay.addWidget(warn)
 
+        lay.addWidget(SectionTitle("Монитор — проверь первым"))
+        self._monitor_card = self._build_monitor()
+        lay.addWidget(self._monitor_card)
+
         lay.addWidget(SectionTitle("Видеокарта — отклик и FPS"))
         for key in ("power_max", "low_latency", "hags", "tdr"):
             lay.addWidget(self._add_row(lay, key))
@@ -581,6 +588,137 @@ class EasyTab(QWidget):
         lay.addWidget(row)
         self._rows.append(row)
         return row
+
+    def _build_monitor(self) -> QWidget:
+        """
+        Частота монитора — самая частая причина «низкого FPS».
+
+        Если Windows выставила 60 Гц, а монитор умеет 144, никакие
+        твики не помогут: кадры просто не доходят до экрана.
+        """
+        card = Card()
+        self._mon_layout = QVBoxLayout(card)
+        self._mon_layout.setContentsMargins(16, 12, 16, 12)
+        self._mon_layout.setSpacing(8)
+        self._monitor_card = card
+        self._fill_monitor()
+        return card
+
+    def _fill_monitor(self):
+        """Заполняет карточку актуальными данными о частоте."""
+        lay = self._mon_layout
+        # очищаем
+        while lay.count():
+            it = lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.deleteLater()
+
+        head = QHBoxLayout()
+        t = QLabel("🖥  Частота монитора")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        head.addWidget(t)
+        head.addStretch()
+
+        info = None
+        try:
+            info = display.check()
+        except Exception as e:
+            print(f"[easy] monitor: {e}")
+
+        if info and info.get("current"):
+            badge = f"{info['current']} / {info['max']} Гц"
+            color = {"ok": theme.SUCCESS,
+                     "limited": theme.WARNING,
+                     "risk": theme.DANGER}.get(info["status"], theme.TEXT_DIM)
+            lbl = QLabel(badge)
+            lbl.setStyleSheet(f"""
+                color: {color};
+                font-size: {theme.FONT_MAIN}px;
+                font-weight: 700;
+                background: transparent;
+            """)
+            head.addWidget(lbl)
+        lay.addLayout(head)
+
+        if not info or info.get("status") == "unknown":
+            d = QLabel(info.get("reason", "Не удалось прочитать настройки экрана")
+                       if info else "Не удалось прочитать настройки экрана")
+            d.setWordWrap(True)
+            d.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: 11px;
+                background: transparent;
+            """)
+            lay.addWidget(d)
+            return
+
+        d = QLabel(info["reason"])
+        d.setWordWrap(True)
+        d.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        lay.addWidget(d)
+
+        if info.get("gain"):
+            g = QLabel(f"{info['icon']} {info['gain']}")
+            g.setWordWrap(True)
+            g.setStyleSheet(f"""
+                color: {theme.WARNING};
+                font-size: 11px;
+                font-weight: 600;
+                background: transparent;
+            """)
+            lay.addWidget(g)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+
+        if info["status"] != "ok" and info.get("max", 0) > info.get("current", 0):
+            btn = PrimaryButton(f"⚡  Поставить {info['max']} Гц")
+            btn.setMinimumHeight(36)
+            btn.clicked.connect(
+                lambda _, hz=info["max"]: self._set_hz(hz))
+            row.addWidget(btn)
+
+        btn_open = LineButton("⚙  Параметры Windows")
+        btn_open.setMinimumHeight(36)
+        btn_open.clicked.connect(display.open_display_settings)
+        row.addWidget(btn_open)
+
+        row.addStretch()
+        lay.addLayout(row)
+
+    def _set_hz(self, hz: int):
+        """Переключает частоту монитора."""
+        reply = QMessageBox.question(
+            self, "Изменить частоту монитора?",
+            f"Переключить на {hz} Гц?\n\n"
+            "Экран моргнёт на секунду. Если картинка станет чёрной — "
+            "подожди 10 секунд, Windows вернёт предыдущую частоту сама.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        ok = display.set_hz(hz)
+        self._fill_monitor()
+
+        if ok:
+            self._toast(f"Частота переключена на {hz} Гц")
+        else:
+            QMessageBox.warning(
+                self, "Не получилось",
+                f"Частота {hz} Гц не поддерживается или драйвер "
+                "не дал переключить. Выбери частоту вручную в настройках.")
 
     def _build_top(self) -> QWidget:
         card = Card()
@@ -713,3 +851,9 @@ class EasyTab(QWidget):
                 row._refresh()
             except Exception:
                 pass
+        # Частота монитора могла измениться — перечитываем
+        try:
+            if self._mon_layout is not None:
+                self._fill_monitor()
+        except Exception as e:
+            print(f"[easy] monitor refresh: {e}")
