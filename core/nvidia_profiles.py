@@ -125,7 +125,6 @@ PARAMETERS = {
                 "электричество.",
         "default": 0,
         "risk": "none",
-        "auto_hz": True,   # можно подставить частоту монитора одной кнопкой
     },
     "3D_VSync": {
         "group": "Частота кадров",
@@ -431,27 +430,6 @@ PRESETS = {
         },
     },
 }
-
-
-def suggested_fps_cap() -> int:
-    """
-    Рекомендуемый потолок FPS под монитор пользователя.
-
-    Правило простое и общеизвестное:
-      • VSync выключен  → ставим частоту монитора (144)
-      • VSync включён   → ставим частоту монитора минус 3 (141),
-                        чтобы избежать типичной проблемы с tearing
-    Если частоту прочитать не удалось — возвращаем 0 (без ограничения),
-    потому что угадывать опаснее, чем не ограничивать.
-    """
-    try:
-        from . import display
-        hz = display.max_hz_for()
-        if not hz or hz < 30:
-            return 0
-        return max(1, hz - 3 if hz >= 60 else hz)
-    except Exception:
-        return 0
 
 
 def apply_preset(preset_id: str, card_key: str = None) -> dict:
