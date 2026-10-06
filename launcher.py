@@ -108,15 +108,22 @@ def check_bypass_guard(log, parent=None):
         log.error(f"bypass check: {e}", e)
 
 
-def _apply_chosen_profile(profile_id: str, log):
+def _remember_chosen_profile(profile_id: str, log):
+    """
+    Только запоминает выбор профиля. НИЧЕГО не применяет.
+
+    Раньше здесь вызывался profiles.apply_profile(), и визард
+    молча применял сотню твиков при первом запуске — система
+    могла остаться в нерабочем состоянии. Теперь применение
+    возможно только вручную: кнопкой «Применить ВСЁ» или
+    отдельным тумблером, с бэкапом и возможностью отката.
+    """
     if not profile_id:
         return
     try:
         from core import profiles
-        log.info(f"[onboarding] применяю профиль: {profile_id}")
-        result = profiles.apply_profile(profile_id)
-        ok = len(result.get("ok", []))
-        log.info(f"[onboarding] профиль применён, модулей: {ok}")
+        profiles.set_active_profile(profile_id)
+        log.info(f"[onboarding] профиль сохранён как активный (не применён): {profile_id}")
 
         try:
             from core import discord_rpc
@@ -124,7 +131,7 @@ def _apply_chosen_profile(profile_id: str, log):
         except Exception:
             pass
     except Exception as e:
-        log.error(f"[onboarding] apply profile: {e}", e)
+        log.error(f"[onboarding] remember profile: {e}", e)
 
 
 def main():
@@ -237,8 +244,10 @@ def main():
             refs["onboarding"] = wizard
 
             def on_done(profile_id: str):
-                log.info(f"[onboarding] выбран профиль: {profile_id}")
-                _apply_chosen_profile(profile_id, log)
+                # Профиль только запоминается. НИЧЕГО не применяется
+                # автоматически — иначе первый запуск молча меняет
+                # систему на сотню твиков. Применять вручную.
+                _remember_chosen_profile(profile_id, log)
                 QTimer.singleShot(100, open_main)
 
             wizard.profile_chosen.connect(on_done)

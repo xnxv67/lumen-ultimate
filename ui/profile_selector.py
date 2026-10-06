@@ -7,11 +7,41 @@ from PyQt6.QtWidgets import (
     QWidget, QPushButton, QMenu, QMessageBox,
     QHBoxLayout, QProgressDialog, QApplication
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QThread, QObject
 from PyQt6.QtGui import QAction
 
 from . import theme
 from core import profiles as _profiles
+
+
+class _ApplyWorker(QObject):
+    """
+    Применение профиля в фоновом потоке.
+
+    Раньше profiles.apply_profile() вызывался прямо из GUI-потока,
+    из-за чего окно 15-30 секунд висело как «Не отвечает» — пока
+    крутятся реестр, powercfg и netsh. Теперь UI живёт, прогресс
+    обновляется, окно можно свернуть.
+    """
+
+    progress = pyqtSignal(str, int, int)
+    finished = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def __init__(self, profile_id: str):
+        super().__init__()
+        self._profile_id = profile_id
+
+    def run(self):
+        try:
+            def cb(name, i, total):
+                self.progress.emit(name, i, total)
+
+            result = _profiles.apply_profile(self._profile_id,
+                                             progress_callback=cb)
+            self.finished.emit(result)
+        except Exception as e:
+            self.failed.emit(str(e))
 
 
 class ProfileSelector(QWidget):
@@ -118,54 +148,67 @@ class ProfileSelector(QWidget):
             f"{p['label']}\n\n{p['description']}\n\n"
             "Применить сейчас?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
+            # по умолчанию «Нет» — случайный Enter не должен менять систему
+            QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
 
         prog = self._make_progress("Применение профиля...")
 
-        def cb(name, i, total):
-            if prog.wasCanceled():
-                return
+        worker = _ApplyWorker(profile_id)
+        thread = QThread(self)
+        worker.moveToThread(thread)
+
+        def on_progress(name, i, total):
             t = max(1, total)
-            pct = int((i / t) * 100)
-            prog.setValue(pct)
+            prog.setValue(int((i / t) * 100))
             prog.setLabelText(f"Применение: {name}...")
-            QApplication.processEvents()
 
-        try:
-            result = _profiles.apply_profile(profile_id, progress_callback=cb)
-        except Exception as e:
+        def on_done(result):
+            prog.setValue(100)
             prog.close()
-            QMessageBox.warning(self, "Ошибка", str(e))
-            return
+            thread.quit()
 
-        prog.setValue(100)
-        QApplication.processEvents()
-        prog.close()
+            try:
+                from core import discord_rpc
+                discord_rpc.update_from_profile(profile_id)
+            except Exception:
+                pass
 
-        try:
-            from core import discord_rpc
-            discord_rpc.update_from_profile(profile_id)
-        except Exception:
-            pass
+            p = _profiles.PROFILES[profile_id]
+            ok = len(result.get("ok", []))
+            errs = result.get("errors", [])
+            fixed = result.get("bypass_fixed", [])
 
-        ok = len(result.get("ok", []))
-        errs = result.get("errors", [])
-        fixed = result.get("bypass_fixed", [])
+            msg = f"{p['label']}\n\nПрименено модулей: {ok}"
+            if fixed:
+                msg += f"\n\n🛡  Обход блокировок: восстановлено {len(fixed)} параметров"
+            if errs:
+                msg += f"\n\n⚠  Ошибок: {len(errs)}"
+                msg += "\n" + "\n".join(f"  • {e[0]}: {e[1][:60]}" for e in errs[:5])
 
-        msg = f"{p['label']}\n\nПрименено модулей: {ok}"
-        if fixed:
-            msg += f"\n\n🛡  Обход блокировок: восстановлено {len(fixed)} параметров"
-        if errs:
-            msg += f"\n\n⚠  Ошибок: {len(errs)}"
-            msg += "\n" + "\n".join(f"  • {e[0]}: {e[1][:60]}" for e in errs[:5])
+            QMessageBox.information(self, "Профиль применён", msg)
 
-        QMessageBox.information(self, "Профиль применён", msg)
+            self._refresh_label()
+            self.profile_applied.emit(profile_id)
 
-        self._refresh_label()
-        self.profile_applied.emit(profile_id)
+        def on_failed(err):
+            prog.close()
+            thread.quit()
+            QMessageBox.warning(self, "Ошибка", err)
+
+        worker.progress.connect(on_progress)
+        worker.finished.connect(on_done)
+        worker.failed.connect(on_failed)
+        thread.started.connect(worker.run)
+        thread.finished.connect(worker.deleteLater)
+
+        # держим ссылки, иначе сборщик удалит объект до конца работы
+        self._thread = thread
+        self._worker = worker
+
+        thread.start()
 
     def _revert(self):
         reply = QMessageBox.question(
