@@ -2,7 +2,7 @@
 core/reg.py
 Общий тонкий слой над winreg для Ultimate-модулей.
 
-Существует, чтобы nvidia_tweaks / bios_tweaks / ultimate_tweaks не тащили
+Существует, чтобы nvidia_tweaks и другие Ultimate-модули не тащили
 по копии _ps_reg_set из gpu_tweaks и game_booster (там их уже три копии).
 
 Формат везде одинаковый:

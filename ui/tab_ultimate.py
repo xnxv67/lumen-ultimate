@@ -22,7 +22,6 @@ from .widgets import (
 )
 
 from core import nvidia_tweaks as nv
-from core import bios_tweaks as bios
 from core import game_booster_ultimate as booster
 from core import game_profiles as gprof
 from core import scheduler as sched
@@ -122,7 +121,6 @@ class UltimateTab(QWidget):
         lay.setSpacing(10)
 
         self._section_nvidia(lay)
-        self._section_bios(lay)
         self._section_core(lay)
         self._section_games(lay)
         self._section_scheduler(lay)
@@ -440,78 +438,6 @@ class UltimateTab(QWidget):
                 self._toast(res["msg"])
             else:
                 QMessageBox.information(self, "Недоступно", res.get("msg", ""))
-
-    # ---- секция BIOS ----
-    def _section_bios(self, lay):
-        lay.addWidget(SectionTitle("🏠  BIOS и материнка"))
-
-        st = bios.status()
-        card = Card()
-        v = QVBoxLayout(card)
-        v.setContentsMargins(16, 12, 16, 12)
-        v.setSpacing(8)
-
-        t = QLabel(f"{st['board']}  ·  BIOS {st['bios_version']}")
-        t.setStyleSheet(f"""
-            color: {theme.TEXT};
-            font-size: {theme.FONT_MAIN}px;
-            font-weight: 600;
-            background: transparent;
-        """)
-        v.addWidget(t)
-
-        d = QLabel(st["cpu"])
-        d.setStyleSheet(f"""
-            color: {theme.TEXT_MUTED};
-            font-size: 11px;
-            background: transparent;
-        """)
-        v.addWidget(d)
-
-        warn = QLabel(
-            "Windows не может безопасно менять BIOS. Вместо рискованных "
-            "правок Ultimate готовит точную инструкцию с названиями пунктов "
-            "для твоей платы — открывай BIOS и включай по одному."
-        )
-        warn.setWordWrap(True)
-        warn.setStyleSheet(f"""
-            color: {theme.WARNING};
-            font-size: 11px;
-            background: transparent;
-        """)
-        v.addWidget(warn)
-
-        row = QHBoxLayout()
-        row.setSpacing(8)
-
-        btn_safe = PrimaryButton("📋  Инструкция (безопасные)")
-        btn_safe.clicked.connect(lambda: self._save_guide(True))
-        row.addWidget(btn_safe)
-
-        btn_all = LineButton("📋  Все настройки")
-        btn_all.clicked.connect(lambda: self._save_guide(False))
-        row.addWidget(btn_all)
-
-        row.addStretch()
-        v.addLayout(row)
-
-        lay.addWidget(card)
-
-    def _save_guide(self, safe_only: bool):
-        try:
-            path = bios.save_guide(
-                "bios_guide.md" if safe_only else "bios_guide_all.md"
-            )
-            reply = QMessageBox.information(
-                self, "Инструкция готова",
-                f"Сохранено:\n{path}\n\n"
-                f"В BIOS ищи: {bios._board_menu_hint()['how']}\n\n"
-                "Открыть папку?"
-            )
-            if reply == QMessageBox.StandardButton.Yes:
-                shell.Popen(f'explorer /select,"{path}"')
-        except Exception as e:
-            QMessageBox.warning(self, "Ошибка", str(e))
 
     # ---- секция игр ----
     def _section_games(self, lay):

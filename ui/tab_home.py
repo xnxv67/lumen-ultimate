@@ -168,14 +168,10 @@ class HomeTab(QWidget):
         )
         h.addWidget(w2, 1)
 
-        # --- 3. Разгон (BIOS) ---
-        w3 = self._action_card(
-            "🧬", "Разогнать (BIOS)",
-            "Частота памяти EXPO/XMP. Даёт самый большой прирост FPS. "
-            "Нужна перезагрузка",
-            "#a78bfa", lambda: self._bios_help(), "Инструкция",
-        )
-        h.addWidget(w3, 1)
+        # Карточка «Разогнать (BIOS)» удалена намеренно.
+        # BIOS из Windows не меняется — это физическое ограничение.
+        # Кнопка, которая не может ничего сделать, только вводит
+        # в заблуждение.
 
         return box
 
@@ -232,28 +228,6 @@ class HomeTab(QWidget):
 
         return card
 
-    def _bios_help(self):
-        """Открыть инструкцию по BIOS."""
-        from core import bios_tweaks as bios
-        from core import shell
-        try:
-            path = bios.save_guide()
-            reply = QMessageBox.question(
-                self, "Разгон через BIOS",
-                "Это настройка BIOS, а не Windows.\n"
-                "Такую настройку нельзя менять из программы — "
-                "нужно перезагрузиться и зайти в BIOS.\n\n"
-                f"Где искать: {bios._board_menu_hint()['how']}\n\n"
-                f"Инструкция сохранена:\n{path}\n\n"
-                "Открыть папку?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes
-            )
-            if reply == QMessageBox.StandardButton.Yes:
-                shell.Popen(f'explorer /select,"{path}"')
-        except Exception as e:
-            QMessageBox.warning(self, "Ошибка", str(e))
-
     # ---- легенда: что где меняется ----
     def _build_legend(self) -> QWidget:
         """
@@ -287,13 +261,14 @@ class HomeTab(QWidget):
             ("🛠", "Система",
              "Утилиты: очистка, автозагрузка, диагностика. Настройки не меняют.",
              "#fbbf24"),
-            ("🌟", "Ядро, BIOS, Игры",
-             "Ядро 0 — настройка Windows. BIOS — инструкция, "
-             "сам BIOS меняется при перезагрузке. Игры — профили.",
+            ("🌟", "Ядро и Игры",
+             "Изоляция ядра 0 и профили под игры. Только настройки "
+             "Windows — BIOS приложение не трогает.",
              "#a78bfa"),
-            ("⚠", "Опасные твики",
-             "Ломают VPN и обход блокировок. Не трогай без причины.",
-             "#ef4444"),
+            ("🌐", "Сеть и VPN",
+             "Ускоряют сеть, но ломают Zapret, Goodbye DPI и часть VPN. "
+             "Не включай, если пользуешься обходом.",
+             "#a78bfa"),
         ]
 
         for icon, name, desc, color in items:

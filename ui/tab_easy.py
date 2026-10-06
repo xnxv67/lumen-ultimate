@@ -23,7 +23,6 @@ from . import theme
 from .widgets import Card, PrimaryButton, LineButton, SectionTitle, ToggleSwitch
 
 from core import reg, nvidia_profiles as np, nvidia_tweaks as nv
-from core import bios_tweaks as bios
 from core import verify
 
 
@@ -506,26 +505,8 @@ class EasyRow(QFrame):
 
     def _open_manual(self):
         from core import shell
-
-        if self._key == "expo":
-            try:
-                path = bios.save_guide()
-                reply = QMessageBox.question(
-                    self, "EXPO/XMP — инструкция",
-                    "Это настройка BIOS, а не Windows.\n\n"
-                    f"Подробная инструкция сохранена:\n{path}\n\n"
-                    f"Где искать: {bios._board_menu_hint()['how']}\n\n"
-                    "Открыть папку с инструкцией?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.Yes
-                )
-                if reply == QMessageBox.StandardButton.Yes:
-                    shell.Popen(f'explorer /select,"{path}"')
-            except Exception as e:
-                QMessageBox.warning(self, "Ошибка", str(e))
-        else:
-            # Защитник: открываем его настройки исключений
-            shell.Popen("start ms-settings:privacy-windowsdefender")
+        # Открываем настройки Защитника, чтобы исключить папку с играми
+        shell.Popen("start ms-settings:privacy-windowsdefender")
 
 
 # ============================================================
