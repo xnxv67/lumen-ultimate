@@ -251,16 +251,91 @@ class MainWindow(QMainWindow):
         self.sidebar.set_active(index)
 
     def _show_master_apply(self):
+        # Кнопка «Применить ВСЁ» ведёт на БЕЗОПАСНЫЙ мастер.
+        # Старый MasterDialog применял 15 модулей подряд, включая
+        # сомнительные твики — для кнопки в топбаре это нельзя.
+        from core import safe_master
+
         reply = QMessageBox.question(
-            self, "Подтверждение",
-            "🔥 ПРИМЕНИТЬ ВСЕ ТВИКИ?\n\nПродолжить?",
+            self, "Оптимизировать систему?",
+            safe_master.risk_summary() + "\n\n"
+            "Создам точку отката перед изменениями.\n\n"
+            "Продолжить?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        d = MasterDialog(mode="apply", parent=self)
-        d.exec()
+
+        self._run_safe_in_background()
+
+    def _run_safe_in_background(self):
+        """Безопасное применение в фоновом потоке."""
+        from PyQt6.QtCore import QThread, QObject, pyqtSignal
+        from core import safe_master
+
+        class _W(QObject):
+            progress = pyqtSignal(str, int, int)
+            finished = pyqtSignal(dict)
+            failed = pyqtSignal(str)
+
+            def run(self):
+                try:
+                    def cb(n, i, t):
+                        self.progress.emit(n, i, t)
+                    self.finished.emit(
+                        safe_master.apply(progress_callback=cb))
+                except Exception as e:
+                    self.failed.emit(str(e))
+
+        prog = QProgressDialog("Подготовка...", "Отмена", 0, 100, self)
+        prog.setWindowTitle("Lumen Ultimate")
+        prog.setWindowModality(Qt.WindowModality.ApplicationModal)
+        prog.setMinimumDuration(0)
+        prog.setAutoClose(False)
+        prog.setAutoReset(False)
+        prog.setMinimumWidth(380)
+
+        worker = _W()
+        thread = QThread(self)
+        worker.moveToThread(thread)
+
+        def on_done(result):
+            prog.setValue(100)
+            prog.close()
+            thread.quit()
+            ok = len(result.get("ok", []))
+            errs = result.get("errors", [])
+            msg = f"Готово.\n\nВыполнено: {ok}"
+            if errs:
+                msg += f"\nОшибок: {len(errs)}"
+            if not safe_master.is_admin():
+                msg += "\n\nЧасть настроек не применилась — нет прав."
+            msg += "\n\nОткатить можно кнопкой «Отключить ВСЁ»."
+            QMessageBox.information(self, "Готово", msg)
+            cur = self.tabs.currentWidget()
+            if hasattr(cur, "refresh"):
+                try:
+                    cur.refresh()
+                except Exception:
+                    pass
+
+        def on_failed(err):
+            prog.close()
+            thread.quit()
+            QMessageBox.warning(self, "Ошибка", err)
+
+        worker.progress.connect(
+            lambda n, i, t: (prog.setValue(int((i / max(1, t)) * 100)),
+                             prog.setLabelText(n)))
+        worker.finished.connect(on_done)
+        worker.failed.connect(on_failed)
+        thread.started.connect(worker.run)
+        thread.finished.connect(worker.deleteLater)
+
+        self._safe_thread = thread
+        self._safe_worker = worker
+        thread.start()
 
     def _show_master_revert(self):
         reply = QMessageBox.question(

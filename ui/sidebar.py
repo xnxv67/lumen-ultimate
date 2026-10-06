@@ -230,13 +230,13 @@ class Sidebar(QFrame):
         layout.addSpacing(6)
 
         self.btn_master = SidebarButton("🔥", "Мастер")
-        self.btn_master._tab_index = 13
-        self.btn_master.clicked.connect(lambda: self.tab_selected.emit(13))
+        self.btn_master._tab_index = 14
+        self.btn_master.clicked.connect(lambda: self.tab_selected.emit(14))
         layout.addWidget(self.btn_master)
 
         self.btn_settings = SidebarButton("⚙️", "Настройки")
-        self.btn_settings._tab_index = 14
-        self.btn_settings.clicked.connect(lambda: self.tab_selected.emit(14))
+        self.btn_settings._tab_index = 15
+        self.btn_settings.clicked.connect(lambda: self.tab_selected.emit(15))
         layout.addWidget(self.btn_settings)
 
         layout.addStretch()
