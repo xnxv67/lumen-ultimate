@@ -633,7 +633,8 @@ class Onboarding(QDialog):
         except Exception as e:
             print(f"[onboarding] save settings: {e}")
 
-        self.profile_chosen.emit(self._chosen_profile)
+        # Сигнал один. Раньше слались и profile_chosen, и finished —
+        # оба вызывали open_main, и главное окно открывалось дважды.
         self.accept()
 
 

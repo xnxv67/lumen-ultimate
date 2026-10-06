@@ -180,7 +180,7 @@ def main():
         except Exception as e:
             log.error(f"create_original: {e}", e)
 
-    refs = {"window": None, "onboarding": None}
+    refs = {"window": None, "onboarding": None, "main_opened": False}
 
     def start_ultimate_services(log):
         """Фоновые потили Ultimate: бустер, монитор игр, планировщик."""
@@ -207,6 +207,12 @@ def main():
             log.error(f"[ultimate] scheduler: {e}", e)
 
     def open_main():
+        # Визард шлёт два сигнала (profile_chosen и finished), поэтому
+        # open_main вызывался дважды — открывалось второе окно поверх
+        # первого, а потом ещё и Discord запускался повторно.
+        if refs.get("main_opened"):
+            return
+        refs["main_opened"] = True
         try:
             log.info("Открываю главное окно...")
             window = MainWindow()
@@ -229,6 +235,7 @@ def main():
             log.error(f"open_main: {e}", e)
             import traceback
             traceback.print_exc()
+            refs["main_opened"] = False   # разрешаем повторную попытку
 
     def show_onboarding():
         try:
@@ -242,15 +249,6 @@ def main():
             log.info("[onboarding] показываю визард")
             wizard = Onboarding()
             refs["onboarding"] = wizard
-
-            def on_done(profile_id: str):
-                # Профиль только запоминается. НИЧЕГО не применяется
-                # автоматически — иначе первый запуск молча меняет
-                # систему на сотню твиков. Применять вручную.
-                _remember_chosen_profile(profile_id, log)
-                QTimer.singleShot(100, open_main)
-
-            wizard.profile_chosen.connect(on_done)
 
             wizard.finished.connect(
                 lambda res: QTimer.singleShot(100, open_main)
