@@ -26,7 +26,7 @@ class Onboarding(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Lumen — добро пожаловать")
+        self.setWindowTitle("Lumen Ultimate — добро пожаловать")
         self.setFixedSize(640, 520)
         self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self.setStyleSheet(f"""
@@ -426,6 +426,10 @@ class Onboarding(QDialog):
              True),
             ("aggressive", "🔥", "Агрессивный",
              "Максимум FPS. Может задеть MPO/HPET.",
+             False),
+            ("ultimate", "🌟", "ULTIMATE",
+             "Агрессивный + глубокая настройка NVIDIA "
+             "+ планировщик задач. Только в редакции Ultimate.",
              False),
         ]:
             card = self._make_profile_card(pid, emoji, title, desc, recommended)
