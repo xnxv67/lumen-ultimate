@@ -1,0 +1,631 @@
+"""
+ui/tab_easy.py  🌟 ULTIMATE
+«Простые настройки» — главный экран для обычного человека.
+
+Идея: не нужно знать, что такое HAGS или Low Latency.
+Крупный переключатель + объяснение простыми словами + кнопка.
+
+Каждая настройка описана тремя вещами:
+  • что делает
+  • сколько примерно даёт
+  • можно ли откатить
+
+Порядок — от самого безопасного к самому мощному.
+"""
+
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
+    QScrollArea, QMessageBox
+)
+from PyQt6.QtCore import Qt
+
+from . import theme
+from .widgets import Card, PrimaryButton, LineButton, SectionTitle, ToggleSwitch
+
+from core import reg, nvidia_profiles as np, nvidia_tweaks as nv
+from core import bios_tweaks as bios
+
+
+GFX = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
+
+
+# ============================================================
+# Каталог простых настроек
+# ============================================================
+# kind: 'nvidia' — параметр карты | 'global' — уровень Windows
+# value — что писать в реестр
+SIMPLE = {
+
+    # ---------- 1. Видеокарта: отклик ----------
+    "power_max": {
+        "emoji": "⚡",
+        "title": "Видеокарта на максимум",
+        "sub": "Карта не снижает частоты, даже когда ничего не происходит",
+        "gain": "+5–15% FPS",
+        "gain_kind": "fps",
+        "kind": "nvidia",
+        "param": "PowerMgt",
+        "value": 0,
+        "safe": True,
+        "reboot": False,
+    },
+    "low_latency": {
+        "emoji": "🎯",
+        "title": "Быстрый отклик (Low Latency Ultra)",
+        "sub": "Меньше задержка между нажатием и реакцией в игре",
+        "gain": "+2–5% FPS, отклик быстрее",
+        "gain_kind": "fps",
+        "kind": "nvidia",
+        "param": "LowLatencyMode",
+        "value": 2,
+        "safe": True,
+        "reboot": True,
+        "note": "Если кадры начнут дёргаться — просто выключи обратно.",
+    },
+    "hags": {
+        "emoji": "🧠",
+        "title": "Умный планировщик (HAGS)",
+        "sub": "Windows распределяет задачи с помощью видеокарты, а не только процессора",
+        "gain": "+3–8% FPS и ровнее",
+        "gain_kind": "fps",
+        "kind": "global",
+        "param": "HwSchMode",
+        "value": 2,
+        "safe": True,
+        "reboot": True,
+    },
+    "tdr": {
+        "emoji": "🛡",
+        "title": "Не вылетать из игр",
+        "sub": "Windows не перезагружает видеодрайвер при долгой нагрузке",
+        "gain": "защита от вылетов",
+        "gain_kind": "safe",
+        "kind": "global",
+        "param": "TdrDelay",
+        "value": 10,
+        "safe": True,
+        "reboot": True,
+    },
+
+    # ---------- 2. Честная плавность ----------
+    "no_lag": {
+        "emoji": "〰",
+        "title": "Плавнее в играх",
+        "sub": "Система не отвлекается на фоновые задачи, когда идёт игра",
+        "gain": "+1–3%, микрофризы реже",
+        "gain_kind": "smooth",
+        "kind": "nvidia",
+        "param": "EnablePreemption",
+        "value": 1,
+        "safe": True,
+        "reboot": False,
+    },
+    "vsync_off": {
+        "emoji": "🔓",
+        "title": "Без вертикальной синхронизации",
+        "sub": "Убирает задержку кадра. Только для шутеров",
+        "gain": "меньше задержка ввода",
+        "gain_kind": "smooth",
+        "kind": "nvidia",
+        "param": "3D_VSync",
+        "value": 0,
+        "safe": True,
+        "reboot": False,
+        "note": "В одиночных играх картинка может немного «дёргаться». "
+                "Если не играешь в шутеры — выключи.",
+    },
+
+    # ---------- 3. Память — самое важное ----------
+    "expo": {
+        "emoji": "🧬",
+        "title": "Разогнать память (EXPO/XMP)",
+        "sub": "Память работает на максимальной частоте вместо базовой",
+        "gain": "+10–20% FPS в тяжёлых играх",
+        "gain_kind": "hardware",
+        "kind": "bios",
+        "safe": False,
+        "manual": True,
+        "note": "Это настройка в BIOS, а не в Windows. "
+                "Нужно перезагрузиться. Самое большое ускорение, "
+                "которое можно получить бесплатно.",
+    },
+
+    # ---------- 4. Порядок ----------
+    "textures": {
+        "emoji": "🖼",
+        "title": "Качественные текстуры",
+        "sub": "Текстуры видны под любым углом, без размытия",
+        "gain": "качество, не FPS",
+        "gain_kind": "quality",
+        "kind": "nvidia",
+        "param": "3D_AnisotropicFiltering",
+        "value": 16,
+        "safe": True,
+        "reboot": False,
+    },
+    "fps_cap": {
+        "emoji": "🚦",
+        "title": "Ограничить FPS",
+        "sub": "Ровные кадры и меньше нагрев. Поставь свою частоту монитора",
+        "gain": "ровнее картинка",
+        "gain_kind": "quality",
+        "kind": "nvidia",
+        "param": "3D_MaxFPS",
+        "value": 0,
+        "safe": True,
+        "reboot": False,
+    },
+    "defender": {
+        "emoji": "🛡",
+        "title": "Не проверять папку с играми",
+        "sub": "Защитник не сканирует файлы игры при каждом запуске",
+        "gain": "быстрее запуск игр",
+        "gain_kind": "quality",
+        "kind": "skip",
+        "manual": True,
+        "note": "Открывается настройка Windows вручную.",
+    },
+}
+
+
+# ============================================================
+# Чтение / запись состояния
+# ============================================================
+def _card():
+    return np.first_nvidia()
+
+
+def _read(spec: dict):
+    """Текущее значение настройки."""
+    kind = spec["kind"]
+
+    if kind == "nvidia":
+        card = _card()
+        if not card:
+            return None
+        return reg.get_value(f"{np.NVIDIA_CLASS}\\{card['key']}",
+                             spec["param"], None)
+
+    if kind == "global":
+        if spec["param"] == "HwSchMode":
+            return reg.get_value(GFX, "HwSchMode", None)
+        if spec["param"] == "TdrDelay":
+            return reg.get_value(GFX, "TdrDelay", None)
+        return None
+
+    return None
+
+
+def _write(spec: dict, value):
+    kind = spec["kind"]
+
+    if kind == "nvidia":
+        card = _card()
+        if not card:
+            return False
+        return reg.set_value(f"{np.NVIDIA_CLASS}\\{card['key']}",
+                             spec["param"], int(value), "DWord")
+
+    if kind == "global":
+        if spec["param"] == "HwSchMode":
+            return reg.set_value(GFX, "HwSchMode", int(value), "DWord")
+        if spec["param"] == "TdrDelay":
+            return reg.set_value(GFX, "TdrDelay", int(value), "DWord")
+
+    return False
+
+
+def _delete(spec: dict):
+    kind = spec["kind"]
+    if kind == "nvidia":
+        card = _card()
+        if not card:
+            return False
+        return reg.delete_value(f"{np.NVIDIA_CLASS}\\{card['key']}",
+                                spec["param"])
+    if kind == "global":
+        return reg.delete_value(GFX, spec["param"])
+    return False
+
+
+def _is_on(spec: dict) -> bool:
+    v = _read(spec)
+    if v is None:
+        return False
+    try:
+        return int(v) == int(spec["value"])
+    except (TypeError, ValueError):
+        return False
+
+
+def _needs_admin(spec: dict) -> bool:
+    return spec["kind"] in ("nvidia", "global")
+
+
+# ============================================================
+# Строка-переключатель
+# ============================================================
+class EasyRow(QFrame):
+    """Крупный понятный переключатель."""
+
+    def __init__(self, key: str, spec: dict, parent=None):
+        super().__init__(parent)
+        self._key = key
+        self._spec = spec
+
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            EasyRow {{
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.16);
+                border-radius: 12px;
+            }}
+        """)
+
+        h = QHBoxLayout(self)
+        h.setContentsMargins(18, 16, 18, 16)
+        h.setSpacing(16)
+
+        # --- иконка ---
+        icon = QLabel(spec["emoji"])
+        icon.setFixedSize(44, 44)
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon.setStyleSheet(f"""
+            font-size: 24px;
+            background: rgba(139, 92, 246, 0.12);
+            border-radius: 10px;
+        """)
+        h.addWidget(icon)
+
+        # --- текст ---
+        txt = QVBoxLayout()
+        txt.setSpacing(3)
+
+        title = QLabel(spec["title"])
+        title.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN + 2}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        txt.addWidget(title)
+
+        sub = QLabel(spec["sub"])
+        sub.setWordWrap(True)
+        sub.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 12px;
+            background: transparent;
+        """)
+        txt.addWidget(sub)
+
+        # что даёт — цветом по типу
+        gain = QLabel(spec["gain"])
+        gain.setStyleSheet(f"""
+            color: {self._gain_color(spec['gain_kind'])};
+            font-size: 12px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        txt.addWidget(gain)
+
+        if spec.get("note"):
+            note = QLabel("ℹ " + spec["note"])
+            note.setWordWrap(True)
+            note.setStyleSheet(f"""
+                color: {theme.WARNING};
+                font-size: 11px;
+                background: transparent;
+            """)
+            txt.addWidget(note)
+
+        h.addLayout(txt, 1)
+
+        # --- контрол справа ---
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        right.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        if spec.get("manual"):
+            btn = LineButton("Открыть →", parent=self)
+            btn.setFixedWidth(140)
+            btn.clicked.connect(lambda: self._open_manual())
+            right.addWidget(btn)
+        else:
+            self.toggle = ToggleSwitch()
+            self.toggle.toggled.connect(self._on_toggle)
+            right.addWidget(self.toggle)
+
+            state = QLabel("")
+            state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            state.setFixedWidth(140)
+            state.setWordWrap(True)
+            state.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: 10px;
+                background: transparent;
+            """)
+            right.addWidget(state)
+            self.lbl_state = state
+
+        h.addLayout(right)
+
+        self._refresh()
+
+    @staticmethod
+    def _gain_color(kind: str) -> str:
+        return {
+            "fps": "#4ade80",
+            "hardware": "#4ade80",
+            "smooth": "#a78bfa",
+            "safe": "#a78bfa",
+            "quality": "#fbbf24",
+        }.get(kind, theme.TEXT_DIM)
+
+    def _refresh(self):
+        if getattr(self, "toggle", None) is None:
+            return
+        on = _is_on(self._spec)
+        self.toggle.blockSignals(True)
+        self.toggle.setChecked(on)
+        self.toggle.blockSignals(False)
+        if on:
+            self.lbl_state.setText("включено")
+        elif _read(self._spec) is None:
+            self.lbl_state.setText("заводские настройки")
+        else:
+            self.lbl_state.setText("выключено")
+
+    def _on_toggle(self, state: bool):
+        if not reg.is_writable():
+            QMessageBox.warning(
+                self, "Нужны права администратора",
+                "Эта настройка меняет системные параметры.\n\n"
+                "Запусти Lumen от имени администратора "
+                "(правый клик по ярлыку → «Запуск от имени администратора»)."
+            )
+            self._refresh()
+            return
+
+        if state:
+            ok = _write(self._spec, self._spec["value"])
+            if ok:
+                self.lbl_state.setText("включено")
+                if self._spec.get("reboot"):
+                    self.lbl_state.setText("включено\n(нужен перезапуск)")
+            else:
+                QMessageBox.warning(self, "Не получилось",
+                                    "Windows не дала записать параметр.")
+        else:
+            _delete(self._spec)
+            self.lbl_state.setText("выключено")
+
+        self._refresh()
+
+    def _open_manual(self):
+        from core import shell
+
+        if self._key == "expo":
+            try:
+                path = bios.save_guide()
+                reply = QMessageBox.question(
+                    self, "EXPO/XMP — инструкция",
+                    "Это настройка BIOS, а не Windows.\n\n"
+                    f"Подробная инструкция сохранена:\n{path}\n\n"
+                    f"Где искать: {bios._board_menu_hint()['how']}\n\n"
+                    "Открыть папку с инструкцией?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes
+                )
+                if reply == QMessageBox.StandardButton.Yes:
+                    shell.Popen(f'explorer /select,"{path}"')
+            except Exception as e:
+                QMessageBox.warning(self, "Ошибка", str(e))
+        else:
+            # Защитник: открываем его настройки исключений
+            shell.Popen("start ms-settings:privacy-windowsdefender")
+
+
+# ============================================================
+# ВКЛАДКА
+# ============================================================
+class EasyTab(QWidget):
+    def __init__(self):
+        super().__init__()
+        self._rows = []
+        self._init_ui()
+
+    def _init_ui(self):
+        self.setStyleSheet("background: transparent;")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
+
+        root.addWidget(self._build_top())
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollArea > QWidget > QWidget { background: transparent; }
+        """)
+
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(container)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+
+        if not np.has_nvidia():
+            warn = QLabel(
+                "Настройки ниже рассчитаны на видеокарту NVIDIA. "
+                "У тебя карта другого производителя — эти пункты "
+                "будут недоступны."
+            )
+            warn.setWordWrap(True)
+            warn.setStyleSheet(f"""
+                color: {theme.WARNING};
+                font-size: {theme.FONT_MAIN}px;
+                padding: 14px;
+                background: transparent;
+            """)
+            lay.addWidget(warn)
+
+        lay.addWidget(SectionTitle("Видеокарта — отклик и FPS"))
+        for key in ("power_max", "low_latency", "hags", "tdr"):
+            lay.addWidget(self._add_row(lay, key))
+
+        lay.addWidget(SectionTitle("Плавность"))
+        for key in ("no_lag", "vsync_off"):
+            lay.addWidget(self._add_row(lay, key))
+
+        lay.addWidget(SectionTitle("Память — самое большое ускорение"))
+        lay.addWidget(self._add_row(lay, "expo"))
+
+        lay.addWidget(SectionTitle("Дополнительно"))
+        for key in ("textures", "fps_cap", "defender"):
+            lay.addWidget(self._add_row(lay, key))
+
+        lay.addStretch()
+        scroll.setWidget(container)
+        root.addWidget(scroll, 1)
+
+        root.addWidget(self._build_bottom())
+
+    def _add_row(self, lay, key):
+        row = EasyRow(key, SIMPLE[key])
+        lay.addWidget(row)
+        self._rows.append(row)
+        return row
+
+    def _build_top(self) -> QWidget:
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(20, 16, 20, 16)
+        v.setSpacing(6)
+
+        t = QLabel("⚡ Простые настройки")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN + 5}px;
+            font-weight: 800;
+            background: transparent;
+        """)
+        v.addWidget(t)
+
+        card_gpu = _card()
+        gpu_txt = card_gpu["name"] if card_gpu else "GPU не определена"
+
+        d = QLabel(
+            "Никаких знаний не нужно. Нажми переключатель — и будет круто.\n"
+            "Каждый пункт можно выключить обратно тем же переключателем."
+        )
+        d.setWordWrap(True)
+        d.setStyleSheet(f"""
+            color: {theme.TEXT_DIM};
+            font-size: {theme.FONT_MAIN}px;
+            background: transparent;
+        """)
+        v.addWidget(d)
+
+        g = QLabel(f"Видеокарта: {gpu_txt}")
+        g.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(g)
+
+        return card
+
+    def _build_bottom(self) -> QWidget:
+        card = Card()
+        h = QHBoxLayout(card)
+        h.setContentsMargins(16, 12, 16, 12)
+        h.setSpacing(8)
+
+        btn_best = PrimaryButton("⚡  Включить всё полезное")
+        btn_best.clicked.connect(self._apply_best)
+        h.addWidget(btn_best)
+
+        btn_reset = LineButton("⟲  Вернуть всё как было")
+        btn_reset.clicked.connect(self._reset_all)
+        h.addWidget(btn_reset)
+
+        h.addStretch()
+        return card
+
+    def _apply_best(self):
+        reply = QMessageBox.question(
+            self, "Включить всё полезное?",
+            "Включатся 6 безопасных настроек:\n\n"
+            "• Видеокарта на максимум\n"
+            "• Быстрый отклик\n"
+            "• Умный планировщик\n"
+            "• Не вылетать из игр\n"
+            "• Плавнее в играх\n"
+            "• Качественные текстуры\n\n"
+            "Ничего опасного. Всё можно отключить обратно.\n\n"
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        if not reg.is_writable():
+            QMessageBox.warning(
+                self, "Нужны права администратора",
+                "Запусти Lumen от имени администратора."
+            )
+            return
+
+        done, failed = [], []
+        for key in ("power_max", "low_latency", "hags", "tdr",
+                    "no_lag", "textures"):
+            spec = SIMPLE[key]
+            if _write(spec, spec["value"]):
+                done.append(spec["title"])
+            else:
+                failed.append(spec["title"])
+
+        self.refresh()
+
+        msg = f"Включено: {len(done)}"
+        if failed:
+            msg += "\n\nНе получилось:\n" + "\n".join(f"  • {t}" for t in failed[:4])
+        msg += "\n\nЧасть настроек заработает после перезапуска видеодрайвера."
+
+        QMessageBox.information(self, "Готово", msg)
+
+    def _reset_all(self):
+        reply = QMessageBox.question(
+            self, "Вернуть всё как было?",
+            "Все настройки с этой страницы будут выключены.\n\n"
+            "Видеокарта вернётся к заводским значениям.\n\n"
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        n = 0
+        for key, spec in SIMPLE.items():
+            if spec.get("manual"):
+                continue
+            if _delete(spec):
+                n += 1
+
+        self.refresh()
+        QMessageBox.information(
+            self, "Готово",
+            f"Выключено настроек: {n}\n\n"
+            "Перезапусти видеодрайвер, чтобы вернулись заводские значения.")
+
+    def refresh(self):
+        for row in self._rows:
+            try:
+                row._refresh()
+            except Exception:
+                pass
