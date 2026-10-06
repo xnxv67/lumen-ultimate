@@ -138,9 +138,14 @@ def risk_summary() -> str:
 # ============================================================
 # ПРИМЕНЕНИЕ
 # ============================================================
-def apply(progress_callback=None) -> dict:
+def apply(progress_callback=None, cancel_check=None) -> dict:
     """
     Применяет безопасный набор. Медленно, в фоне (вызывай из потока).
+
+    cancel_check — функция без аргументов, возвращает True если
+    пользователь нажал «Отмена». Проверяется между модулями, поэтому
+    отмена срабатывает не мгновенно, а на ближайшей границе шага.
+    Уже применённое НЕ откатывается — для этого есть «Откатить всё».
     """
     log = logger.get_logger()
 
@@ -158,10 +163,16 @@ def apply(progress_callback=None) -> dict:
     except Exception as e:
         log.error(f"backup: {e}", e)
 
-    results = {"ok": [], "errors": [], "skipped": []}
+    results = {"ok": [], "errors": [], "skipped": [], "cancelled": False}
     total = len(SAFE_MODULES) + (1 if (_nv and _nv.has_nvidia()) else 0)
 
     for i, (title, module) in enumerate(SAFE_MODULES):
+        # Проверка отмены ПЕРЕД следующим модулем
+        if cancel_check and cancel_check():
+            log.info("[SAFE] отмена пользователем на шаге " + title)
+            results["cancelled"] = True
+            break
+
         if progress_callback:
             progress_callback(title, i, total)
         try:

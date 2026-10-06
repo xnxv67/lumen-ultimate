@@ -30,11 +30,21 @@ class _Worker(QObject):
     finished = pyqtSignal(dict)
     failed = pyqtSignal(str)
 
+    def __init__(self):
+        super().__init__()
+        self._cancel = False
+
+    def cancel(self):
+        """Просит остановиться. Проверяется между модулями."""
+        self._cancel = True
+
     def run(self):
         try:
             def cb(name, i, total):
                 self.progress.emit(name, i, total)
-            self.finished.emit(safe_master.apply(progress_callback=cb))
+            result = safe_master.apply(progress_callback=cb,
+                                       cancel_check=lambda: self._cancel)
+            self.finished.emit(result)
         except Exception as e:
             self.failed.emit(str(e))
 
@@ -44,6 +54,8 @@ class HomeTab(QWidget):
         super().__init__()
         self._busy = False
         self._win_card = None
+        self._worker = None
+        self._prog = None
         self._init_ui()
         self._refresh_health()
 
@@ -437,6 +449,10 @@ class HomeTab(QWidget):
         prog.setAutoReset(False)
         prog.setMinimumWidth(380)
 
+        # Раньше кнопка «Отмена» была нарисована, но ничего не делала:
+        # её состояние никто не проверял. Теперь она реально останавливает.
+        prog.canceled.connect(self._on_cancel_clicked)
+
         worker = _Worker()
         thread = QThread(self)
         worker.moveToThread(thread)
@@ -457,12 +473,17 @@ class HomeTab(QWidget):
 
             ok = len(result.get("ok", []))
             errs = result.get("errors", [])
-            msg = f"Готово.\n\nВыполнено: {ok}"
-            if errs:
-                msg += f"\nОшибок: {len(errs)}"
-            if not safe_master.is_admin():
-                msg += "\n\nЧасть настроек не применилась — нет прав."
-            msg += "\n\nВсё можно отменить кнопкой «Откатить всё»."
+            if result.get("cancelled"):
+                msg = f"Остановлено.\n\nВыполнено до отмены: {ok}"
+                msg += "\n\nЧто уже применено — осталось. "
+                msg += "Отменить всё — кнопка «Откатить всё»."
+            else:
+                msg = f"Готово.\n\nВыполнено: {ok}"
+                if errs:
+                    msg += f"\nОшибок: {len(errs)}"
+                if not safe_master.is_admin():
+                    msg += "\n\nЧасть настроек не применилась — нет прав."
+                msg += "\n\nВсё можно отменить кнопкой «Откатить всё»."
             QMessageBox.information(self, "Оптимизация завершена", msg)
 
         def on_failed(err):
@@ -481,7 +502,15 @@ class HomeTab(QWidget):
 
         self._thread = thread
         self._worker = worker
+        self._prog = prog
         thread.start()
+
+    def _on_cancel_clicked(self):
+        """Пользователь нажал «Отмена» — просим воркер остановиться."""
+        if self._worker is not None:
+            self._worker.cancel()
+        if self._prog is not None:
+            self._prog.setLabelText("Останавливаю...")
 
     def _refresh_health(self):
         try:
