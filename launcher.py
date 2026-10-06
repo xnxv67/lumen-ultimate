@@ -6,6 +6,68 @@ launcher.py — точка входа Lumen.
 import sys
 
 
+def fix_temp_dir():
+    """
+    Чинит TEMP/TMP перед запуском.
+
+    ⚠ Зачем: если переменные окружения указывают в папку, куда нет
+    прав (например, временная папка чужой сессии), PyInstaller не может
+    создать свою _MEI-папку и падает с «Could not create temporary
+    directory». Лечится просто: ставим TEMP/TMP в папку рядом с exe.
+
+    Возвращает True если пришлось что-то менять.
+    """
+    import os
+    import tempfile
+
+    # Проверяем, что текущий TEMP пригоден для записи
+    def _usable(path: str) -> bool:
+        if not path:
+            return False
+        try:
+            os.makedirs(path, exist_ok=True)
+            probe = os.path.join(path, "_lumen_write_test")
+            with open(probe, "w", encoding="utf-8") as f:
+                f.write("ok")
+            os.remove(probe)
+            return True
+        except (OSError, PermissionError):
+            return False
+
+    candidates = []
+    # 1. системная папка пользователя
+    try:
+        candidates.append(tempfile.gettempdir())
+    except Exception:
+        pass
+    # 2. папка рядом с exe — гарантированно наша
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(sys.executable)
+    else:
+        exe_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates.append(os.path.join(exe_dir, "tmp"))
+    # 3. %LOCALAPPDATA%\Temp — стандартный путь Windows
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(os.path.join(local, "Temp"))
+
+    changed = False
+    for path in candidates:
+        if not path:
+            continue
+        if not _usable(os.environ.get("TEMP", "")) or \
+                not _usable(os.environ.get("TMP", "")):
+            os.makedirs(path, exist_ok=True)
+            if _usable(path):
+                os.environ["TEMP"] = path
+                os.environ["TMP"] = path
+                tempfile.tempdir = path
+                print(f"[launcher] TEMP -> {path}")
+                changed = True
+                break
+    return changed
+
+
 def is_admin() -> bool:
     """
     True если процесс реально elevated.
@@ -41,6 +103,11 @@ if not is_admin() and "--no-admin" not in sys.argv:
 
 
 import signal
+
+# TEMP/TMP надо чинить ДО импорта PyQt6 и PyInstaller-рантайма:
+# если папка недоступна, приложение падает ещё на старте.
+fix_temp_dir()
+
 from PyQt6.QtWidgets import QApplication, QMessageBox
 from PyQt6.QtCore import QTimer, Qt
 
