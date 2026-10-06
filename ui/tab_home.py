@@ -43,6 +43,7 @@ class HomeTab(QWidget):
     def __init__(self):
         super().__init__()
         self._busy = False
+        self._win_card = None
         self._init_ui()
         self._refresh_health()
 
@@ -53,10 +54,10 @@ class HomeTab(QWidget):
         root.setSpacing(14)
 
         root.addWidget(self._build_title())
-        root.addWidget(self._build_button())
+        root.addWidget(self._build_three())
+        root.addWidget(self._build_footer_bar())
         root.addWidget(self._build_legend())
         root.addWidget(self._build_health())
-        root.addWidget(self._build_links())
         root.addStretch()
 
     # ---- заголовок ----
@@ -86,96 +87,158 @@ class HomeTab(QWidget):
         return box
 
     # ---- главная кнопка ----
-    def _build_button(self) -> QWidget:
-        card = Card()
-        v = QVBoxLayout(card)
-        v.setContentsMargins(22, 20, 22, 20)
-        v.setSpacing(12)
+    def _build_footer_bar(self) -> QWidget:
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(10)
 
-        t = QLabel("Базовая оптимизация Windows")
+        btn_what = LineButton("ℹ  Что сделает кнопка Windows?")
+        btn_what.setMinimumHeight(42)
+        btn_what.clicked.connect(self._show_plan)
+        h.addWidget(btn_what)
+
+        btn_revert = LineButton("⟲  Откатить всё", danger=True)
+        btn_revert.setMinimumHeight(42)
+        btn_revert.setToolTip("Выключит все твики — и автоматические, "
+                              "и включённые вручную")
+        btn_revert.clicked.connect(self._revert)
+        h.addWidget(btn_revert)
+
+        h.addStretch()
+
+        if not safe_master.is_admin():
+            warn = QLabel("⚠ Нет прав администратора — настройки не применятся")
+            warn.setStyleSheet(f"""
+                color: {theme.WARNING};
+                font-size: 12px;
+                font-weight: 700;
+                background: transparent;
+            """)
+            h.addWidget(warn)
+
+        return box
+
+    # ---- три кнопки: Windows / видеокарта / BIOS ----
+    def _build_three(self) -> QWidget:
+        """
+        Три независимых действия вместо одной кнопки.
+
+        Раньше была одна кнопка, которая делала только уборку Windows,
+        а всё остальное пряталось в разделах — отсюда вопрос
+        «а что она включает».
+        """
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(12)
+
+        self._win_card = None
+
+        # --- 1. Windows (сразу применяется) ---
+        w1 = self._action_card(
+            "⚡", "Оптимизировать Windows",
+            "Убирает лишнее: Game Bar, телеметрию, рекламу, "
+            "фоновые службы",
+            "#8b5cf6", self._apply, "Кнопка делает это сразу",
+        )
+        self._win_card = w1
+        h.addWidget(w1, 1)
+
+        # --- 2. Видеокарта (переход в раздел) ---
+        w2 = self._action_card(
+            "🎛", "Настроить видеокарту",
+            "Low Latency, HAGS, сглаживание, потолок FPS. "
+            "5 пресетов и ползунки",
+            "#4ade80", lambda: self._go(20), "Открывает раздел",
+        )
+        h.addWidget(w2, 1)
+
+        # --- 3. Разгон (BIOS) ---
+        w3 = self._action_card(
+            "🧬", "Разогнать (BIOS)",
+            "Частота памяти EXPO/XMP. Даёт самый большой прирост FPS. "
+            "Нужна перезагрузка",
+            "#a78bfa", lambda: self._bios_help(), "Инструкция",
+        )
+        h.addWidget(w3, 1)
+
+        return box
+
+    def _action_card(self, icon, title, desc, color, action,
+                     badge) -> QFrame:
+        """Кликабельная карточка-действие."""
+        card = Card()
+        card.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        v = QVBoxLayout(card)
+        v.setContentsMargins(18, 16, 18, 16)
+        v.setSpacing(8)
+
+        ic = QLabel(icon)
+        ic.setStyleSheet("font-size: 28px; background: transparent;")
+        v.addWidget(ic)
+
+        t = QLabel(title)
+        t.setWordWrap(True)
         t.setStyleSheet(f"""
-            color: {theme.TEXT};
+            color: {color};
             font-size: 15px;
-            font-weight: 700;
+            font-weight: 800;
             background: transparent;
         """)
         v.addWidget(t)
 
-        d = QLabel(
-            "Базовые настройки Windows. Нажми кнопку — Lumen уберёт "
-            "лишнее из системы: Game Bar, телеметрию, рекламу, фоновые "
-            "службы. Перед изменением создаётся точка отката.\n\n"
-            "Видеокарта, BIOS и ядро CPU здесь не трогаются — "
-            "для них есть разделы слева. Нажми «Что будет сделано?», "
-            "чтобы увидеть полный список."
-        )
+        d = QLabel(desc)
         d.setWordWrap(True)
         d.setStyleSheet(f"""
             color: {theme.TEXT_MUTED};
-            font-size: 12px;
+            font-size: 11px;
             background: transparent;
         """)
         v.addWidget(d)
 
-        row = QHBoxLayout()
-        row.setSpacing(10)
+        v.addStretch()
 
-        self.btn_go = PrimaryButton("⚡  Оптимизировать")
-        self.btn_go.setMinimumHeight(54)
-        self.btn_go.setStyleSheet(f"""
-            QPushButton {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #8b5cf6, stop:1 #6366f1);
-                color: white;
-                border: none;
-                border-radius: 12px;
-                padding: 14px 32px;
-                font-size: 17px;
-                font-weight: 800;
-            }}
-            QPushButton:hover {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #a78bfa, stop:1 #7c7ff5);
-            }}
-            QPushButton:disabled {{
-                background: #3a3550;
-                color: #7d75a0;
-            }}
+        b = QLabel(badge)
+        b.setStyleSheet(f"""
+            color: {color};
+            font-size: 11px;
+            font-weight: 700;
+            background: transparent;
         """)
-        self.btn_go.clicked.connect(self._apply)
-        row.addWidget(self.btn_go)
+        v.addWidget(b)
 
-        btn_what = LineButton("Что будет сделано?")
-        btn_what.setMinimumHeight(54)
-        btn_what.clicked.connect(self._show_plan)
-        row.addWidget(btn_what)
-
-        # Откат живёт здесь же — раньше он был спрятан в топбаре
-        # рядом с двумя другими кнопками, и его легко было потерять.
-        btn_revert = LineButton("⟲  Откатить всё", danger=True)
-        btn_revert.setMinimumHeight(54)
-        btn_revert.clicked.connect(self._revert)
-        row.addWidget(btn_revert)
-
-        row.addStretch()
-        v.addLayout(row)
-
-        # предупреждение про права
-        if not safe_master.is_admin():
-            warn = QLabel(
-                "⚠ Запусти от имени администратора — иначе часть "
-                "настроек не применится"
-            )
-            warn.setWordWrap(True)
-            warn.setStyleSheet(f"""
-                color: {theme.WARNING};
-                font-size: 12px;
-                font-weight: 600;
-                background: transparent;
-            """)
-            v.addWidget(warn)
+        # вся карточка кликабельна
+        for target in (card, ic, t, d, b):
+            try:
+                target.mousePressEvent = lambda e, fn=action: fn()
+            except Exception:
+                pass
 
         return card
+
+    def _bios_help(self):
+        """Открыть инструкцию по BIOS."""
+        from core import bios_tweaks as bios
+        from core import shell
+        try:
+            path = bios.save_guide()
+            reply = QMessageBox.question(
+                self, "Разгон через BIOS",
+                "Это настройка BIOS, а не Windows.\n"
+                "Такую настройку нельзя менять из программы — "
+                "нужно перезагрузиться и зайти в BIOS.\n\n"
+                f"Где искать: {bios._board_menu_hint()['how']}\n\n"
+                f"Инструкция сохранена:\n{path}\n\n"
+                "Открыть папку?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                shell.Popen(f'explorer /select,"{path}"')
+        except Exception as e:
+            QMessageBox.warning(self, "Ошибка", str(e))
 
     # ---- легенда: что где меняется ----
     def _build_legend(self) -> QWidget:
@@ -310,51 +373,6 @@ class HomeTab(QWidget):
         return card
 
     # ---- ссылки на детальные разделы ----
-    def _build_links(self) -> QWidget:
-        card = Card()
-        v = QVBoxLayout(card)
-        v.setContentsMargins(22, 16, 22, 16)
-        v.setSpacing(10)
-
-        t = QLabel("Если хочешь настроить вручную")
-        t.setStyleSheet(f"""
-            color: {theme.TEXT};
-            font-size: 14px;
-            font-weight: 700;
-            background: transparent;
-        """)
-        v.addWidget(t)
-
-        d = QLabel(
-            "Базовые настройки подобраны автоматически. "
-            "Ручные разделы — для тех, кто знает что делает."
-        )
-        d.setWordWrap(True)
-        d.setStyleSheet(f"""
-            color: {theme.TEXT_MUTED};
-            font-size: 12px;
-            background: transparent;
-        """)
-        v.addWidget(d)
-
-        row = QHBoxLayout()
-        row.setSpacing(8)
-
-        for text, tab_idx in (
-            ("⚡ Простые настройки", 21),
-            ("🎛 Профили NVIDIA", 20),
-            ("⚙ Мастер (все твики)", 14),
-        ):
-            btn = LineButton(text)
-            btn.setMinimumHeight(38)
-            btn.clicked.connect(lambda _, i=tab_idx: self._go(i))
-            row.addWidget(btn)
-
-        row.addStretch()
-        v.addLayout(row)
-
-        return card
-
     def _go(self, index: int):
         try:
             from .main_window import MainWindow  # noqa
@@ -406,8 +424,10 @@ class HomeTab(QWidget):
             return
 
         self._busy = True
-        self.btn_go.setEnabled(False)
-        self.btn_go.setText("Оптимизирую...")
+        # раньше здесь дергалась self.btn_go — кнопки с таким именем
+        # больше нет, вместо неё карточка-действие
+        if self._win_card is not None:
+            self._win_card.setEnabled(False)
 
         prog = QProgressDialog("Подготовка...", "Отмена", 0, 100, self)
         prog.setWindowTitle("Lumen Ultimate")
@@ -431,8 +451,8 @@ class HomeTab(QWidget):
             prog.close()
             thread.quit()
             self._busy = False
-            self.btn_go.setEnabled(True)
-            self.btn_go.setText("⚡  Оптимизировать")
+            if self._win_card is not None:
+                self._win_card.setEnabled(True)
             self._refresh_health()
 
             ok = len(result.get("ok", []))
@@ -449,8 +469,8 @@ class HomeTab(QWidget):
             prog.close()
             thread.quit()
             self._busy = False
-            self.btn_go.setEnabled(True)
-            self.btn_go.setText("⚡  Оптимизировать")
+            if self._win_card is not None:
+                self._win_card.setEnabled(True)
             QMessageBox.warning(self, "Ошибка", err)
 
         worker.progress.connect(on_progress)
