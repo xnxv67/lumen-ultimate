@@ -194,6 +194,43 @@ def _r_vsync_off(hw_, spec):
             "меньше задержка ввода")
 
 
+@rule("gpu_thermal")
+def _r_gpu_thermal(hw_, spec):
+    """
+    Перегрев и троттлинг видеокарты.
+
+    Пользователю кажется, что виновата программа, а карта на самом деле
+    снижает частоты из-за нагрева. Никакой твик это не лечит.
+    """
+    if not hw_["gpu"].get("nvidia"):
+        return ("none", "Проверка только для карт NVIDIA", "")
+
+    try:
+        from . import gpu_health
+        res = gpu_health.diagnose()
+    except Exception as e:
+        return ("unknown", f"Не удалось прочитать состояние карты: {e}", "")
+
+    if not res.get("ok"):
+        return ("unknown", "nvidia-smi недоступен", "")
+
+    bad = [p for p in res.get("problems", []) if p["level"] == "bad"]
+    if bad:
+        p = bad[0]
+        return ("risky", f"{p['title']} — {p['fix']}", "")
+
+    warn = [p for p in res.get("problems", []) if p["level"] == "warn"]
+    if warn:
+        p = warn[0]
+        return ("limited", f"{p['title']} — {p['fix']}", "")
+
+    gpu = res["gpu"]
+    return ("ok",
+            f"{gpu['temp']:.0f}°C, VRAM {gpu['vram_used']:.0f} из "
+            f"{gpu['vram_total']:.0f} МБ — карта в порядке",
+            "")
+
+
 @rule("monitor_hz")
 def _r_monitor(hw_, spec):
     """

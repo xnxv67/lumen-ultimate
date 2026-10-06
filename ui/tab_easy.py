@@ -25,6 +25,7 @@ from .widgets import Card, PrimaryButton, LineButton, SectionTitle, ToggleSwitch
 from core import reg, nvidia_profiles as np, nvidia_tweaks as nv
 from core import verify
 from core import display
+from core import gpu_health
 
 
 GFX = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
@@ -561,6 +562,12 @@ class EasyTab(QWidget):
         self._monitor_card = self._build_monitor()
         lay.addWidget(self._monitor_card)
 
+        # Диагностика карты: ловит перегрев и нехватку VRAM.
+        # Пользователь думает что виновата программа, а на самом деле
+        # карта сбрасывает частоты из-за нагрева.
+        self._gpu_card = self._build_gpu_health()
+        lay.addWidget(self._gpu_card)
+
         lay.addWidget(SectionTitle("Видеокарта — отклик и FPS"))
         for key in ("power_max", "low_latency", "hags", "tdr"):
             lay.addWidget(self._add_row(lay, key))
@@ -588,6 +595,91 @@ class EasyTab(QWidget):
         lay.addWidget(row)
         self._rows.append(row)
         return row
+
+    def _build_gpu_health(self) -> QWidget:
+        """
+        Диагностика видеокарты: температура, VRAM, троттлинг.
+
+        Показывает проблему сразу с объяснением — не просто «-5 FPS».
+        """
+        card = Card()
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(8)
+        self._gpu_layout = lay
+
+        try:
+            res = gpu_health.diagnose()
+        except Exception as e:
+            print(f"[easy] gpu health: {e}")
+            res = {"ok": False, "problems": []}
+
+        if not res.get("ok"):
+            lay.addWidget(SectionTitle("Видеокарта — состояние"))
+            d = QLabel("Диагностика доступна только для карт NVIDIA")
+            d.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: 11px;
+                background: transparent;
+            """)
+            lay.addWidget(d)
+            return card
+
+        gpu = res["gpu"]
+        lay.addWidget(SectionTitle("Видеокарта — состояние"))
+
+        # Строка с текущими значениями
+        vals = QLabel(
+            f"🌡 {gpu['temp']:.0f}°C   ·   "
+            f"💾 {gpu['vram_used']:.0f} из {gpu['vram_total']:.0f} МБ VRAM   ·   "
+            f"⚡ {gpu['power']:.0f} из {gpu['power_limit']:.0f} Вт"
+        )
+        vals.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 600;
+            background: transparent;
+        """)
+        lay.addWidget(vals)
+
+        if res.get("problems"):
+            for p in res["problems"]:
+                color = (theme.DANGER if p["level"] == "bad"
+                         else theme.WARNING)
+                icon = "❌" if p["level"] == "bad" else "⚠️"
+
+                head = QLabel(f"{icon} {p['title']}")
+                head.setWordWrap(True)
+                head.setStyleSheet(f"""
+                    color: {color};
+                    font-size: 12px;
+                    font-weight: 700;
+                    background: transparent;
+                """)
+                lay.addWidget(head)
+
+                why = QLabel(f"{p['why']} {p['fix']}")
+                why.setWordWrap(True)
+                why.setStyleSheet(f"""
+                    color: {theme.TEXT_MUTED};
+                    font-size: 11px;
+                    background: transparent;
+                """)
+                lay.addWidget(why)
+        else:
+            ok = QLabel(
+                f"✅ {gpu['name']} — температура и память в норме. "
+                f"Драйвер {gpu['driver']}."
+            )
+            ok.setWordWrap(True)
+            ok.setStyleSheet(f"""
+                color: {theme.SUCCESS};
+                font-size: 11px;
+                background: transparent;
+            """)
+            lay.addWidget(ok)
+
+        return card
 
     def _build_monitor(self) -> QWidget:
         """

@@ -111,6 +111,26 @@ class ParamRow(QFrame):
                 spec["min"], spec["max"] + 1,
                 max(1, (spec["max"] - spec["min"]) // 20 or 1)))
 
+            # Кнопка «под мой монитор» для потолка FPS.
+            # Зачем: 300 FPS на 144-герцовом мониторе — это трата
+            # электричества впустую плюс микрофризы. Обычно лучше
+            # ограничить частоту кадров частотой экрана.
+            if spec.get("auto_hz"):
+                from core import nvidia_profiles as _np
+                cap = _np.suggested_fps_cap()
+                if cap:
+                    hint = cap - cap % 3
+                    self._auto_hz_btn = LineButton(f"🖥 {hint}")
+                    self._auto_hz_btn.setToolTip(
+                        f"Ограничить {hint} FPS — как быстрые кадры "
+                        f"успевают отрисоваться на твоём мониторе.\n"
+                        f"Быстрее монитора рисовать бессмысленно: "
+                        f"лишние кадры всё равно не покажутся.")
+                    self._auto_hz_btn.setFixedHeight(30)
+                    self._auto_hz_btn.clicked.connect(
+                        lambda: self._set_slider_value(cap))
+                    row.addWidget(self._auto_hz_btn)
+
         elif ctype == "choice":
             self.control = QComboBox()
             self.combo = self.control
@@ -201,6 +221,16 @@ class ParamRow(QFrame):
 
     # --- контрол -> событие ---
     def _on_slider(self, _pos):
+        self._update_label(self.current_value())
+        self.changed.emit(self._name, self.get_value())
+
+    def _set_slider_value(self, val: int):
+        """Ставит ползунок в значение (кнопка «под мой монитор»)."""
+        val = max(self._spec["min"], min(self._spec["max"], int(val)))
+        if self._scale != 1:
+            self.slider.setValue(int(val / self._scale))
+        else:
+            self.slider.setValue(val)
         self._update_label(self.current_value())
         self.changed.emit(self._name, self.get_value())
 
