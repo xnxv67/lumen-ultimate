@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/power_tweaks.py
 План питания, DPC, MMCSS.
 """
@@ -268,9 +268,16 @@ def mmcss_get() -> bool:
 
 
 def mmcss_on():
+    """
+    Правильный MMCSS: высокий приоритет ИГРАМ, нормальный — системе.
+
+    SystemResponsiveness = 20 (штатно). Значение 0 из «чистых» сборок
+    Windows не поднимает FPS, а на Ryzen 7000 измерения показывают
+    минус на 1% Low. Поэтому возвращаем дефолт.
+    """
     _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
-        "SystemResponsiveness", 0
+        "SystemResponsiveness", 20, "DWord"
     )
     base = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Games"
     _ps_reg_set(base, "Priority", 6)
@@ -291,11 +298,25 @@ def mmcss_on():
 
 
 def mmcss_off():
+    """
+    Полный возврат MMCSS к заводскому состоянию.
+
+    Раньше здесь удалялись только настройки игр, а
+    SystemResponsiveness оставался с изменённым значением. Теперь
+    возвращается и он — иначе откат был неполным.
+    """
     base = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Games"
     _ps_reg_del(base, "Priority")
     _ps_reg_del(base, "Scheduling Category")
     _ps_reg_del(base, "SFIO Priority")
     _ps_reg_del(base, "GPU Priority")
+
+    # Штатное значение = 20. Удалять нельзя: Windows ждёт это поле,
+    # без него планировщик работает иначе.
+    _ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+        "SystemResponsiveness", 20, "DWord"
+    )
 
 
 # ============================================================
@@ -316,17 +337,34 @@ def get_all_status() -> dict:
 
 
 def apply_all() -> dict:
+    """
+    Безопасный набор: только то, что реально помогает FPS.
+
+    ⚠ Раньше здесь был ещё dpc_off(). Он ставит MaximumDpcQueueDepth=1,
+    то есть урезает очередь обработки прерываний до одного слота.
+    На Ryzen (особенно 5000/7000) это НЕ даёт прироста, а иногда режет
+    FPS. Твик из разряда «просто все так делают».
+
+    Убран намеренно: задача приложения — поднимать FPS, а не наоборот.
+    Вернуть можно вручную через dpc_off(), но в безопасный набор
+    он не входит.
+    """
     result = {}
-    power_plan_ultimate(); result["ultimate"] = "OK"
+    power_plan_ultimate(); result["power_plan"] = "OK"
     power_throttling_off(); result["power_throttling"] = "OK"
-    dpc_off(); result["dpc"] = "OK"
     mmcss_on(); result["mmcss"] = "OK"
     return result
 
 
 def revert_all() -> dict:
+    """
+    Возврат к заводским.
+
+    dpc_on() вызывается всегда: даже если пользователь включал твик
+    вручную, при откате чистим его — иначе он остался бы навсегда.
+    """
     result = {}
-    power_plan_balanced(); result["ultimate"] = "OK"
+    power_plan_balanced(); result["power_plan"] = "OK"
     power_throttling_on(); result["power_throttling"] = "OK"
     dpc_on(); result["dpc"] = "OK"
     mmcss_off(); result["mmcss"] = "OK"

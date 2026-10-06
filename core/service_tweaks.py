@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/service_tweaks.py
 Расширенное отключение служб. Bluetooth НЕ трогаем.
 sc.exe + demand вместо manual.
@@ -297,8 +297,20 @@ def get_all_status() -> dict:
 
 
 def apply_all() -> dict:
+    """
+    Безопасный набор: фоновой мусор, который реально жрёт ресурсы.
+
+    ⚠ hyperv_off() ЗДЕСЬ БОЛЬШЕ НЕ ВЫЗЫВАЕТСЯ.
+    Раньше он был, хотя hyperv числится в BLOCKED — противоречие.
+    Причина убрать: прирост от отключения Hyper-V — 0.5–1.5%, причём
+    часто минус. Зато ломается WSL2, Docker, VirtualBox и Android Studio,
+    а вместе с Hyper-V уходит изоляция ядра (Credential Guard, VBS),
+    то есть падает безопасность. Обмен невыгодный.
+
+    Тот же принцип, что и с DPC: задача — поднять FPS, а не менять
+    систему в комплекте с побочными разрушениями.
+    """
     result = {}
-    hyperv_off(); result["hyperv"] = "OK"
     telemetry_off(); result["telemetry"] = "OK"
     junk_off(); result["junk"] = "OK"
     xbox_off(); result["xbox"] = "OK"

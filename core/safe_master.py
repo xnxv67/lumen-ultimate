@@ -38,7 +38,7 @@ SAFE_MODULES = [
     ("Отключаю уведомления в играх", game_booster),
     ("Ставлю режим Game Mode", game_booster),
     ("Ставлю приоритет игровых потоков", input_tweaks),
-    ("План питания — сбалансированный", power_tweaks),
+    ("План питания — максимум", power_tweaks),
     ("Отключаю фоновые службы", service_tweaks),
     ("Отключаю телеметрию", privacy_tweaks),
     ("Убираю рекламу Windows", privacy_tweaks),
@@ -47,7 +47,61 @@ SAFE_MODULES = [
     ("Убираю предупреждения о принтерах", uwp_tweaks),
 ]
 
-# Модули, которые НЕ применяются этой кнопкой никогда
+# Твики, которые НЕ поднимают FPS, а иногда его режут.
+#
+# Смысл: главная задача приложения — поднять FPS. Если что-то его
+# снижает, значит это надо убрать, даже если «так делают все».
+def _heal_dpc() -> bool:
+    """
+    Возвращает очередь обработки прерываний к нормальной.
+
+    MaximumDpcQueueDepth=1 (частая «настройка» из интернета) урезает
+    очередь до одного слота. Драйверы звука и сети начинают откладывать
+    обработку — на Ryzen от этого FPS падает, а не растёт.
+
+    Возвращает True, если было что чинить.
+    """
+    from core import reg
+    from core import power_tweaks as _pt
+
+    try:
+        if _pt.dpc_get():
+            _pt.dpc_on()
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _heal_mmcss() -> bool:
+    """
+    Возвращает приоритет игр к штатному и убирает SystemResponsiveness=0.
+
+    SystemResponsiveness — это доля CPU, зарезервированная под фоновые
+    задачи (по умолчанию 20). Значение 0 встречается в «чистых» сборках
+    Windows и в чужих оптимизаторах. Заявленный плюс в FPS не
+    подтверждается на практике — на Ryzen 7000 измерения показывают
+    минус на 1% Low. Поэтому возвращаем штатное поведение.
+
+    Возвращает True, если было что чинить.
+    """
+    from core import power_tweaks as _pt
+
+    try:
+        if _pt.mmcss_get():
+            _pt.mmcss_on()
+            return True
+    except Exception:
+        pass
+    return False
+
+
+# Реестр шагов лечения. Объявлен после функций, иначе они ещё
+# не определены в момент создания списка.
+HEAL_HARMFUL = [
+    ("Чиню очередь прерываний (DPC)", _heal_dpc),
+    ("Чиню системный приоритет (MMCSS)", _heal_mmcss),
+]
 # (иначе можно угробить сеть или систему)
 BLOCKED = {
     "ipv6", "teredo", "ecn", "tcp_timestamps", "tcp_chimney",
@@ -114,14 +168,22 @@ def what_it_does() -> str:
 
     lines += [
         "",
+        "СНАЧАЛА ЧИНИТ ТЕ, ЧТО МЕШАЮТ ИГРЕ:",
+        "",
+    ]
+    for title, _ in HEAL_HARMFUL:
+        lines.append(f"  • {title}")
+    lines += [
+        "",
         "КНОПКА НЕ ТРОГАЕТ:",
         "",
         "  • Видеокарту — раздел «Профили NVIDIA»",
-        "  • Ядро 0 — раздел «Ядро, BIOS, Игры»",
-        "  • BIOS — там инструкция, сам BIOS меняется при перезагрузке",
+        "  • Ядро 0 — раздел «Ядро и Игры»",
+        "  • Hyper-V — ломает WSL, Docker и безопасность ради 0.5% FPS",
         "  • Сеть — настройки, которые ломают VPN и обход блокировок",
         "",
-        "Проще говоря: кнопка делает базовую уборку Windows.",
+        "Проще говоря: кнопка делает базовую уборку Windows",
+        "и убирает то, что мешает играм.",
         "Для видеокарты и разгона иди в разделы слева.",
     ]
     return "\n".join(lines)
@@ -164,7 +226,26 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
         log.error(f"backup: {e}", e)
 
     results = {"ok": [], "errors": [], "skipped": [], "cancelled": False}
-    total = len(SAFE_MODULES) + (1 if (_nv and _nv.has_nvidia()) else 0)
+    total = len(SAFE_MODULES) + 2
+
+    # Шаг 0. Убираем твики, которые мешают FPS.
+    #
+    # ⚠ Зачем: эти настройки часто приходят из «чистых» образов
+    # Windows или из других оптимизаторов. Они не дают прироста,
+    # а на Ryzen реально режут FPS. Если такое уже применено —
+    # сначала чиним, потом применяем остальное.
+    for i, (title, fn) in enumerate(HEAL_HARMFUL):
+        if cancel_check and cancel_check():
+            results["cancelled"] = True
+            break
+        if progress_callback:
+            progress_callback(title, i, total)
+        try:
+            if fn():
+                log.info(f"[SAFE] {title}")
+                results["ok"].append(title)
+        except Exception as e:
+            log.error(f"[SAFE] {title}: {e}", e)
 
     for i, (title, module) in enumerate(SAFE_MODULES):
         # Проверка отмены ПЕРЕД следующим модулем
