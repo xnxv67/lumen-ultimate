@@ -92,7 +92,7 @@ class HomeTab(QWidget):
         v.setContentsMargins(22, 20, 22, 20)
         v.setSpacing(12)
 
-        t = QLabel("Готово к оптимизации")
+        t = QLabel("Базовая оптимизация Windows")
         t.setStyleSheet(f"""
             color: {theme.TEXT};
             font-size: 15px;
@@ -102,9 +102,12 @@ class HomeTab(QWidget):
         v.addWidget(t)
 
         d = QLabel(
-            "Нажми кнопку — Lumen применит только безопасные настройки. "
-            "То, что может испортить сеть или систему, не трогается. "
-            "Перед изменением создаётся точка отката."
+            "Базовые настройки Windows. Нажми кнопку — Lumen уберёт "
+            "лишнее из системы: Game Bar, телеметрию, рекламу, фоновые "
+            "службы. Перед изменением создаётся точка отката.\n\n"
+            "Видеокарта, BIOS и ядро CPU здесь не трогаются — "
+            "для них есть разделы слева. Нажми «Что будет сделано?», "
+            "чтобы увидеть полный список."
         )
         d.setWordWrap(True)
         d.setStyleSheet(f"""
@@ -384,16 +387,8 @@ class HomeTab(QWidget):
         self._refresh_health()
 
     def _show_plan(self):
-        p = safe_master.plan()
-        lines = [safe_master.risk_summary(), ""]
-        for s in p["steps"]:
-            lines.append(f"  • {s['title']}")
-        lines.append("")
-        lines.append(f"Не трогаем: {p['blocked_count']} потенциально "
-                     "опасных настроек (сеть, VPN, видеокарта).")
-
         QMessageBox.information(self, "Что будет сделано",
-                                "\n".join(lines))
+                                safe_master.what_it_does())
 
     def _apply(self):
         if self._busy:
