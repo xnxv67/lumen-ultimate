@@ -11,8 +11,11 @@ from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor, QBrush
 from PyQt6.QtCore import Qt, QSize, QUrl
 from PyQt6.QtGui import QDesktopServices
 
+from .config import _base_dir
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+# В собранном .exe файлы во временной папке — берём путь рядом с exe
+BASE_DIR = _base_dir()
 ICON_PATH = BASE_DIR / "assets" / "icon.ico"
 
 TELEGRAM_URL = "https://t.me/lumen_tgk"

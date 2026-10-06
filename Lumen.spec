@@ -16,7 +16,10 @@ block_cipher = None
 # Корень проекта
 ROOT = Path(SPECPATH)
 
-# Файлы и папки которые надо положить рядом с EXE
+# Файлы и папки которые надо положить рядом с EXE.
+# PyInstaller кладёт их во временную _MEI-папку, но нам нужно,
+# чтобы assets лежали рядом с exe и переживали перезапуск:
+# пути к иконке и EmptyStandbyList.exe считаются от папки exe.
 datas = [
     (str(ROOT / "assets"), "assets"),
 ]

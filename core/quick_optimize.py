@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess  # noqa
 from . import shell
+from .config import _base_dir
 from pathlib import Path
 
 try:
@@ -15,7 +16,7 @@ except ImportError:
     HAS_PSUTIL = False
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = _base_dir()
 EMPTY_STANDBY = BASE_DIR / "assets" / "EmptyStandbyList.exe"
 
 

@@ -8,11 +8,29 @@ core/config.py — Lumen ULTIMATE.
 """
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+def _base_dir() -> Path:
+    """
+    Корень, от которого считаем пути.
+
+    ⚠ В собранном .exe файлы лежат во временной папке _MEIxxxx,
+       которая удаляется при закрытии. Если считать пути от неё,
+       настройки, логи и точки восстановления исчезают при выходе.
+
+    Поэтому в собранной версии берём папку рядом с .exe.
+    В исходниках — папку проекта, как раньше.
+    """
+    if getattr(sys, "frozen", False):
+        # PyInstaller: executable лежит в sys.executable
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+BASE_DIR = _base_dir()
 DATA_DIR = BASE_DIR / "данные_Ultimate"
 
 APPS_FILE     = DATA_DIR / "apps.json"
