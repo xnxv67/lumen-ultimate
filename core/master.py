@@ -1,0 +1,305 @@
+"""
+core/master.py
+Мастер применения всех твиков.
+bypass_guard ВСЕГДА запускается последним — он приводит DPI-совместимые
+параметры в норму.
+"""
+
+from . import (
+    game_booster, power_tweaks, input_tweaks, directx_tweaks,
+    gpu_tweaks, network_tweaks, privacy_tweaks, disk_tweaks,
+    service_tweaks, extra_tweaks, uwp_tweaks, performance_tweaks,
+    debloat, edge_tweaks, launch_tweaks, bypass_guard,
+    backup_manager, compat, logger,
+)
+
+
+MODULES = [
+    ("Оптимизация", game_booster),
+    ("Производительность", performance_tweaks),
+    ("Power", power_tweaks),
+    ("Input", input_tweaks),
+    ("DirectX", directx_tweaks),
+    ("GPU", gpu_tweaks),
+    ("PING", network_tweaks),
+    ("Приватность", privacy_tweaks),
+    ("Диск", disk_tweaks),
+    ("Загрузка", launch_tweaks),
+    ("Службы", service_tweaks),
+    ("Дополнительно", extra_tweaks),
+    ("UWP", uwp_tweaks),
+    ("Debloat", debloat),
+    ("Edge", edge_tweaks),
+]
+
+
+TWEAK_MODULE_MAP = {
+    "startup_delay": game_booster,
+    "gamebar": game_booster,
+    "notifications": game_booster,
+    "animations": game_booster,
+    "power_plan": game_booster,
+    "network_throttle": game_booster,
+    "gamemode": game_booster,
+    "win32_priority": game_booster,
+    "system_responsiveness": game_booster,
+    "timer_resolution": game_booster,
+    "msi_mode": game_booster,
+    "mpo": game_booster,
+    "iopagelock": game_booster,
+    "pagingexec": game_booster,
+    "largesyscache": game_booster,
+
+    "core_parking": performance_tweaks,
+    "msi_priority": performance_tweaks,
+    "vrr": performance_tweaks,
+    "windowed_games": performance_tweaks,
+    "high_perf_gpu": performance_tweaks,
+
+    "ultimate": power_tweaks,
+    "power_throttling": power_tweaks,
+    "dpc": power_tweaks,
+    "mmcss": power_tweaks,
+
+    "mouse_accel": input_tweaks,
+    "mouse_1to1": input_tweaks,
+    "keyboard_fast": input_tweaks,
+    "keyboard_buffer": input_tweaks,
+    "accessibility": input_tweaks,
+
+    "d3d_mt": directx_tweaks,
+    "dxgkrnl": directx_tweaks,
+    "vsync_off": directx_tweaks,
+    "hwaccel": directx_tweaks,
+
+    "shader_cache": gpu_tweaks,
+    "thread_priority": gpu_tweaks,
+    "power_latency": gpu_tweaks,
+    "hdcp_off": gpu_tweaks,
+    "scaling_off": gpu_tweaks,
+
+    "nagle_off": network_tweaks,
+    "bufferbloat_off": network_tweaks,
+    "maxconn": network_tweaks,
+
+    "diagtrack": privacy_tweaks,
+    "copilot": privacy_tweaks,
+    "location": privacy_tweaks,
+    "ads": privacy_tweaks,
+    "content_delivery": privacy_tweaks,
+    "handwriting": privacy_tweaks,
+    "feedback": privacy_tweaks,
+    "activity": privacy_tweaks,
+    "wer": privacy_tweaks,
+
+    "prefetch": disk_tweaks,
+    "superfetch": disk_tweaks,
+    "wsearch": disk_tweaks,
+    "svchost": disk_tweaks,
+    "unload_dll": disk_tweaks,
+    "crash_dump": disk_tweaks,
+    "lanman": disk_tweaks,
+
+    # Launch tweaks — уникальные id, не пересекаются с disk_tweaks и game_booster
+    "readyboot": launch_tweaks,
+    "bootmenu": launch_tweaks,
+    "waittokill": launch_tweaks,
+
+    "hyperv": service_tweaks,
+    "telemetry": service_tweaks,
+    "junk": service_tweaks,
+    "xbox": service_tweaks,
+    "print": service_tweaks,
+    "remote": service_tweaks,
+    "sensors": service_tweaks,
+    "biometric": service_tweaks,
+
+    "hibernate": extra_tweaks,
+    "usb_suspend": extra_tweaks,
+    "bing_search": extra_tweaks,
+    "widgets": extra_tweaks,
+    "onedrive_explorer": extra_tweaks,
+    "menu_delay": extra_tweaks,
+    "drag_full_windows": extra_tweaks,
+    "autorun": extra_tweaks,
+    "boot_timeout": extra_tweaks,
+    "numlock": extra_tweaks,
+    "auto_reboot": extra_tweaks,
+    "dns_cloudflare": extra_tweaks,
+    "dns_google": extra_tweaks,
+    "tcp_chimney": extra_tweaks,
+    "ecn": extra_tweaks,
+    "tcp_timestamps": extra_tweaks,
+    "rss": extra_tweaks,
+    "rsc": extra_tweaks,
+    "llmnr": extra_tweaks,
+    "netbios": extra_tweaks,
+    "smb1": extra_tweaks,
+    "wpad": extra_tweaks,
+    "teredo": extra_tweaks,
+    "ipv6": extra_tweaks,
+    "recall": extra_tweaks,
+    "camera_privacy": extra_tweaks,
+    "mic_privacy": extra_tweaks,
+    "fullscreen_opt": extra_tweaks,
+    "delivery_opt": extra_tweaks,
+    "gamebar_tips": extra_tweaks,
+    "qos": extra_tweaks,
+    "clipboard_sync": extra_tweaks,
+    "nearby_sharing": extra_tweaks,
+
+    "uwp_background": uwp_tweaks,
+}
+
+
+def get_compat_level(tweak_id: str) -> tuple:
+    try:
+        return compat.check_tweak(tweak_id)
+    except Exception:
+        return "ok", ""
+
+
+def get_applicable_tweaks(allow_warnings: bool = False) -> dict:
+    result = {"ok": [], "warning": [], "blocked": [], "skipped": []}
+    for tid in TWEAK_MODULE_MAP.keys():
+        status, reason = get_compat_level(tid)
+        if status == "ok":
+            result["ok"].append(tid)
+        elif status == "warning":
+            result["warning"].append(tid)
+            if not allow_warnings:
+                result["skipped"].append((tid, "warning", reason))
+        else:
+            result["blocked"].append(tid)
+            result["skipped"].append((tid, "blocked", reason))
+    return result
+
+
+def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
+    log = logger.get_logger()
+    log.info("=" * 60)
+    log.info("МАСТЕР: ПРИМЕНИТЬ ВСЁ")
+    log.info("=" * 60)
+
+    try:
+        backup_manager.create_backup("Мастер: применить всё")
+        log.info("Бэкап создан")
+    except Exception as e:
+        log.error(f"backup: {e}", e)
+
+    results = {
+        "ok": [],
+        "errors": [],
+        "skipped": [],
+        "applied_count": 0,
+        "skipped_count": 0,
+    }
+
+    total = len(MODULES)
+    for i, (name, module) in enumerate(MODULES):
+        if progress_callback:
+            progress_callback(name, i, total)
+        try:
+            log.info(f"[APPLY] {name}...")
+            module.apply_all()
+            results["ok"].append(name)
+            results["applied_count"] += 1
+            log.info(f"[APPLY] {name} — OK")
+        except Exception as e:
+            results["errors"].append((name, str(e)))
+            log.error(f"[APPLY] {name}: {e}", e)
+
+    # Финальный шаг: чиним обход блокировок на случай конфликтов
+    if progress_callback:
+        progress_callback("Проверка обхода блокировок", total, total + 1)
+    try:
+        fixed = bypass_guard.restore_all()
+        if fixed:
+            log.info(f"[BYPASS] восстановлено: {fixed}")
+            results["bypass_fixed"] = fixed
+    except Exception as e:
+        log.error(f"[BYPASS] {e}", e)
+
+    if progress_callback:
+        progress_callback("Готово", total + 1, total + 1)
+
+    log.info("=" * 60)
+    log.info(f"МАСТЕР: применено модулей: {results['applied_count']}/{total}")
+    log.info("=" * 60)
+
+    return results
+
+
+def revert_all(progress_callback=None) -> dict:
+    log = logger.get_logger()
+    log.info("=" * 60)
+    log.info("МАСТЕР: ОТКЛЮЧИТЬ ВСЁ")
+    log.info("=" * 60)
+
+    results = {"ok": [], "errors": []}
+
+    total = len(MODULES)
+    for i, (name, module) in enumerate(MODULES):
+        if progress_callback:
+            progress_callback(name, i, total)
+        try:
+            log.info(f"[REVERT] {name}...")
+            module.revert_all()
+            results["ok"].append(name)
+            log.info(f"[REVERT] {name} — OK")
+        except Exception as e:
+            results["errors"].append((name, str(e)))
+            log.error(f"[REVERT] {name}: {e}", e)
+
+    try:
+        game_booster.stop_power_watchdog()
+    except Exception:
+        pass
+
+    # Восстанавливаем обход блокировок
+    try:
+        bypass_guard.restore_all()
+    except Exception:
+        pass
+
+    if progress_callback:
+        progress_callback("Готово", total, total)
+
+    log.info("=" * 60)
+    log.info(f"МАСТЕР: отключено модулей: {len(results['ok'])}/{total}")
+    log.info("=" * 60)
+
+    return results
+
+
+def count_active_tweaks() -> dict:
+    result = {}
+    for name, module in MODULES:
+        try:
+            status = module.get_all_status()
+            active = sum(1 for v in status.values() if v)
+            total = len(status)
+            result[name] = (active, total)
+        except Exception as e:
+            result[name] = (0, 0)
+            print(f"[master] count {name}: {e}")
+    return result
+
+
+def can_apply(tweak_id: str, allow_warnings: bool = False) -> tuple:
+    status, reason = get_compat_level(tweak_id)
+    if status == "ok":
+        return True, "Совместимо"
+    if status == "warning":
+        if allow_warnings:
+            return True, f"Осторожно: {reason}"
+        return False, f"Требует подтверждения: {reason}"
+    return False, f"Недоступно: {reason}"
+
+
+def get_compat_report() -> dict:
+    report = {"ok": [], "warning": [], "blocked": []}
+    for tid in TWEAK_MODULE_MAP.keys():
+        status, reason = get_compat_level(tid)
+        report[status].append({"id": tid, "reason": reason})
+    return report

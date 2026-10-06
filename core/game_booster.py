@@ -1,0 +1,631 @@
+﻿"""
+core/game_booster.py
+Все твики для FPS.
+
+ВАЖНО: из apply_all убраны:
+  • mpo_off — ломает скрины/alt-tab/HDR у части GPU
+  • timer_on — dynamictick questionable, требует ребута
+  • pagingexec_on — только если RAM >= 16GB
+  • largesyscache_on — противопоказан на клиенте
+Они остались как ручные тумблеры.
+"""
+
+import subprocess  # noqa
+
+from . import shell
+
+try:
+    import winreg
+    HAS_WINREG = True
+except ImportError:
+    HAS_WINREG = False
+
+
+def _run(cmd: str) -> bool:
+    try:
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=15)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            print(f"[booster] {cmd}: код {r.returncode}, {err}")
+            return False
+        return True
+    except Exception as e:
+        print(f"[booster] {e}")
+        return False
+
+
+def _ps_reg_set(path: str, name: str, value, type_: str = "DWord") -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+
+        if type_ == "DWord":
+            kind = winreg.REG_DWORD
+            value = int(value) & 0xFFFFFFFF
+        elif type_ == "String":
+            kind = winreg.REG_SZ
+            value = str(value)
+        elif type_ == "Binary":
+            kind = winreg.REG_BINARY
+        else:
+            kind = winreg.REG_DWORD
+
+        with winreg.CreateKeyEx(hive, subpath, 0, winreg.KEY_WRITE) as k:
+            winreg.SetValueEx(k, name, 0, kind, value)
+        return True
+    except Exception as e:
+        print(f"[booster] reg error {path}\\{name}: {e}")
+        return False
+
+
+def _ps_reg_del(path: str, name: str) -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+        try:
+            with winreg.OpenKey(hive, subpath, 0, winreg.KEY_WRITE) as k:
+                winreg.DeleteValue(k, name)
+        except FileNotFoundError:
+            pass
+        return True
+    except Exception as e:
+        print(f"[booster] reg del error {path}\\{name}: {e}")
+        return False
+
+
+def _reg_get(hive, path: str, name: str, default=None):
+    if not HAS_WINREG:
+        return default
+    try:
+        with winreg.OpenKey(hive, path, 0, winreg.KEY_READ) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except (FileNotFoundError, OSError):
+        return default
+
+
+def get_win_version() -> str:
+    import platform
+    try:
+        release = platform.release()
+        if release == "11":
+            return "win11"
+        elif release == "10":
+            return "win10"
+        return "older"
+    except Exception:
+        return "older"
+
+
+# ============================================================
+# GAME BAR / DVR
+# ============================================================
+def gamebar_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v1 = _reg_get(winreg.HKEY_CURRENT_USER,
+                  r"System\GameConfigStore", "GameDVR_Enabled", 1)
+    v2 = _reg_get(winreg.HKEY_CURRENT_USER,
+                  r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
+                  "AppCaptureEnabled", 1)
+    return v1 == 0 and v2 == 0
+
+
+def gamebar_off():
+    _ps_reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_Enabled", 0)
+    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0)
+    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR", "GameDVR_Enabled", 0)
+
+
+def gamebar_on():
+    _ps_reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_Enabled", 1)
+    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 1)
+
+
+# ============================================================
+# GAME MODE
+# ============================================================
+def gamemode_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 r"Software\Microsoft\GameBar",
+                 "AutoGameModeEnabled", 0)
+    return v == 1
+
+
+def gamemode_on():
+    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", 1)
+    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AllowAutoGameMode", 1)
+
+
+def gamemode_off():
+    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", 0)
+    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AllowAutoGameMode", 0)
+
+
+# ============================================================
+# УВЕДОМЛЕНИЯ
+# ============================================================
+def notif_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 r"Software\Microsoft\Windows\CurrentVersion\PushNotifications",
+                 "ToastEnabled", 1)
+    return v == 0
+
+
+def notif_off():
+    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", 0)
+
+
+def notif_on():
+    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", 1)
+
+
+# ============================================================
+# ПЛАН ПИТАНИЯ
+# ============================================================
+def power_get() -> bool:
+    try:
+        r = shell.run("powercfg /getactivescheme",
+                      shell=True, capture_output=True, timeout=5)
+        raw = r.stdout or b""
+        for enc in ("cp866", "utf-8", "cp1251"):
+            try:
+                out = raw.decode(enc, errors="ignore").lower()
+                if "e9a42b02" in out:
+                    return True
+                if "максимальная производительность" in out:
+                    return True
+            except Exception:
+                continue
+        return False
+    except Exception:
+        return False
+
+
+def power_max():
+    try:
+        from . import power_tweaks as pt
+        pt.power_plan_ultimate()
+    except Exception as e:
+        print(f"[booster] power_max fallback: {e}")
+        _run("powercfg /setactive SCHEME_MIN")
+
+
+def power_balanced():
+    _run("powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e")
+
+
+def start_power_watchdog():
+    pass
+
+
+def stop_power_watchdog():
+    pass
+
+
+# ============================================================
+# АНИМАЦИИ
+# ============================================================
+def anim_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 r"Control Panel\Desktop\WindowMetrics",
+                 "MinAnimate", "1")
+    return str(v) == "0"
+
+
+def anim_off():
+    _ps_reg_set(r"HKCU:\Control Panel\Desktop\WindowMetrics", "MinAnimate", 0, "String")
+
+
+def anim_on():
+    _ps_reg_set(r"HKCU:\Control Panel\Desktop\WindowMetrics", "MinAnimate", 1, "String")
+
+
+# ============================================================
+# NETWORK THROTTLING
+# ============================================================
+def netthrottle_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+                 "NetworkThrottlingIndex", 10)
+    return v == 0xFFFFFFFF
+
+
+def netthrottle_off():
+    return _ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+        "NetworkThrottlingIndex", 4294967295, "DWord")
+
+
+def netthrottle_on():
+    return _ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+        "NetworkThrottlingIndex", 10, "DWord")
+
+
+# ============================================================
+# STARTUP DELAY
+# ============================================================
+def startupdelay_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+                 "StartupDelayInMSec", None)
+    return v == 0
+
+
+def startupdelay_off():
+    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0)
+
+
+def startupdelay_on():
+    _ps_reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec")
+
+
+# ============================================================
+# ПРОДВИНУТЫЕ
+# ============================================================
+def win32_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Control\PriorityControl",
+                 "Win32PrioritySeparation", 2)
+    return v == 42
+
+
+def win32_on():
+    return _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl",
+                       "Win32PrioritySeparation", 42, "DWord")
+
+
+def win32_off():
+    return _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl",
+                       "Win32PrioritySeparation", 2, "DWord")
+
+
+def sysresp_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+                 "SystemResponsiveness", 20)
+    return v == 0
+
+
+def sysresp_on():
+    return _ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+        "SystemResponsiveness", 0, "DWord")
+
+
+def sysresp_off():
+    return _ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+        "SystemResponsiveness", 20, "DWord")
+
+
+# ============================================================
+# TIMER — РУЧНОЙ
+# ============================================================
+def timer_get() -> bool:
+    try:
+        r = shell.run("bcdedit /enum {current}",
+                      shell=True, capture_output=True, timeout=5)
+        out = (r.stdout or b"").decode("cp866", errors="ignore").lower()
+        if not out:
+            out = (r.stdout or b"").decode("utf-8", errors="ignore").lower()
+        return "disabledynamictick" in out and "yes" in out
+    except Exception:
+        return False
+
+
+def timer_on():
+    _run("bcdedit /set disabledynamictick yes")
+    _run("bcdedit /deletevalue useplatformclock")
+    _run("bcdedit /set useplatformtick yes")
+    return True
+
+
+def timer_off():
+    _run("bcdedit /deletevalue disabledynamictick")
+    _run("bcdedit /deletevalue useplatformtick")
+    return True
+
+
+# ============================================================
+# MPO — РУЧНОЙ (по умолчанию OFF в apply_all)
+# ============================================================
+def mpo_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SOFTWARE\Microsoft\Windows\Dwm",
+                 "OverlayTestMode", 0)
+    return v == 5
+
+
+def mpo_off():
+    """⚠ Ломает скрины/alt-tab/HDR у части GPU. Ручной."""
+    _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode", 5)
+    _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS", 0)
+
+
+def mpo_on():
+    _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode")
+    _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS")
+
+
+# ============================================================
+# IO/PAGING/CACHE — РУЧНЫЕ
+# ============================================================
+def iopagelock_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+                 "IoPageLockLimit", 0)
+    return v == 0xFFFFFFFF
+
+
+def iopagelock_on():
+    _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+        "IoPageLockLimit", 0xFFFFFFFF)
+
+
+def iopagelock_off():
+    _ps_reg_del(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+        "IoPageLockLimit")
+
+
+def pagingexec_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+                 "DisablePagingExecutive", 0)
+    return v == 1
+
+
+def pagingexec_on():
+    """⚠ Только для RAM >= 16GB. На слабых ПК — фризы. Ручной."""
+    _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+        "DisablePagingExecutive", 1)
+
+
+def pagingexec_off():
+    _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+        "DisablePagingExecutive", 0)
+
+
+def largesyscache_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+                 "LargeSystemCache", 0)
+    return v == 1
+
+
+def largesyscache_on():
+    """⚠ Противопоказан на клиенте. Ручной."""
+    _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+        "LargeSystemCache", 1)
+
+
+def largesyscache_off():
+    _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+        "LargeSystemCache", 0)
+
+
+# ============================================================
+# MSI MODE
+# ============================================================
+def _get_gpu_instance_ids() -> list:
+    try:
+        ps = (
+            'Get-PnpDevice -Class Display -Status OK | '
+            'Select-Object -ExpandProperty InstanceId'
+        )
+        r = shell.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=10
+        )
+        return [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    except Exception as e:
+        print(f"[booster] GPU list: {e}")
+        return []
+
+
+def _get_msi_status(instance_id: str) -> bool:
+    try:
+        path = (
+            f"HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\{instance_id}"
+            f"\\Device Parameters\\Interrupt Management"
+            f"\\MessageSignaledInterruptProperties"
+        )
+        ps = (
+            f'(Get-ItemProperty -Path "{path}" '
+            f'-Name "MSISupported" -ErrorAction SilentlyContinue).MSISupported'
+        )
+        r = shell.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=5
+        )
+        return r.stdout.strip() == "1"
+    except Exception:
+        return False
+
+
+def _set_msi(instance_id: str, value: int) -> bool:
+    try:
+        path = (
+            f"HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\{instance_id}"
+            f"\\Device Parameters\\Interrupt Management"
+            f"\\MessageSignaledInterruptProperties"
+        )
+        ps = (
+            f'New-Item -Path "{path}" -Force | Out-Null; '
+            f'New-ItemProperty -Path "{path}" '
+            f'-Name "MSISupported" -Value {value} '
+            f'-PropertyType DWord -Force | Out-Null'
+        )
+        r = shell.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=10
+        )
+        return r.returncode == 0
+    except Exception as e:
+        print(f"[booster] MSI set: {e}")
+        return False
+
+
+def msi_get() -> bool:
+    ids = _get_gpu_instance_ids()
+    if not ids:
+        return False
+    for iid in ids:
+        if not _get_msi_status(iid):
+            return False
+    return True
+
+
+def msi_on():
+    ids = _get_gpu_instance_ids()
+    if not ids:
+        print("[booster] GPU не найдены")
+        return False
+    ok = 0
+    for iid in ids:
+        if _set_msi(iid, 1):
+            ok += 1
+    print(f"[booster] MSI enabled для {ok}/{len(ids)} GPU")
+    return ok > 0
+
+
+def msi_off():
+    ids = _get_gpu_instance_ids()
+    ok = 0
+    for iid in ids:
+        if _set_msi(iid, 0):
+            ok += 1
+    return ok > 0
+
+
+# ============================================================
+# СИСТЕМНЫЕ
+# ============================================================
+def flush_dns():
+    _run("ipconfig /flushdns")
+
+
+def kill_junk_processes() -> int:
+    try:
+        from . import processes
+        ok, _ = processes.kill_all_junk()
+        return ok
+    except Exception:
+        return 0
+
+
+# ============================================================
+# СТАТУС
+# ============================================================
+def get_all_status() -> dict:
+    try:
+        return {
+            "gamebar": gamebar_get(),
+            "notifications": notif_get(),
+            "animations": anim_get(),
+            "network_throttle": netthrottle_get(),
+            "startup_delay": startupdelay_get(),
+            "win32_priority": win32_get(),
+            "system_responsiveness": sysresp_get(),
+            "timer_resolution": timer_get(),
+            "msi_mode": msi_get(),
+            "gamemode": gamemode_get(),
+            "mpo": mpo_get(),
+            "iopagelock": iopagelock_get(),
+            "pagingexec": pagingexec_get(),
+            "largesyscache": largesyscache_get(),
+        }
+    except Exception as e:
+        print(f"[booster] Статус: {e}")
+        return {}
+
+
+# ============================================================
+# ПРИМЕНИТЬ / ОТКАТ — БЕЗОПАСНЫЙ НАБОР
+# ============================================================
+def apply_all() -> dict:
+    """
+    Только безопасное:
+    НЕ трогаем MPO, Timer, PagingExec, LargeSystemCache.
+    """
+    result = {}
+    gamebar_off(); result["gamebar"] = "OK"
+    notif_off(); result["notifications"] = "OK"
+    power_max(); result["power_plan"] = "OK"
+    anim_off(); result["animations"] = "OK"
+    netthrottle_off(); result["network_throttle"] = "OK"
+    startupdelay_off(); result["startup_delay"] = "OK"
+    gamemode_on(); result["gamemode"] = "OK"
+    win32_on(); result["win32_priority"] = "OK"
+    sysresp_on(); result["system_responsiveness"] = "OK"
+    msi_on(); result["msi_mode"] = "OK"
+    iopagelock_on(); result["iopagelock"] = "OK"
+    killed = kill_junk_processes()
+    result["kill_junk"] = f"закрыто {killed}"
+    flush_dns(); result["flush_dns"] = "OK"
+    return result
+
+
+def revert_all() -> dict:
+    result = {}
+    gamebar_on(); result["gamebar"] = "OK"
+    notif_on(); result["notifications"] = "OK"
+    power_balanced(); result["power_plan"] = "OK"
+    anim_on(); result["animations"] = "OK"
+    netthrottle_on(); result["network_throttle"] = "OK"
+    startupdelay_on(); result["startup_delay"] = "OK"
+    gamemode_off(); result["gamemode"] = "OK"
+    win32_off(); result["win32_priority"] = "OK"
+    sysresp_off(); result["system_responsiveness"] = "OK"
+    msi_off(); result["msi_mode"] = "OK"
+    iopagelock_off(); result["iopagelock"] = "OK"
+    # Возврат опасных твиков, если пользователь их включал вручную
+    timer_off()
+    mpo_on()
+    pagingexec_off()
+    largesyscache_off()
+    return result

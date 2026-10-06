@@ -1,0 +1,314 @@
+﻿"""
+core/gpu_tweaks.py
+ShaderCache, Thread Priority, Power Latency, HDCP, Scaling.
+"""
+
+import subprocess  # noqa
+
+from . import shell
+
+try:
+    import winreg
+    HAS_WINREG = True
+except ImportError:
+    HAS_WINREG = False
+
+
+def _run(cmd: str) -> bool:
+    try:
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=15)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            print(f"[gpu] {cmd}: код {r.returncode}, {err}")
+            return False
+        return True
+    except Exception as e:
+        print(f"[gpu] {e}")
+        return False
+
+
+def _ps_reg_set(path: str, name: str, value, type_: str = "DWord") -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        import winreg
+
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+
+        if type_ == "DWord":
+            kind = winreg.REG_DWORD
+            value = int(value) & 0xFFFFFFFF
+        elif type_ == "String":
+            kind = winreg.REG_SZ
+            value = str(value)
+        elif type_ == "Binary":
+            kind = winreg.REG_BINARY
+        else:
+            kind = winreg.REG_DWORD
+
+        with winreg.CreateKeyEx(hive, subpath, 0, winreg.KEY_WRITE) as k:
+            winreg.SetValueEx(k, name, 0, kind, value)
+        return True
+    except Exception as e:
+        print(f"[reg] Ошибка {path}\\{name}: {e}")
+        return False
+
+
+def _ps_reg_del(path: str, name: str) -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        import winreg
+
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+
+        try:
+            with winreg.OpenKey(hive, subpath, 0, winreg.KEY_WRITE) as k:
+                winreg.DeleteValue(k, name)
+        except FileNotFoundError:
+            pass
+        return True
+    except Exception as e:
+        print(f"[reg] Ошибка удаления {path}\\{name}: {e}")
+        return False
+
+
+def _reg_get(hive, path: str, name: str, default=None):
+    if not HAS_WINREG:
+        return default
+    try:
+        with winreg.OpenKey(hive, path, 0, winreg.KEY_READ) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except (FileNotFoundError, OSError):
+        return default
+
+
+def _get_gpu_class_keys() -> list:
+    keys = []
+    if not HAS_WINREG:
+        return keys
+    base = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base, 0, winreg.KEY_READ) as k:
+            i = 0
+            while True:
+                try:
+                    subkey = winreg.EnumKey(k, i)
+                    if subkey.isdigit():
+                        keys.append(subkey)
+                    i += 1
+                except OSError:
+                    break
+    except Exception:
+        pass
+    return keys
+
+
+# #1. ShaderCacheSize Unlimited
+def shader_cache_get() -> bool:
+    keys = _get_gpu_class_keys()
+    if not keys:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 f"SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{keys[0]}",
+                 "ShaderCacheSize", 0)
+    return v == 4294967295 or v == -1
+
+
+def shader_cache_on():
+    keys = _get_gpu_class_keys()
+    for key in keys:
+        path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
+        _ps_reg_set(path, "ShaderCacheSize", 4294967295)
+
+
+def shader_cache_off():
+    keys = _get_gpu_class_keys()
+    for key in keys:
+        path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
+        _ps_reg_del(path, "ShaderCacheSize")
+
+
+# #2. GPU Thread Priority
+def thread_priority_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
+                 "ThreadPriority", 0)
+    return v == 31
+
+
+def thread_priority_on():
+    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
+                "ThreadPriority", 31)
+
+
+def thread_priority_off():
+    _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
+                "ThreadPriority")
+
+
+# #3. Power Latency
+def power_latency_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Control\Power",
+                 "HighestPerformance", 0)
+    return v == 1
+
+
+def power_latency_on():
+    vals = [
+        ("ExitLatency", 1),
+        ("ExitLatencyCheckEnabled", 1),
+        ("Latency", 1),
+        ("LatencyToleranceDefault", 1),
+        ("LatencyToleranceFSVP", 1),
+        ("LatencyTolerancePerfOverride", 1),
+        ("LatencyToleranceScreenOffIR", 1),
+        ("LatencyToleranceVSyncEnabled", 1),
+        ("RtlCapabilityCheckLatency", 1),
+        ("QosManagesIdleProcessors", 0),
+        ("DisableVsyncLatencyUpdate", 0),
+        ("DisableSensorWatchdog", 1),
+        ("CoalescingTimerInterval", 0),
+        ("InterruptSteeringDisabled", 1),
+        ("LowLatencyScalingPercentage", 100),
+        ("HighPerformance", 1),
+        ("HighestPerformance", 1),
+        ("MinimumThrottlePercent", 0),
+        ("MaximumThrottlePercent", 0),
+        ("MaximumPerformancePercent", 100),
+        ("EnablePreemption", 0),
+    ]
+    for name, val in vals:
+        _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power", name, val)
+
+
+def power_latency_off():
+    vals = [
+        "ExitLatency", "ExitLatencyCheckEnabled", "Latency",
+        "LatencyToleranceDefault", "LatencyToleranceFSVP",
+        "LatencyTolerancePerfOverride", "LatencyToleranceScreenOffIR",
+        "LatencyToleranceVSyncEnabled", "RtlCapabilityCheckLatency",
+        "QosManagesIdleProcessors", "DisableVsyncLatencyUpdate",
+        "DisableSensorWatchdog", "CoalescingTimerInterval",
+        "InterruptSteeringDisabled", "LowLatencyScalingPercentage",
+        "HighPerformance", "HighestPerformance",
+        "MinimumThrottlePercent", "MaximumThrottlePercent",
+        "MaximumPerformancePercent", "EnablePreemption",
+    ]
+    for name in vals:
+        _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power", name)
+
+
+# #4. HDCP Disable
+def hdcp_get() -> bool:
+    keys = _get_gpu_class_keys()
+    if not keys:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 f"SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{keys[0]}",
+                 "RMHdcpKeyglobZero", 0)
+    return v == 1
+
+
+def hdcp_off():
+    keys = _get_gpu_class_keys()
+    for key in keys:
+        path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
+        _ps_reg_set(path, "RMHdcpKeyglobZero", 1)
+
+
+def hdcp_on():
+    keys = _get_gpu_class_keys()
+    for key in keys:
+        path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
+        _ps_reg_del(path, "RMHdcpKeyglobZero")
+
+
+# #5. GPU Scaling Disable
+def scaling_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+                 "Scaling", 0)
+    return v == 1
+
+
+def scaling_off():
+    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+                "Scaling", 1)
+
+
+def scaling_on():
+    _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+                "Scaling")
+
+
+def pstate_get() -> bool:
+    keys = _get_gpu_class_keys()
+    if not keys:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 f"SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{keys[0]}",
+                 "DisableDynamicPstate", 0)
+    return v == 1
+
+
+def pstate_off():
+    keys = _get_gpu_class_keys()
+    for key in keys:
+        path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
+        _ps_reg_del(path, "DisableDynamicPstate")
+
+
+def get_all_status() -> dict:
+    try:
+        return {
+            "shader_cache": shader_cache_get(),
+            "thread_priority": thread_priority_get(),
+            "power_latency": power_latency_get(),
+            "hdcp_off": hdcp_get(),
+            "scaling_off": scaling_get(),
+        }
+    except Exception as e:
+        print(f"[gpu] Статус: {e}")
+        return {}
+
+
+def apply_all() -> dict:
+    result = {}
+    shader_cache_on(); result["shader_cache"] = "OK"
+    thread_priority_on(); result["thread_priority"] = "OK"
+    power_latency_on(); result["power_latency"] = "OK"
+    hdcp_off(); result["hdcp_off"] = "OK"
+    scaling_off(); result["scaling_off"] = "OK"
+    return result
+
+
+def revert_all() -> dict:
+    result = {}
+    shader_cache_off(); result["shader_cache"] = "OK"
+    thread_priority_off(); result["thread_priority"] = "OK"
+    power_latency_off(); result["power_latency"] = "OK"
+    hdcp_on(); result["hdcp_off"] = "OK"
+    scaling_on(); result["scaling_off"] = "OK"
+    return result

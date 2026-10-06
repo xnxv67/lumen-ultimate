@@ -1,0 +1,274 @@
+"""
+launcher.py — точка входа Lumen.
+Проверка elevation + onboarding + bypass guard + Discord RPC.
+"""
+
+import sys
+
+
+def is_admin() -> bool:
+    """
+    True если процесс реально elevated.
+    НЕ используем IsUserAnAdmin — он врёт при UAC-фильтрации токена.
+    """
+    try:
+        import winreg
+        k = winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE", 0, winreg.KEY_WRITE
+        )
+        winreg.CloseKey(k)
+        return True
+    except (PermissionError, OSError):
+        return False
+
+
+if not is_admin() and "--no-admin" not in sys.argv:
+    print("=" * 60)
+    print("Lumen работает БЕЗ прав администратора")
+    print()
+    print("Часть твиков НЕ применится:")
+    print("  - bcdedit (Hyper-V, Timer, Boot timeout)")
+    print("  - netsh (сеть, IPv6, Teredo)")
+    print("  - powercfg (план питания, гибернация)")
+    print("  - HKLM реестр")
+    print()
+    print("Для полной работы запусти от админа:")
+    print("  Win+X -> Терминал (Администратор)")
+    print("  cd C:\\Users\\Вад\\Desktop")
+    print("  python launcher.py")
+    print("=" * 60)
+    print()
+
+
+import signal
+from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtCore import QTimer, Qt
+
+from core import config, backup_manager, state_snapshot
+from core import logger
+from ui.main_window import MainWindow
+
+
+def fix_hotkey():
+    settings = config.load_settings()
+    hk = settings.get("hotkey", "ctrl+alt+l")
+    bad_chars = ["`", "'", '"', "ё"]
+    if any(c in hk for c in bad_chars) or hk == "":
+        settings["hotkey"] = "ctrl+alt+l"
+        config.save_settings(settings)
+        return "ctrl+alt+l"
+    return hk
+
+
+def _build_bypass_dialog(parent, text: str) -> QMessageBox:
+    msg = QMessageBox(parent)
+    msg.setWindowTitle("Обход блокировок сломан")
+    msg.setIcon(QMessageBox.Icon.Warning)
+    msg.setTextFormat(Qt.TextFormat.PlainText)
+
+    body = (
+        "Найдены твики, которые мешают обходу блокировок\n"
+        "(Zapret / Goodbye DPI / VPN).\n\n"
+        "Симптомы:\n"
+        "  - медленный YouTube\n"
+        "  - долгий коннект в Discord-чаты\n"
+        "  - обрывы VPN, часть сайтов не открывается\n\n"
+        + text + "\n\n"
+        "Починить сейчас?"
+    )
+    msg.setText(body)
+    msg.setStandardButtons(
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    )
+    msg.setDefaultButton(QMessageBox.StandardButton.Yes)
+    return msg
+
+
+def check_bypass_guard(log, parent=None):
+    try:
+        from core import bypass_guard
+        if not bypass_guard.has_conflicts():
+            log.info("[bypass] конфликтов нет")
+            return
+
+        log.warning("[bypass] найдены конфликты с обходом блокировок")
+        text = bypass_guard.get_status_text()
+        msg = _build_bypass_dialog(parent, text)
+        reply = msg.exec()
+
+        if reply == QMessageBox.StandardButton.Yes:
+            fixed = bypass_guard.restore_all()
+            log.info(f"[bypass] починено: {fixed}")
+            QMessageBox.information(
+                parent, "Готово",
+                f"Починено пунктов: {len(fixed)}\n\n"
+                "Перезапусти браузер и Discord — обход заработает корректно."
+            )
+    except Exception as e:
+        log.error(f"bypass check: {e}", e)
+
+
+def _apply_chosen_profile(profile_id: str, log):
+    if not profile_id:
+        return
+    try:
+        from core import profiles
+        log.info(f"[onboarding] применяю профиль: {profile_id}")
+        result = profiles.apply_profile(profile_id)
+        ok = len(result.get("ok", []))
+        log.info(f"[onboarding] профиль применён, модулей: {ok}")
+
+        try:
+            from core import discord_rpc
+            discord_rpc.update_from_profile(profile_id)
+        except Exception:
+            pass
+    except Exception as e:
+        log.error(f"[onboarding] apply profile: {e}", e)
+
+
+def main():
+    config.init()
+    fix_hotkey()
+
+    log = logger.init()
+    logger.install_excepthook()
+    logger.log_system_info()
+
+    if is_admin():
+        log.info("РЕЖИМ: администратор")
+    else:
+        log.warning("РЕЖИМ: ограниченный (НЕТ админ-прав)")
+
+    app = QApplication(sys.argv)
+    app.setApplicationName("Lumen Ultimate")
+    app.setQuitOnLastWindowClosed(False)
+
+    # Discord Rich Presence
+    try:
+        from core import discord_rpc
+        discord_rpc.init()
+        log.info("[discord] RPC инициализация запущена")
+    except Exception as e:
+        log.error(f"[discord] init: {e}", e)
+
+    settings = config.load_settings()
+
+    try:
+        if not state_snapshot.has_snapshot():
+            state_snapshot.create_snapshot()
+            log.info("Создан снимок состояния")
+    except Exception as e:
+        log.error(f"snapshot: {e}", e)
+
+    if not backup_manager.has_original():
+        QMessageBox.information(
+            None, "Lumen — первый запуск",
+            "Добро пожаловать!\n\n"
+            "Сейчас создам ОРИГИНАЛЬНУЮ точку восстановления."
+        )
+        try:
+            backup_manager.create_original()
+            log.info("Создан ОРИГИНАЛ")
+        except Exception as e:
+            log.error(f"create_original: {e}", e)
+
+    refs = {"window": None, "onboarding": None}
+
+    def start_ultimate_services(log):
+        """Фоновые потили Ultimate: бустер, монитор игр, планировщик."""
+        try:
+            from core import game_booster_ultimate as booster
+            res = booster.check_stale_on_startup()
+            if res.get("ok"):
+                log.info(f"[ultimate] {res['msg']}")
+        except Exception as e:
+            log.error(f"[ultimate] booster recovery: {e}", e)
+
+        try:
+            from core import game_profiles as gp
+            if gp.restart_monitor_on_startup():
+                log.info("[ultimate] монитор игр запущен")
+        except Exception as e:
+            log.error(f"[ultimate] game profiles: {e}", e)
+
+        try:
+            from core import scheduler as sched
+            if sched.start_on_boot():
+                log.info("[ultimate] планировщик запущен")
+        except Exception as e:
+            log.error(f"[ultimate] scheduler: {e}", e)
+
+    def open_main():
+        try:
+            log.info("Открываю главное окно...")
+            window = MainWindow()
+            window.show()
+            refs["window"] = window
+            log.info("Главное окно открыто")
+
+            QTimer.singleShot(300, lambda: start_ultimate_services(log))
+            QTimer.singleShot(
+                600,
+                lambda: check_bypass_guard(log, parent=window)
+            )
+
+            try:
+                from core import discord_rpc
+                discord_rpc.update()
+            except Exception:
+                pass
+        except Exception as e:
+            log.error(f"open_main: {e}", e)
+            import traceback
+            traceback.print_exc()
+
+    def show_onboarding():
+        try:
+            from ui.onboarding import Onboarding, needs_onboarding
+
+            if not needs_onboarding():
+                log.info("[onboarding] уже пройден, пропускаю")
+                QTimer.singleShot(100, open_main)
+                return
+
+            log.info("[onboarding] показываю визард")
+            wizard = Onboarding()
+            refs["onboarding"] = wizard
+
+            def on_done(profile_id: str):
+                log.info(f"[onboarding] выбран профиль: {profile_id}")
+                _apply_chosen_profile(profile_id, log)
+                QTimer.singleShot(100, open_main)
+
+            wizard.profile_chosen.connect(on_done)
+
+            wizard.finished.connect(
+                lambda res: QTimer.singleShot(100, open_main)
+            )
+
+            wizard.exec()
+        except Exception as e:
+            log.error(f"onboarding: {e}", e)
+            import traceback
+            traceback.print_exc()
+            QTimer.singleShot(100, open_main)
+
+    QTimer.singleShot(150, show_onboarding)
+
+    def on_quit():
+        try:
+            from core import discord_rpc
+            discord_rpc.close()
+        except Exception:
+            pass
+
+    app.aboutToQuit.connect(on_quit)
+
+    signal.signal(signal.SIGINT, lambda *_: app.quit())
+
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

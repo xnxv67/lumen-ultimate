@@ -1,0 +1,126 @@
+"""
+core/config.py — Lumen ULTIMATE.
+
+⚠ Это НЕ общий код с Free. У Ultimate своя копия всего проекта,
+   свои настройки и свои точки восстановления.
+   Папка данных намеренно называется «данные_Ultimate», чтобы
+   настройки Free и Ultimate не смешивались.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "данные_Ultimate"
+
+APPS_FILE     = DATA_DIR / "apps.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+NOTES_FILE    = DATA_DIR / "notes.json"
+HISTORY_FILE  = DATA_DIR / "history.json"
+
+
+DEFAULT_SETTINGS = {
+    "hotkey": "ctrl+alt+l",
+    "autostart": False,
+    "minimize_to_tray": True,
+    "close_to_tray": True,
+    "window_width": 1000,
+    "window_height": 640,
+    "theme": "dark",
+    "compact_mode": True,
+    "star_background": False,
+    "sounds": False,
+    "city": "Москва",
+    "show_weather": False,
+    "show_system": True,
+    "show_currency": False,
+}
+
+
+def _ensure_data_dir():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _load_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return default
+
+
+def _save_json(path: Path, data: Any):
+    _ensure_data_dir()
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+
+
+def load_apps() -> list:
+    apps = _load_json(APPS_FILE, [])
+    for a in apps:
+        a.setdefault("favorite", False)
+        a.setdefault("emoji", "📦")
+    return apps
+
+
+def save_apps(apps: list):
+    _save_json(APPS_FILE, apps)
+
+
+def load_settings() -> dict:
+    saved = _load_json(SETTINGS_FILE, {})
+    settings = DEFAULT_SETTINGS.copy()
+    settings.update(saved)
+    return settings
+
+
+def save_settings(settings: dict):
+    _save_json(SETTINGS_FILE, settings)
+
+
+def get_setting(key: str, default=None):
+    return load_settings().get(key, default)
+
+
+def set_setting(key: str, value):
+    s = load_settings()
+    s[key] = value
+    save_settings(s)
+
+
+def load_notes() -> list:
+    return _load_json(NOTES_FILE, [])
+
+
+def save_notes(notes: list):
+    _save_json(NOTES_FILE, notes)
+
+
+def load_history() -> list:
+    return _load_json(HISTORY_FILE, [])
+
+
+def add_to_history(name: str, timestamp: str):
+    history = load_history()
+    history.insert(0, {"name": name, "time": timestamp})
+    history = history[:100]
+    _save_json(HISTORY_FILE, history)
+
+
+def save_history(history: list):
+    _save_json(HISTORY_FILE, history)
+
+
+def clear_history():
+    _save_json(HISTORY_FILE, [])
+
+
+def init():
+    _ensure_data_dir()
+    if not SETTINGS_FILE.exists():
+        save_settings(DEFAULT_SETTINGS)

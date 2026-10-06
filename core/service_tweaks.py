@@ -1,0 +1,322 @@
+﻿"""
+core/service_tweaks.py
+Расширенное отключение служб. Bluetooth НЕ трогаем.
+sc.exe + demand вместо manual.
+"""
+
+import re
+import subprocess  # noqa
+
+from . import shell
+
+try:
+    import winreg
+    HAS_WINREG = True
+except ImportError:
+    HAS_WINREG = False
+
+
+def _run(cmd: str) -> bool:
+    try:
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=15)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            print(f"[svc] {cmd}: код {r.returncode}, {err}")
+            return False
+        return True
+    except Exception as e:
+        print(f"[svc] {e}")
+        return False
+
+
+def _decode_sc_output(raw: bytes) -> str:
+    for enc in ("utf-8", "cp866", "cp1251", "mbcs"):
+        try:
+            decoded = raw.decode(enc, errors="ignore")
+            test = decoded.lower()
+            if any(w in test for w in ("start_type", "service", "state",
+                                        "имя_службы", "тип_запуска", "состояние")):
+                return decoded
+        except Exception:
+            continue
+    return raw.decode("utf-8", errors="ignore")
+
+
+def _svc_get(name: str) -> int:
+    """Start службы: 2=auto, 3=demand(manual), 4=disabled. -1 если нет."""
+    try:
+        r = shell.run(f'sc.exe qc {name}', shell=True,
+                           capture_output=True, timeout=5)
+        out = _decode_sc_output(r.stdout or b"")
+        out_low = out.lower()
+
+        if "1060" in out or "не установлена" in out_low:
+            return -1
+
+        if ("disabled" in out_low
+                or re.search(r"start_type\s*:\s*4", out_low)
+                or re.search(r"тип_запуска\s*:\s*4", out_low)):
+            return 4
+        if ("demand" in out_low
+                or re.search(r"start_type\s*:\s*3", out_low)
+                or re.search(r"тип_запуска\s*:\s*3", out_low)):
+            return 3
+        if ("auto" in out_low
+                or re.search(r"start_type\s*:\s*2", out_low)
+                or re.search(r"тип_запуска\s*:\s*2", out_low)):
+            return 2
+    except Exception:
+        pass
+    return -1
+
+
+def _svc_set(name: str, start_type: str):
+    """start_type: auto | demand | disabled | delayed-auto"""
+    _run(f"sc.exe config {name} start= {start_type}")
+
+
+# СПИСКИ СЛУЖБ (BLUETOOTH ИСКЛЮЧЁН)
+
+HYPERV_SERVICES = [
+    "vmickvpexchange", "vmicguestinterface", "vmicshutdown",
+    "vmicheartbeat", "vmicvmsession", "vmicrdv",
+    "vmictimesync", "vmicvss", "HvHost",
+]
+
+TELEMETRY_SERVICES = [
+    "DiagTrack", "dmwappushservice", "WerSvc",
+    "wercplsupport", "PcaSvc",
+]
+
+JUNK_SERVICES = [
+    "Fax", "WalletService", "MapsBroker", "PhoneSvc", "RetailDemo",
+    "SensorService", "SensorDataService", "SensrSvc", "ScDeviceEnum",
+    "SCPolicySvc", "SNMPTRAP", "WpcMonSvc", "WwanSvc",
+    "XblAuthManager", "XblGameSave", "XboxNetApiSvc", "XboxGipSvc",
+    "lfsvc", "irmon", "SharedAccess", "MSiSCSI", "SmsRouter",
+    "NaturalAuthentication", "NcdAutoSetup", "CscService",
+    "SEMgrSvc", "SessionEnv", "TermService", "UmRdpService",
+    "RpcLocator", "WebClient", "WFDSConSvc", "wcncsvc", "wisvc",
+    "icssvc", "WinRM", "RemoteRegistry", "RemoteAccess",
+    "WbioSrvc", "TabletInputService", "TrkWks", "WMPNetworkSvc",
+    "diagnosticshub.standardcollector.service",
+    "DsmSvc", "DevQueryBroker", "DusmSvc",
+    "AJRouter", "ALG", "AppReadiness", "AssignedAccessManagerSvc",
+    "PrintWorkflowUserSvc",
+    "MixedRealityOpenXRSvc", "SharedRealitySvc",
+]
+
+XBOX_SERVICES = [
+    "XblAuthManager", "XblGameSave", "XboxNetApiSvc", "XboxGipSvc",
+]
+
+PRINT_SERVICES = [
+    "Spooler", "PrintWorkflowUserSvc", "PrintNotify",
+]
+
+REMOTE_SERVICES = [
+    "TermService", "UmRdpService", "SessionEnv",
+    "RemoteRegistry", "RemoteAccess", "WinRM",
+]
+
+SENSOR_SERVICES = [
+    "SensorService", "SensorDataService", "SensrSvc",
+    "TabletInputService", "ScDeviceEnum",
+]
+
+BIOMETRIC_SERVICES = [
+    "WbioSrvc",
+]
+
+
+# HYPER-V
+def hyperv_get() -> bool:
+    try:
+        r = shell.run("bcdedit /enum {current}",
+                           shell=True, capture_output=True, timeout=5)
+        out = _decode_sc_output(r.stdout or b"").lower()
+        return "hypervisorlaunchtype" in out and "off" in out
+    except Exception:
+        return False
+
+
+def hyperv_off():
+    _run("bcdedit /set hypervisorlaunchtype off")
+    for svc in HYPERV_SERVICES:
+        _svc_set(svc, "disabled")
+
+
+def hyperv_on():
+    _run("bcdedit /set hypervisorlaunchtype auto")
+    for svc in HYPERV_SERVICES:
+        _svc_set(svc, "demand")
+
+
+# ТЕЛЕМЕТРИЯ
+def telemetry_get() -> bool:
+    v = _svc_get("DiagTrack")
+    return v == 4 or v == -1
+
+
+def telemetry_off():
+    for svc in TELEMETRY_SERVICES:
+        _run(f"sc.exe stop {svc}")
+        _svc_set(svc, "disabled")
+
+
+def telemetry_on():
+    for svc in TELEMETRY_SERVICES:
+        _svc_set(svc, "auto")
+    _run("sc.exe start DiagTrack")
+
+
+# МУСОРНЫЕ СЛУЖБЫ
+def junk_get() -> bool:
+    checks = [
+        _svc_get("MapsBroker") in (4, -1),
+        _svc_get("RetailDemo") in (4, -1),
+        _svc_get("WalletService") in (4, -1),
+        _svc_get("Fax") in (4, -1),
+        _svc_get("RemoteRegistry") in (4, -1),
+        _svc_get("TrkWks") in (4, -1),
+    ]
+    return sum(checks) >= 4
+
+
+def junk_off():
+    for svc in JUNK_SERVICES:
+        _svc_set(svc, "disabled")
+
+
+def junk_on():
+    for svc in JUNK_SERVICES:
+        _svc_set(svc, "demand")
+
+
+# XBOX
+def xbox_get() -> bool:
+    v = _svc_get("XblAuthManager")
+    return v == 4 or v == -1
+
+
+def xbox_off():
+    for svc in XBOX_SERVICES:
+        _run(f"sc.exe stop {svc}")
+        _svc_set(svc, "disabled")
+
+
+def xbox_on():
+    for svc in XBOX_SERVICES:
+        _svc_set(svc, "demand")
+
+
+# ПЕЧАТЬ
+def print_get() -> bool:
+    v = _svc_get("Spooler")
+    return v == 4 or v == -1
+
+
+def print_off():
+    for svc in PRINT_SERVICES:
+        _run(f"sc.exe stop {svc}")
+        _svc_set(svc, "disabled")
+
+
+def print_on():
+    for svc in PRINT_SERVICES:
+        _svc_set(svc, "demand")
+
+
+# УДАЛЁННЫЙ ДОСТУП
+def remote_get() -> bool:
+    v = _svc_get("TermService")
+    return v == 4 or v == -1
+
+
+def remote_off():
+    for svc in REMOTE_SERVICES:
+        _run(f"sc.exe stop {svc}")
+        _svc_set(svc, "disabled")
+
+
+def remote_on():
+    for svc in REMOTE_SERVICES:
+        _svc_set(svc, "demand")
+
+
+# СЕНСОРЫ
+def sensors_get() -> bool:
+    v = _svc_get("SensrSvc")
+    return v == 4 or v == -1
+
+
+def sensors_off():
+    for svc in SENSOR_SERVICES:
+        _run(f"sc.exe stop {svc}")
+        _svc_set(svc, "disabled")
+
+
+def sensors_on():
+    for svc in SENSOR_SERVICES:
+        _svc_set(svc, "demand")
+
+
+# БИОМЕТРИЯ
+def biometric_get() -> bool:
+    v = _svc_get("WbioSrvc")
+    return v == 4 or v == -1
+
+
+def biometric_off():
+    for svc in BIOMETRIC_SERVICES:
+        _run(f"sc.exe stop {svc}")
+        _svc_set(svc, "disabled")
+
+
+def biometric_on():
+    for svc in BIOMETRIC_SERVICES:
+        _svc_set(svc, "demand")
+
+
+# СТАТУС
+def get_all_status() -> dict:
+    try:
+        return {
+            "hyperv": hyperv_get(),
+            "telemetry": telemetry_get(),
+            "junk": junk_get(),
+            "xbox": xbox_get(),
+            "print": print_get(),
+            "remote": remote_get(),
+            "sensors": sensors_get(),
+            "biometric": biometric_get(),
+        }
+    except Exception as e:
+        print(f"[svc] Статус: {e}")
+        return {}
+
+
+def apply_all() -> dict:
+    result = {}
+    hyperv_off(); result["hyperv"] = "OK"
+    telemetry_off(); result["telemetry"] = "OK"
+    junk_off(); result["junk"] = "OK"
+    xbox_off(); result["xbox"] = "OK"
+    print_off(); result["print"] = "OK"
+    remote_off(); result["remote"] = "OK"
+    sensors_off(); result["sensors"] = "OK"
+    biometric_off(); result["biometric"] = "OK"
+    return result
+
+
+def revert_all() -> dict:
+    result = {}
+    hyperv_on(); result["hyperv"] = "OK"
+    telemetry_on(); result["telemetry"] = "OK"
+    junk_on(); result["junk"] = "OK"
+    xbox_on(); result["xbox"] = "OK"
+    print_on(); result["print"] = "OK"
+    remote_on(); result["remote"] = "OK"
+    sensors_on(); result["sensors"] = "OK"
+    biometric_on(); result["biometric"] = "OK"
+    return result

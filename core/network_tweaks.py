@@ -1,0 +1,360 @@
+﻿"""
+core/network_tweaks.py
+Сетевые твики. UTF-8 первым для netsh.
+
+ВАЖНО: autotuninglevel НЕ отключаем — 'disabled' ломает throughput
+на высоко-BDP соединениях (YouTube, крупные загрузки).
+"""
+
+import subprocess  # noqa
+
+from . import shell
+
+try:
+    import winreg
+    HAS_WINREG = True
+except ImportError:
+    HAS_WINREG = False
+
+
+def _run(cmd: str) -> bool:
+    try:
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=15)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            print(f"[net] {cmd}: код {r.returncode}, {err}")
+            return False
+        return True
+    except Exception as e:
+        print(f"[net] {e}")
+        return False
+
+
+def _decode(raw: bytes) -> str:
+    for enc in ("utf-8", "cp866", "cp1251", "mbcs"):
+        try:
+            decoded = raw.decode(enc, errors="ignore")
+            test = decoded.lower()
+            if any(w in test for w in ("global", "parameters", "enabled",
+                                        "disabled", "settings", "tcp", "state")):
+                return decoded
+            if any(w in decoded for w in ("Глобальные", "Состояние", "Параметры",
+                                           "Запрос", "автонастрой", "автотюнинг")):
+                return decoded
+        except Exception:
+            continue
+    for enc in ("utf-8", "cp866", "cp1251"):
+        try:
+            return raw.decode(enc, errors="ignore")
+        except Exception:
+            continue
+    return raw.decode("utf-8", errors="ignore")
+
+
+def _ps_reg_set(path: str, name: str, value, type_: str = "DWord") -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+
+        if type_ == "DWord":
+            kind = winreg.REG_DWORD
+            value = int(value) & 0xFFFFFFFF
+        elif type_ == "String":
+            kind = winreg.REG_SZ
+            value = str(value)
+        else:
+            kind = winreg.REG_DWORD
+
+        with winreg.CreateKeyEx(hive, subpath, 0, winreg.KEY_WRITE) as k:
+            winreg.SetValueEx(k, name, 0, kind, value)
+        return True
+    except Exception as e:
+        print(f"[net] reg error {path}\\{name}: {e}")
+        return False
+
+
+def _ps_reg_del(path: str, name: str) -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+        try:
+            with winreg.OpenKey(hive, subpath, 0, winreg.KEY_WRITE) as k:
+                winreg.DeleteValue(k, name)
+        except FileNotFoundError:
+            pass
+        return True
+    except Exception as e:
+        print(f"[net] reg del error {path}\\{name}: {e}")
+        return False
+
+
+def _reg_get(hive, path: str, name: str, default=None):
+    if not HAS_WINREG:
+        return default
+    try:
+        with winreg.OpenKey(hive, path, 0, winreg.KEY_READ) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except (FileNotFoundError, OSError):
+        return default
+
+
+def _netsh_global_get(keyword: str) -> str:
+    try:
+        cmd = 'chcp 65001 >nul & netsh int tcp show global'
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=5)
+        raw = r.stdout or b""
+        out = raw.decode("utf-8", errors="ignore").lower()
+        if keyword.lower() not in out:
+            out2 = raw.decode("cp866", errors="ignore").lower()
+            if keyword.lower() in out2:
+                out = out2
+        for line in out.splitlines():
+            if keyword.lower() in line:
+                return line.strip()
+        return ""
+    except Exception:
+        return ""
+
+
+# ============================================================
+# NAGLE — оставляем, безопасно
+# ============================================================
+def nagle_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v1 = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                  r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
+                  "TCPNoDelay", 0)
+    v2 = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                  r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
+                  r"TcpAckFrequency", 2)
+    return bool(v1) and v2 == 1
+
+
+def nagle_off():
+    _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
+        "TCPNoDelay", 1
+    )
+    _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
+        "TcpAckFrequency", 1
+    )
+
+
+def nagle_on():
+    _ps_reg_del(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
+        "TCPNoDelay"
+    )
+    _ps_reg_del(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
+        "TcpAckFrequency"
+    )
+
+
+# ============================================================
+# AUTOTUNING — только восстановление, НИКОГДА не disabled
+# ============================================================
+def bufferbloat_get() -> bool:
+    """
+    True = autotuning НЕ в норме (кто-то выставил disabled/restricted).
+    Это ломает YouTube и крупные загрузки.
+    """
+    line = _netsh_global_get("autotuning")
+    if not line:
+        line = _netsh_global_get("автонастрой")
+    if not line:
+        return False
+    return "disabled" in line or "отключ" in line
+
+
+def bufferbloat_off():
+    """Восстановление нормального autotuning (не 'оптимизация')."""
+    _run("netsh int tcp set global autotuninglevel=normal")
+
+
+def bufferbloat_on():
+    """Аварийный откат к disabled (не использовать без причины)."""
+    _run("netsh int tcp set global autotuninglevel=disabled")
+
+
+# ============================================================
+# MAX CONNECTIONS
+# ============================================================
+def maxconn_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                 "MaxConnectionsPerServer", 2)
+    return v == 16
+
+
+def maxconn_on():
+    _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        "MaxConnectionsPerServer", 16
+    )
+    _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        "MaxConnectionsPer1_0Server", 16
+    )
+
+
+def maxconn_off():
+    _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        "MaxConnectionsPerServer", 2
+    )
+    _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        "MaxConnectionsPer1_0Server", 2
+    )
+
+
+# ============================================================
+# ADAPTER POWERSAVE
+# ============================================================
+def adapter_powersave_off():
+    properties = [
+        ("Energy-Efficient Ethernet", "Disabled"),
+        ("Энергосберегающий Ethernet", "Выкл"),
+        ("Ultra Low Power Mode", "Disabled"),
+        ("Green Ethernet", "Disabled"),
+        ("Зеленый Ethernet", "Выкл"),
+        ("Gigabit Lite", "Disabled"),
+        ("Power Saving Mode", "Disabled"),
+        ("Advanced EEE", "Disabled"),
+        ("Auto Disable Gigabit", "Disabled"),
+        ("Packet Coalescing", "Disabled"),
+    ]
+    for name, value in properties:
+        ps = (
+            f'Set-NetAdapterAdvancedProperty -Name "*" '
+            f'-DisplayName "{name}" -DisplayValue "{value}" '
+            f'-ErrorAction SilentlyContinue'
+        )
+        shell.run(["powershell", "-NoProfile", "-Command", ps],
+                  capture_output=True, text=True, timeout=10)
+    return True
+
+
+def adapter_powersave_on():
+    properties = [
+        ("Energy-Efficient Ethernet", "Enabled"),
+        ("Ultra Low Power Mode", "Enabled"),
+        ("Green Ethernet", "Enabled"),
+        ("Gigabit Lite", "Enabled"),
+        ("Power Saving Mode", "Enabled"),
+    ]
+    for name, value in properties:
+        ps = (
+            f'Set-NetAdapterAdvancedProperty -Name "*" '
+            f'-DisplayName "{name}" -DisplayValue "{value}" '
+            f'-ErrorAction SilentlyContinue'
+        )
+        shell.run(["powershell", "-NoProfile", "-Command", ps],
+                  capture_output=True, text=True, timeout=10)
+    return True
+
+
+def gaming_network_on():
+    properties = [
+        ("Flow Control", "Disabled"),
+        ("Управление потоком", "Выкл"),
+        ("Interrupt Moderation", "Enabled"),
+        ("Модерация прерывания", "Вкл"),
+        ("Receive Side Scaling", "Enabled"),
+        ("Получение бокового масштабирования", "Вкл"),
+        ("Large Send Offload v2 (IPv4)", "Disabled"),
+        ("Large Send Offload v2 (IPv6)", "Disabled"),
+        ("ARP Offload", "Enabled"),
+        ("NS Offload", "Enabled"),
+        ("TCP Checksum Offload (IPv4)", "Rx & Tx Enabled"),
+        ("TCP Checksum Offload (IPv6)", "Rx & Tx Enabled"),
+        ("UDP Checksum Offload (IPv4)", "Rx & Tx Enabled"),
+        ("UDP Checksum Offload (IPv6)", "Rx & Tx Enabled"),
+        ("Wake on Magic Packet", "Disabled"),
+        ("Wake on pattern match", "Disabled"),
+        ("Enable PME", "Off"),
+        ("Selective suspend", "Off"),
+    ]
+    for name, value in properties:
+        ps = (
+            f'Set-NetAdapterAdvancedProperty -Name "*" '
+            f'-DisplayName "{name}" -DisplayValue "{value}" '
+            f'-ErrorAction SilentlyContinue'
+        )
+        shell.run(["powershell", "-NoProfile", "-Command", ps],
+                  capture_output=True, text=True, timeout=10)
+    return True
+
+
+# ============================================================
+# СИСТЕМНЫЕ
+# ============================================================
+def flush_dns():
+    _run("ipconfig /flushdns")
+
+
+def reset_winsock():
+    _run("netsh winsock reset")
+
+
+def reset_tcpip():
+    _run("netsh int ip reset")
+
+
+# ============================================================
+# СТАТУС
+# ============================================================
+def get_all_status() -> dict:
+    try:
+        return {
+            "nagle_off": nagle_get(),
+            "bufferbloat_off": bufferbloat_get(),
+            "maxconn": maxconn_get(),
+        }
+    except Exception as e:
+        print(f"[net] Статус: {e}")
+        return {}
+
+
+def apply_all() -> dict:
+    """
+    БЕЗОПАСНЫЙ набор: только Nagle + maxconn + adapter tune.
+    autotuning НЕ отключаем — это и есть фикс медленного YouTube.
+    """
+    result = {}
+    nagle_off(); result["nagle"] = "OK"
+    maxconn_on(); result["maxconn"] = "OK"
+    adapter_powersave_off(); result["adapter_powersave"] = "OK"
+    gaming_network_on(); result["gaming_network"] = "OK"
+    flush_dns(); result["flush_dns"] = "OK"
+    return result
+
+
+def revert_all() -> dict:
+    result = {}
+    nagle_on(); result["nagle"] = "OK"
+    bufferbloat_off(); result["bufferbloat"] = "OK"  # возвращаем normal
+    maxconn_off(); result["maxconn"] = "OK"
+    adapter_powersave_on(); result["adapter_powersave"] = "OK"
+    return result

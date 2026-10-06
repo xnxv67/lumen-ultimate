@@ -1,0 +1,645 @@
+"""
+core/state_snapshot.py
+Снимок состояния «до первого запуска Lumen».
+
+Хранит:
+  • states — человекочитаемое описание (для быстрого взгляда)
+  • raw    — сырые значения реестра с полными путями (для точного diff)
+  • system — железо/винда на момент снимка
+
+API:
+  has_snapshot() / create_snapshot() / load_snapshot() / reset_snapshot()
+  get_state(tweak_id)         → что было до Lumen (строка)
+  get_current_state(tweak_id) → что сейчас (строка)
+  get_before(tweak_id)        → сырое значение до Lumen
+  get_after(tweak_id)         → сырое значение сейчас
+  get_description(tweak_id)   → многострочный блок «Было / Сейчас / Где»
+"""
+
+import json
+from pathlib import Path
+from datetime import datetime
+
+from . import config
+
+
+SNAPSHOT_FILE = config.DATA_DIR / "before_first_launch.json"
+
+
+# ============================================================
+# РЕЕСТР ЦЕЛЕЙ ТВИКОВ
+# Для каждого tweak_id — список (hive, path, name).
+# hive: "HKLM" | "HKCU" | "HKCR" | "HKU"
+# Если твик не через реестр (netsh/sc/bcdedit) — указываем ("CMD", "", "").
+# ============================================================
+TWEAK_TARGETS = {
+    # ---------- game_booster ----------
+    "startup_delay": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec"),
+    ],
+    "gamebar": [
+        ("HKCU", r"System\GameConfigStore", "GameDVR_Enabled"),
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled"),
+    ],
+    "notifications": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled"),
+    ],
+    "animations": [
+        ("HKCU", r"Control Panel\Desktop\WindowMetrics", "MinAnimate"),
+    ],
+    "power_plan": [("CMD", "powercfg /setactive ...", "")],
+    "network_throttle": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex"),
+    ],
+    "gamemode": [
+        ("HKCU", r"Software\Microsoft\GameBar", "AutoGameModeEnabled"),
+    ],
+    "win32_priority": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation"),
+    ],
+    "system_responsiveness": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness"),
+    ],
+    "timer_resolution": [("CMD", "bcdedit /set disabledynamictick yes", "")],
+    "msi_mode": [("CMD", "MSISupported per-PnP (GPU)", "")],
+    "mpo": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode"),
+    ],
+    "iopagelock": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "IoPageLockLimit"),
+    ],
+    "pagingexec": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "DisablePagingExecutive"),
+    ],
+    "largesyscache": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", "LargeSystemCache"),
+    ],
+
+    # ---------- power_tweaks ----------
+    "power_throttling": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff"),
+    ],
+    "dpc": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\kernel", "UnlimitDpcQueue"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\kernel", "DpcTimeout"),
+    ],
+    "mmcss": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Games", "Priority"),
+    ],
+
+    # ---------- input_tweaks ----------
+    "mouse_accel": [
+        ("HKCU", r"Control Panel\Mouse", "MouseSpeed"),
+        ("HKCU", r"Control Panel\Mouse", "MouseThreshold1"),
+        ("HKCU", r"Control Panel\Mouse", "MouseThreshold2"),
+    ],
+    "mouse_1to1": [
+        ("HKCU", r"Control Panel\Mouse", "MouseSensitivity"),
+    ],
+    "keyboard_fast": [
+        ("HKCU", r"Control Panel\Keyboard", "KeyboardDelay"),
+        ("HKCU", r"Control Panel\Keyboard", "KeyboardSpeed"),
+    ],
+    "keyboard_buffer": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\Kbdclass\Parameters", "KeyboardDataQueueSize"),
+    ],
+    "accessibility": [
+        ("HKCU", r"Control Panel\Accessibility\StickyKeys", "Flags"),
+        ("HKCU", r"Control Panel\Accessibility\ToggleKeys", "Flags"),
+    ],
+
+    # ---------- gpu_tweaks ----------
+    "shader_cache": [("CMD", "GPU Class: ShaderCacheSize", "")],
+    "thread_priority": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters", "ThreadPriority"),
+    ],
+    "power_latency": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Power", "HighestPerformance"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Power", "EnablePreemption"),
+    ],
+    "hdcp_off": [("CMD", "GPU Class: RMHdcpKeyglobZero", "")],
+    "scaling_off": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "Scaling"),
+    ],
+
+    # ---------- network_tweaks ----------
+    "nagle_off": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "TCPNoDelay"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "TcpAckFrequency"),
+    ],
+    "bufferbloat_off": [("CMD", "netsh int tcp set global autotuninglevel=...", "")],
+    "maxconn": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", "MaxConnectionsPerServer"),
+    ],
+
+    # ---------- privacy_tweaks ----------
+    "diagtrack": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\DiagTrack", "Start"),
+    ],
+    "copilot": [
+        ("HKCU", r"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot"),
+        ("HKCU", r"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"),
+    ],
+    "location": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location", "Value"),
+    ],
+    "ads": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled"),
+    ],
+    "content_delivery": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SystemPaneSuggestionsEnabled"),
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "ContentDeliveryAllowed"),
+    ],
+    "handwriting": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\TabletPC", "PreventHandwritingDataSharing"),
+    ],
+    "feedback": [
+        ("HKCU", r"Software\Microsoft\Siuf\Rules", "NumberOfSIUFInPeriod"),
+    ],
+    "activity": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities"),
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "UploadUserActivities"),
+    ],
+    "wer": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\Windows Error Reporting", "Disabled"),
+    ],
+
+    # ---------- extra_tweaks ----------
+    "bing_search": [
+        ("HKCU", r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions"),
+    ],
+    "widgets": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests"),
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarDa"),
+    ],
+    "onedrive_explorer": [
+        ("HKCR", r"CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}", "System.IsPinnedToNameSpaceTree"),
+    ],
+    "menu_delay": [
+        ("HKCU", r"Control Panel\Desktop", "MenuShowDelay"),
+    ],
+    "drag_full_windows": [
+        ("HKCU", r"Control Panel\Desktop", "DragFullWindows"),
+    ],
+    "autorun": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers", "DisableAutoplay"),
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "NoDriveTypeAutoRun"),
+    ],
+    "hibernate": [("CMD", "powercfg /h off", "")],
+    "boot_timeout": [("CMD", "bcdedit /timeout 3", "")],
+    "numlock": [
+        ("HKU", r".DEFAULT\Control Panel\Keyboard", "InitialKeyboardIndicators"),
+    ],
+    "auto_reboot": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "NoAutoRebootWithLoggedOnUsers"),
+    ],
+    "tcp_chimney": [("CMD", "netsh int tcp set global chimney=...", "")],
+    "ecn": [("CMD", "netsh int tcp set global ecncapability=...", "")],
+    "tcp_timestamps": [("CMD", "netsh int tcp set global timestamps=...", "")],
+    "rss": [("CMD", "netsh int tcp set global rss=...", "")],
+    "rsc": [("CMD", "netsh int tcp set global rsc=...", "")],
+    "llmnr": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient", "EnableMulticast"),
+    ],
+    "netbios": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\NetBT\Parameters", "NodeType"),
+    ],
+    "smb1": [("CMD", "Set-SmbServerConfiguration -EnableSMB1Protocol", "")],
+    "wpad": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Internet Settings\Wpad", "WpadOverride"),
+    ],
+    "teredo": [("CMD", "netsh interface teredo set state ...", "")],
+    "ipv6": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters", "DisabledComponents"),
+    ],
+    "recall": [
+        ("HKCU", r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"),
+    ],
+    "camera_privacy": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam", "Value"),
+    ],
+    "mic_privacy": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", "Value"),
+    ],
+    "fullscreen_opt": [
+        ("HKCU", r"System\GameConfigStore", "GameDVR_FSEBehaviorMode"),
+        ("HKCU", r"System\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode"),
+    ],
+    "delivery_opt": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode"),
+    ],
+    "gamebar_tips": [
+        ("HKCU", r"Software\Microsoft\GameBar", "ShowStartupPanel"),
+    ],
+    "qos": [("CMD", "Disable-NetAdapterBinding ms_pacer", "")],
+    "clipboard_sync": [
+        ("HKCU", r"Software\Microsoft\Clipboard", "EnableClipboardHistory"),
+    ],
+    "nearby_sharing": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\CDP", "NearShareChannelUserAuthzPolicy"),
+    ],
+}
+
+
+# ============================================================
+# ХЕЛПЕРЫ ЧТЕНИЯ РЕЕСТРА
+# ============================================================
+def _hive_open(hive_str: str):
+    import winreg
+    return {
+        "HKLM": winreg.HKEY_LOCAL_MACHINE,
+        "HKCU": winreg.HKEY_CURRENT_USER,
+        "HKCR": winreg.HKEY_CLASSES_ROOT,
+        "HKU":  winreg.HKEY_USERS,
+    }.get(hive_str)
+
+
+def _reg_read(hive_str: str, path: str, name: str):
+    try:
+        import winreg
+        hive = _hive_open(hive_str)
+        if hive is None:
+            return None
+        with winreg.OpenKey(hive, path, 0, winreg.KEY_READ) as k:
+            value, _ = winreg.QueryValueEx(k, name)
+            return value
+    except Exception:
+        return None
+
+
+def _format_value(value) -> str:
+    if value is None:
+        return "не задано"
+    if isinstance(value, int):
+        # Удобно и для маленьких, и для больших значений
+        if 0 <= value <= 0xFF:
+            return f"{value} (0x{value:02x})"
+        return f"{value} (0x{value:x})"
+    if isinstance(value, bytes):
+        return f"binary ({len(value)} байт)"
+    return str(value)
+
+
+# ============================================================
+# ЧТЕНИЕ RAW-ЗНАЧЕНИЙ
+# ============================================================
+def _read_raw_for_tweak(tweak_id: str) -> dict:
+    """Возвращает {полный_путь: значение} для всех целей твика."""
+    targets = TWEAK_TARGETS.get(tweak_id)
+    if not targets:
+        return {}
+
+    result = {}
+    for hive_str, path, name in targets:
+        if hive_str == "CMD":
+            # Командные твики не читаем — они и так отображаются через
+            # get_state/get_current_state
+            continue
+        full = f"{hive_str}\\{path}\\{name}"
+        result[full] = _reg_read(hive_str, path, name)
+    return result
+
+
+# ============================================================
+# СНИМОК
+# ============================================================
+def has_snapshot() -> bool:
+    return SNAPSHOT_FILE.exists()
+
+
+def create_snapshot() -> bool:
+    if has_snapshot():
+        return False
+    try:
+        snapshot = _collect_snapshot()
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        SNAPSHOT_FILE.write_text(
+            json.dumps(snapshot, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        print(f"[snapshot] Создан: {SNAPSHOT_FILE}")
+        return True
+    except Exception as e:
+        print(f"[snapshot] Ошибка: {e}")
+        return False
+
+
+def load_snapshot() -> dict:
+    if not has_snapshot():
+        return {}
+    try:
+        return json.loads(SNAPSHOT_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def reset_snapshot() -> bool:
+    try:
+        if SNAPSHOT_FILE.exists():
+            old = SNAPSHOT_FILE.with_suffix(".old.json")
+            SNAPSHOT_FILE.rename(old)
+        return True
+    except Exception:
+        return False
+
+
+# ============================================================
+# ПУБЛИЧНОЕ API ДЛЯ UI
+# ============================================================
+def get_state(tweak_id: str) -> str:
+    """Человекочитаемое состояние ИЗ СНИМКА."""
+    snapshot = load_snapshot()
+    return snapshot.get("states", {}).get(tweak_id, "—")
+
+
+def get_current_state(tweak_id: str) -> str:
+    """Человекочитаемое состояние СЕЙЧАС."""
+    try:
+        return _read_tweak_state(tweak_id)
+    except Exception as e:
+        print(f"[snapshot] current {tweak_id}: {e}")
+        return "—"
+
+
+def get_before(tweak_id: str) -> dict:
+    """
+    Сырые значения реестра ДО первого запуска Lumen.
+    Если снимок старый (без raw) — возвращаем пустой dict.
+    """
+    snapshot = load_snapshot()
+    return snapshot.get("raw", {}).get(tweak_id, {})
+
+
+def get_after(tweak_id: str) -> dict:
+    """Сырые значения реестра СЕЙЧАС."""
+    return _read_raw_for_tweak(tweak_id)
+
+
+def get_description(tweak_id: str) -> str:
+    """
+    Готовый текстовый блок «Было / Сейчас / Где» для тултипа.
+    Пустая строка — нечего показывать.
+    """
+    before = get_before(tweak_id)
+    after = get_after(tweak_id)
+
+    targets = TWEAK_TARGETS.get(tweak_id, [])
+    if not targets:
+        return ""
+
+    # Командный твик — показываем только команду и человекочитаемое
+    if targets and targets[0][0] == "CMD":
+        label = targets[0][1]
+        b = get_state(tweak_id)
+        c = get_current_state(tweak_id)
+        return (
+            f"Команда: {label}\n"
+            f"Было: {b}\n"
+            f"Сейчас: {c}"
+        )
+
+    lines = []
+    for full_path, before_val in before.items():
+        after_val = after.get(full_path)
+        b = _format_value(before_val)
+        a = _format_value(after_val)
+        short = full_path.split("\\")[-1]
+        marker = "" if b == a else "  ←  изменено"
+        lines.append(f"{short}: {b}  →  {a}{marker}")
+
+    if not lines:
+        return ""
+
+    # Указываем базовый путь (без последнего компонента)
+    sample = next(iter(before.keys()))
+    base = sample.rsplit("\\", 1)[0]
+
+    return "Где: " + base + "\n" + "\n".join(lines)
+
+
+# ============================================================
+# ЧЕЛОВЕКОЧИТАЕМОЕ СОСТОЯНИЕ (для тултипа — короткая строка)
+# ============================================================
+def _read_tweak_state(tweak_id: str) -> str:
+    # -------- VALUE --------
+    if tweak_id == "win32_priority":
+        v = _reg_read("HKLM", r"SYSTEM\CurrentControlSet\Control\PriorityControl",
+                      "Win32PrioritySeparation")
+        return _format_value(v) if v is not None else "2 (0x02)"
+
+    if tweak_id == "system_responsiveness":
+        v = _reg_read("HKLM",
+                      r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+                      "SystemResponsiveness")
+        return _format_value(v) if v is not None else "20 (0x14)"
+
+    if tweak_id == "network_throttle":
+        v = _reg_read("HKLM",
+                      r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+                      "NetworkThrottlingIndex")
+        if v is None:
+            return "10 (0x0a)"
+        if v == 0xFFFFFFFF:
+            return "отключено (0xffffffff)"
+        return _format_value(v)
+
+    if tweak_id == "power_plan":
+        try:
+            from . import power_tweaks as pt
+            plan = pt.power_plan_get()
+            if plan == "ultimate":
+                return "Максимальная производительность"
+            if plan == "high":
+                return "Высокая производительность"
+            if plan == "balanced":
+                return "Сбалансированная"
+            return "другая"
+        except Exception:
+            return "—"
+
+    if tweak_id == "timer_resolution":
+        try:
+            from . import game_booster as gb
+            return "включено (HPET off)" if gb.timer_get() else "отключено (HPET on)"
+        except Exception:
+            return "—"
+
+    if tweak_id == "msi_mode":
+        try:
+            from . import game_booster as gb
+            return "MSISupported=1" if gb.msi_get() else "MSISupported=0"
+        except Exception:
+            return "—"
+
+    # -------- TOGGLE --------
+    return _read_toggle_state(tweak_id)
+
+
+def _read_toggle_state(tweak_id: str) -> str:
+    checks = []
+
+    try:
+        from . import game_booster as gb
+        checks += [
+            ("gamebar", gb.gamebar_get),
+            ("notifications", gb.notif_get),
+            ("animations", gb.anim_get),
+            ("startup_delay", gb.startupdelay_get),
+            ("gamemode", gb.gamemode_get),
+            ("mpo", gb.mpo_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import power_tweaks as pt
+        checks += [
+            ("power_throttling", pt.power_throttling_get),
+            ("dpc", pt.dpc_get),
+            ("mmcss", pt.mmcss_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import network_tweaks as nt
+        checks += [
+            ("nagle_off", nt.nagle_get),
+            ("bufferbloat_off", nt.bufferbloat_get),
+            ("maxconn", nt.maxconn_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import privacy_tweaks as pt
+        checks += [
+            ("diagtrack", pt.diagtrack_get),
+            ("copilot", pt.copilot_get),
+            ("location", pt.location_get),
+            ("ads", pt.ads_get),
+            ("content_delivery", pt.content_delivery_get),
+            ("handwriting", pt.handwriting_get),
+            ("feedback", pt.feedback_get),
+            ("activity", pt.activity_get),
+            ("wer", pt.wer_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import disk_tweaks as dt
+        checks += [
+            ("prefetch", dt.prefetch_get),
+            ("superfetch", dt.superfetch_get),
+            ("wsearch", dt.wsearch_get),
+            ("svchost", dt.svchost_get),
+            ("unload_dll", dt.unload_dll_get),
+            ("crash_dump", dt.crash_dump_get),
+            ("lanman", dt.lanman_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import service_tweaks as st
+        checks += [
+            ("hyperv", st.hyperv_get),
+            ("telemetry", st.telemetry_get),
+            ("junk", st.junk_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import gpu_tweaks as gt
+        checks += [
+            ("shader_cache", gt.shader_cache_get),
+            ("thread_priority", gt.thread_priority_get),
+            ("power_latency", gt.power_latency_get),
+            ("hdcp_off", gt.hdcp_get),
+            ("scaling_off", gt.scaling_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import directx_tweaks as dt
+        checks += [
+            ("d3d_mt", dt.d3d_mt_get),
+            ("dxgkrnl", dt.dxgkrnl_get),
+            ("vsync_off", dt.vsync_get),
+            ("hwaccel", dt.hwaccel_get),
+        ]
+    except Exception:
+        pass
+
+    try:
+        from . import input_tweaks as it
+        checks += [
+            ("keyboard_fast", it.keyboard_fast_get),
+            ("keyboard_buffer", it.keyboard_buffer_get),
+            ("accessibility", it.accessibility_get),
+        ]
+    except Exception:
+        pass
+
+    for tid, fn in checks:
+        if tid == tweak_id:
+            try:
+                return "включено" if fn() else "отключено"
+            except Exception:
+                return "—"
+
+    return "—"
+
+
+# ============================================================
+# СБОР СНИМКА
+# ============================================================
+def _collect_snapshot() -> dict:
+    snapshot = {
+        "created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "system": _get_system_info(),
+        "states": {},
+        "raw": {},
+    }
+
+    # Все id, которые есть в TWEAK_TARGETS
+    for tid in TWEAK_TARGETS.keys():
+        try:
+            snapshot["states"][tid] = _read_tweak_state(tid)
+        except Exception as e:
+            print(f"[snapshot] state {tid}: {e}")
+            snapshot["states"][tid] = "—"
+
+        try:
+            raw = _read_raw_for_tweak(tid)
+            if raw:
+                # Значения могут быть bytes — приводим к JSON-совместимому
+                safe = {}
+                for k, v in raw.items():
+                    if isinstance(v, bytes):
+                        safe[k] = f"<binary {len(v)}>"
+                    else:
+                        safe[k] = v
+                snapshot["raw"][tid] = safe
+        except Exception as e:
+            print(f"[snapshot] raw {tid}: {e}")
+
+    return snapshot
+
+
+def _get_system_info() -> dict:
+    try:
+        from . import compat
+        summary = compat.get_system_summary()
+        return {
+            "cpu": summary.get("cpu", "—"),
+            "gpu": summary.get("gpu", "—"),
+            "ram": summary.get("ram", "—"),
+            "windows": summary.get("windows", "—"),
+            "is_laptop": summary.get("is_laptop", False),
+        }
+    except Exception:
+        return {}

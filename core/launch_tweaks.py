@@ -1,0 +1,409 @@
+"""
+core/launch_tweaks.py
+Ускорение загрузки приложений и игр.
+
+Пакет:
+  • Prefetch — авто-детект типа диска (SSD → off, HDD → on)
+  • ReadyBoot — увеличенный буфер trace
+  • Boot menu policy — без задержки выбора ОС
+  • Win32PrioritySeparation — настраивается вручную (пресеты + custom)
+  • StartupDelay=0 — быстрый старт приложений из автозагрузки
+  • WaitToKillServiceTimeout=5000 — быстрый шатдаун
+"""
+
+from . import shell
+
+try:
+    import winreg
+    HAS_WINREG = True
+except ImportError:
+    HAS_WINREG = False
+
+
+DEFAULT_WIN32_PRIORITY = 2
+DEFAULT_STARTUP_DELAY = 10000
+DEFAULT_WAIT_TO_KILL = 5000
+DEFAULT_READYBOOT_SIZE = 20971520  # 20 МБ
+
+
+# ============================================================
+# WIN32 PRIORITY SEPARATION — ПРЕСЕТЫ
+# ============================================================
+# Популярные значения с пояснениями.
+# Формат: value → (label, description)
+WIN32_PRESETS = {
+    2:  ("Windows default",
+         "Длинные кванты, переменные, без boost. Как в Windows по умолчанию."),
+    16: ("Short / Fixed / No boost",
+         "Короткие фиксированные кванты. Для серверов/CPU-heavy задач."),
+    24: ("Short / Fixed / Boost",
+         "Короткие фиксированные + boost. Хорошо для single-threaded."),
+    26: ("Short / Variable / Boost",
+         "Оптимум для игр: игра в фокусе получает приоритет."),
+    28: ("Long / Variable / Boost",
+         "Длинные переменные. Меньше переключений, ровнее фреймтайм."),
+    40: ("Long / Variable / Boost (v2)",
+         "Мягкий вариант для тяжёлых приложений (рендер, компиляция)."),
+    42: ("Aggressive gaming",
+         "Короткие переменные + max boost. Твикер-фаворит. Может "
+         "звучать резко в фоне (музыка, видео, стримы)."),
+}
+
+
+def get_win32_priority() -> int:
+    """Возвращает текущее значение (int)."""
+    v = _reg_get(
+        winreg.HKEY_LOCAL_MACHINE,
+        r"SYSTEM\CurrentControlSet\Control\PriorityControl",
+        "Win32PrioritySeparation", DEFAULT_WIN32_PRIORITY,
+    )
+    try:
+        return int(v)
+    except Exception:
+        return DEFAULT_WIN32_PRIORITY
+
+
+def set_win32_priority(value: int):
+    """Произвольное значение. Диапазон 0-63 (6 бит)."""
+    try:
+        value = int(value) & 0x3F
+    except Exception:
+        return
+    _reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl",
+        "Win32PrioritySeparation", value
+    )
+
+
+def win32_priority_get() -> bool:
+    """True если стоит НЕ дефолт (кто-то менял)."""
+    return get_win32_priority() != DEFAULT_WIN32_PRIORITY
+
+
+def win32_priority_on():
+    """Ставит 26 (стандарт для Lumen)."""
+    set_win32_priority(26)
+
+
+def win32_priority_off():
+    set_win32_priority(DEFAULT_WIN32_PRIORITY)
+
+
+# ============================================================
+# ХЕЛПЕРЫ
+# ============================================================
+def _run(cmd: str) -> bool:
+    try:
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=15)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            print(f"[launch] {cmd}: код {r.returncode}, {err}")
+            return False
+        return True
+    except Exception as e:
+        print(f"[launch] {e}")
+        return False
+
+
+def _reg_set(path: str, name: str, value, type_: str = "DWord") -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+
+        if type_ == "DWord":
+            kind = winreg.REG_DWORD
+            value = int(value) & 0xFFFFFFFF
+        elif type_ == "String":
+            kind = winreg.REG_SZ
+            value = str(value)
+        else:
+            kind = winreg.REG_DWORD
+
+        with winreg.CreateKeyEx(hive, subpath, 0, winreg.KEY_WRITE) as k:
+            winreg.SetValueEx(k, name, 0, kind, value)
+        return True
+    except Exception as e:
+        print(f"[launch] reg {path}\\{name}: {e}")
+        return False
+
+
+def _reg_del(path: str, name: str) -> bool:
+    if not HAS_WINREG:
+        return False
+    try:
+        if path.startswith("HKLM:"):
+            hive = winreg.HKEY_LOCAL_MACHINE
+            subpath = path[6:].lstrip("\\")
+        elif path.startswith("HKCU:"):
+            hive = winreg.HKEY_CURRENT_USER
+            subpath = path[6:].lstrip("\\")
+        else:
+            return False
+        try:
+            with winreg.OpenKey(hive, subpath, 0, winreg.KEY_WRITE) as k:
+                winreg.DeleteValue(k, name)
+        except FileNotFoundError:
+            pass
+        return True
+    except Exception as e:
+        print(f"[launch] reg del {path}\\{name}: {e}")
+        return False
+
+
+def _reg_get(hive, path: str, name: str, default=None):
+    if not HAS_WINREG:
+        return default
+    try:
+        with winreg.OpenKey(hive, path, 0, winreg.KEY_READ) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except (FileNotFoundError, OSError):
+        return default
+
+
+# ============================================================
+# АВТО-ДЕТЕКТ SSD / HDD
+# ============================================================
+def _get_system_disk_type() -> str:
+    try:
+        ps = (
+            '$d = Get-Partition -DriveLetter ($env:SystemDrive[0]) | '
+            'Get-Disk; '
+            '$d.MediaType'
+        )
+        r = shell.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=8
+        )
+        out = (r.stdout or "").strip().lower()
+        if "ssd" in out:
+            return "ssd"
+        if "hdd" in out:
+            return "hdd"
+        return "unknown"
+    except Exception as e:
+        print(f"[launch] disk type: {e}")
+        return "unknown"
+
+
+# ============================================================
+# PREFETCH — АВТО-ДЕТЕКТ
+# ============================================================
+def prefetch_get() -> bool:
+    v = _reg_get(
+        winreg.HKEY_LOCAL_MACHINE,
+        r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
+        "EnablePrefetcher", 3,
+    )
+    return v == 0
+
+
+def prefetch_off():
+    _reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
+        "EnablePrefetcher", 0
+    )
+    _reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
+        "EnableSuperfetch", 0
+    )
+
+
+def prefetch_on():
+    _reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
+        "EnablePrefetcher", 3
+    )
+    _reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
+        "EnableSuperfetch", 3
+    )
+
+
+def prefetch_auto():
+    disk = _get_system_disk_type()
+    if disk == "ssd":
+        prefetch_off()
+    else:
+        prefetch_on()
+    return disk
+
+
+# ============================================================
+# READYBOOT
+# ============================================================
+_READYBOOT_PATH = r"SYSTEM\CurrentControlSet\Control\WMI\Autologger\ReadyBoot"
+
+
+def readyboot_get() -> bool:
+    v = _reg_get(
+        winreg.HKEY_LOCAL_MACHINE,
+        _READYBOOT_PATH,
+        "MaxFileSize", 0,
+    )
+    return v and v >= 134217728
+
+
+def readyboot_on():
+    _reg_set(f"HKLM:{_READYBOOT_PATH}", "MaxFileSize", 134217728)
+    _reg_set(f"HKLM:{_READYBOOT_PATH}", "Start", 1)
+
+
+def readyboot_off():
+    _reg_set(f"HKLM:{_READYBOOT_PATH}", "MaxFileSize", DEFAULT_READYBOOT_SIZE)
+
+
+# ============================================================
+# BOOT MENU POLICY
+# ============================================================
+def bootmenu_get() -> bool:
+    try:
+        r = shell.run("bcdedit /enum {current}", shell=True,
+                      capture_output=True, timeout=5)
+        out = (r.stdout or b"").decode("cp866", errors="ignore").lower()
+        if not out:
+            out = (r.stdout or b"").decode("utf-8", errors="ignore").lower()
+        return "bootmenupolicy" in out and "standard" in out
+    except Exception:
+        return False
+
+
+def bootmenu_off():
+    _run("bcdedit /set {current} bootmenupolicy standard")
+
+
+def bootmenu_on():
+    _run("bcdedit /deletevalue {current} bootmenupolicy")
+
+
+# ============================================================
+# STARTUP DELAY = 0
+# ============================================================
+def startup_delay_get() -> bool:
+    v = _reg_get(
+        winreg.HKEY_CURRENT_USER,
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+        "StartupDelayInMSec", None,
+    )
+    return v == 0
+
+
+def startup_delay_on():
+    _reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+        "StartupDelayInMSec", 0
+    )
+
+
+def startup_delay_off():
+    _reg_del(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+        "StartupDelayInMSec"
+    )
+
+
+# ============================================================
+# WAIT TO KILL SERVICE TIMEOUT
+# ============================================================
+def waittokill_get() -> bool:
+    v = _reg_get(
+        winreg.HKEY_LOCAL_MACHINE,
+        r"SYSTEM\CurrentControlSet\Control",
+        "WaitToKillServiceTimeout", "5000",
+    )
+    try:
+        return int(v) <= 5000
+    except Exception:
+        return False
+
+
+def waittokill_on():
+    _reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control",
+        "WaitToKillServiceTimeout", "5000", "String"
+    )
+
+
+def waittokill_off():
+    _reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control",
+        "WaitToKillServiceTimeout", "5000", "String"
+    )
+
+
+# ============================================================
+# СТАТУС
+# ============================================================
+def get_all_status() -> dict:
+    try:
+        return {
+            "prefetch": prefetch_get(),
+            "readyboot": readyboot_get(),
+            "bootmenu": bootmenu_get(),
+            "win32_priority": win32_priority_get(),
+            "startup_delay": startup_delay_get(),
+            "waittokill": waittokill_get(),
+        }
+    except Exception as e:
+        print(f"[launch] status: {e}")
+        return {}
+
+
+# ============================================================
+# ПРИМЕНИТЬ / ОТКАТ
+# ============================================================
+def apply_all() -> dict:
+    result = {}
+
+    disk = prefetch_auto()
+    result["prefetch"] = f"auto ({disk})"
+
+    readyboot_on()
+    result["readyboot"] = "OK"
+
+    bootmenu_off()
+    result["bootmenu"] = "OK"
+
+    # Win32 Priority — НЕ трогаем, юзер сам выберет в UI
+    # Если хочешь дефолт — раскомментируй:
+    # set_win32_priority(26)
+    # result["win32_priority"] = "26"
+
+    startup_delay_on()
+    result["startup_delay"] = "OK"
+
+    waittokill_on()
+    result["waittokill"] = "OK"
+
+    return result
+
+
+def revert_all() -> dict:
+    result = {}
+
+    prefetch_on()
+    result["prefetch"] = "OK"
+
+    readyboot_off()
+    result["readyboot"] = "OK"
+
+    bootmenu_on()
+    result["bootmenu"] = "OK"
+
+    win32_priority_off()
+    result["win32_priority"] = "OK"
+
+    startup_delay_off()
+    result["startup_delay"] = "OK"
+
+    waittokill_off()
+    result["waittokill"] = "OK"
+
+    return result

@@ -1,0 +1,382 @@
+﻿"""
+core/compat.py
+Детект системы + проверка совместимости твиков.
+
+Статусы:
+  "ok"       — работает
+  "warning"  — работает, но есть нюансы (UI покажет жёлтый)
+  "blocked"  — не поддерживается (UI скроет)
+"""
+
+import platform
+import subprocess  # noqa
+from . import shell
+
+try:
+    import psutil
+    HAS_PSUTIL = True
+except ImportError:
+    HAS_PSUTIL = False
+
+
+_system_cache = None
+_wsl_cache = None  # True/False/None (не проверяли)
+
+
+# ============================================================
+# БАЗА ЗНАНИЙ
+# ============================================================
+_BYPASS_CONFLICT = {
+    "ipv6":             "Ломает Zapret / Goodbye DPI / некоторые VPN",
+    "teredo":           "Ломает Goodbye DPI",
+    "qos":              "Ломает VPN через DSCP",
+    "ecn":              "Discord дольше коннектится, обход сбоит",
+    "tcp_timestamps":   "Zapret использует timestamps для фрагментации",
+    "dns_cloudflare":   "Обходит Zapret, часть сайтов отвалится",
+    "dns_google":       "Обходит Zapret, часть сайтов отвалится",
+    "tcp_chimney":      "Может ломать VPN-туннели",
+    "rsc":              "Может конфликтовать с Zapret",
+}
+
+_GPU_RISKY = {
+    "mpo":      "Ломает скрины/alt-tab/HDR у части GPU",
+    "hdcp_off": "Конфликтует с драйвером, ломает защищённый контент",
+}
+
+_DEVICE_RISKY = {
+    "camera_privacy": "Заблокирует вебку во всех приложениях",
+    "mic_privacy":    "Заблокирует микрофон во всех приложениях",
+}
+
+_RAM_RISKY = {
+    "pagingexec":    "Только для 16+ ГБ RAM",
+    "largesyscache": "Противопоказан на клиенте даже с 16+ ГБ",
+    "iopagelock":    "Только для 16+ ГБ RAM",
+}
+
+_REBOOT_RISKY = {
+    "timer_resolution": "Требует перезагрузки + на современном CPU снижает FPS",
+    "bcdedit":          "Требует перезагрузки",
+    "boot_timeout":     "Требует перезагрузки",
+}
+
+
+def _get_cpu_info() -> dict:
+    info = {
+        "name": "", "cores": 0, "threads": 0, "cpu_count": 1,
+        "is_server": False, "is_amd": False, "is_intel": False,
+        "is_zen3_plus": False, "is_intel_11_plus": False,
+    }
+    try:
+        r = shell.run(
+            'powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name"',
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+        out = r.stdout.strip()
+        if out:
+            info["name"] = out
+            low = out.lower()
+            info["is_amd"] = "amd" in low or "ryzen" in low
+            info["is_intel"] = "intel" in low
+            info["is_server"] = "xeon" in low or "epyc" in low or "threadripper" in low
+
+            zen_markers = [
+                "ryzen 5 5", "ryzen 7 5", "ryzen 9 5",
+                "ryzen 5 7", "ryzen 7 7", "ryzen 9 7",
+                "ryzen 5 9", "ryzen 7 9", "ryzen 9 9",
+                "7500", "7600", "7700", "7800", "7900", "7950",
+                "5600", "5700", "5800", "5900", "5950",
+                "9600", "9700", "9800", "9900", "9950",
+            ]
+            info["is_zen3_plus"] = any(m in low for m in zen_markers)
+
+            intel_markers = [
+                "11th", "12th", "13th", "14th",
+                "i5-11", "i7-11", "i9-11",
+                "i5-12", "i7-12", "i9-12",
+                "i5-13", "i7-13", "i9-13",
+                "i5-14", "i7-14", "i9-14",
+                "ultra 5", "ultra 7", "ultra 9",
+                "core ultra",
+            ]
+            info["is_intel_11_plus"] = any(m in low for m in intel_markers)
+
+        r2 = shell.run(
+            'powershell -NoProfile -Command "(Get-CimInstance Win32_ComputerSystem).NumberOfProcessors"',
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+        if r2.stdout.strip().isdigit():
+            info["cpu_count"] = int(r2.stdout.strip())
+
+        if HAS_PSUTIL:
+            info["cores"] = psutil.cpu_count(logical=False) or 0
+            info["threads"] = psutil.cpu_count(logical=True) or 0
+    except Exception as e:
+        print(f"[compat] CPU: {e}")
+    return info
+
+
+def _get_gpu_info() -> dict:
+    info = {
+        "name": "", "nvidia": False, "amd": False, "intel": False,
+        "series": "", "supports_hags": False,
+    }
+    try:
+        ps = (
+            'Get-CimInstance Win32_VideoController | '
+            'Select-Object -First 1 -ExpandProperty Name'
+        )
+        r = shell.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            capture_output=True, text=True, timeout=5
+        )
+        out = r.stdout.strip()
+        if out:
+            info["name"] = out
+            low = out.lower()
+            info["nvidia"] = "nvidia" in low or "geforce" in low
+            info["amd"] = "amd" in low or "radeon" in low
+            info["intel"] = "intel" in low
+
+            if info["nvidia"]:
+                for series in ["10", "16", "20", "30", "40", "50"]:
+                    if f"gtx {series}" in low or f"rtx {series}" in low:
+                        info["series"] = series
+                        break
+
+            if info["nvidia"] and info["series"] in ["20", "30", "40", "50"]:
+                info["supports_hags"] = True
+            if info["amd"]:
+                info["supports_hags"] = True
+    except Exception as e:
+        print(f"[compat] GPU: {e}")
+    return info
+
+
+def _get_windows_info() -> dict:
+    info = {
+        "name": "", "release": "",
+        "is_win11": False, "is_win10": False,
+        "is_24h2": False, "is_25h2": False,
+        "build": 0,
+    }
+    try:
+        info["name"] = platform.system()
+        info["release"] = platform.release()
+        ver = platform.version()
+        info["build"] = int(ver.split(".")[-1]) if "." in ver else 0
+
+        if info["release"] == "11":
+            info["is_win11"] = True
+        elif info["release"] == "10":
+            if info["build"] >= 22000:
+                info["is_win11"] = True
+            else:
+                info["is_win10"] = True
+
+        if info["build"] >= 26100:
+            info["is_24h2"] = True
+        if info["build"] >= 27500:
+            info["is_25h2"] = True
+    except Exception as e:
+        print(f"[compat] Windows: {e}")
+    return info
+
+
+def _get_ram_info() -> dict:
+    info = {"total_gb": 0}
+    try:
+        if HAS_PSUTIL:
+            info["total_gb"] = round(psutil.virtual_memory().total / (1024**3), 1)
+    except Exception as e:
+        print(f"[compat] RAM: {e}")
+    return info
+
+
+def _is_laptop() -> bool:
+    try:
+        r = shell.run(
+            'powershell -NoProfile -Command "(Get-CimInstance Win32_ComputerSystem).PCSystemType"',
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+        out = r.stdout.strip()
+        return out == "2"
+    except Exception:
+        return False
+
+
+def _has_wsl() -> bool:
+    """
+    Кэшируется — не вызываем wsl --list по 40 раз за сессию.
+    """
+    global _wsl_cache
+    if _wsl_cache is not None:
+        return _wsl_cache
+    try:
+        r = shell.run(
+            "wsl --list --quiet",
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+        _wsl_cache = r.returncode == 0 and bool(r.stdout.strip())
+    except Exception:
+        _wsl_cache = False
+    return _wsl_cache
+
+
+def detect_system() -> dict:
+    global _system_cache
+    if _system_cache is not None:
+        return _system_cache
+
+    _system_cache = {
+        "cpu": _get_cpu_info(),
+        "gpu": _get_gpu_info(),
+        "windows": _get_windows_info(),
+        "ram": _get_ram_info(),
+        "is_laptop": _is_laptop(),
+    }
+    return _system_cache
+
+
+def refresh():
+    global _system_cache, _wsl_cache
+    _system_cache = None
+    _wsl_cache = None
+
+
+# ============================================================
+# ПРОВЕРКА СОВМЕСТИМОСТИ
+# ============================================================
+def check_tweak(tweak_id: str) -> tuple:
+    sys_info = detect_system()
+    cpu = sys_info["cpu"]
+    gpu = sys_info["gpu"]
+    win = sys_info["windows"]
+    ram = sys_info["ram"]
+    is_laptop = sys_info["is_laptop"]
+    is_24h2 = win.get("is_24h2", False)
+    is_25h2 = win.get("is_25h2", False)
+    is_modern = cpu.get("is_zen3_plus") or cpu.get("is_intel_11_plus")
+    is_modern_gpu = gpu.get("nvidia") and gpu.get("series") in ["30", "40", "50"]
+    ram_gb = ram.get("total_gb", 0)
+
+    # 1. Обход блокировок
+    if tweak_id in _BYPASS_CONFLICT:
+        return "warning", _BYPASS_CONFLICT[tweak_id]
+
+    # 2. GPU-риски
+    if tweak_id in _GPU_RISKY:
+        return "warning", _GPU_RISKY[tweak_id]
+
+    # 3. Камера / микрофон
+    if tweak_id in _DEVICE_RISKY:
+        return "warning", _DEVICE_RISKY[tweak_id]
+
+    # 4. RAM-зависимые
+    if tweak_id in _RAM_RISKY:
+        if ram_gb > 0 and ram_gb < 16:
+            return "warning", f"{_RAM_RISKY[tweak_id]} (у тебя {ram_gb} ГБ)"
+        return "warning", _RAM_RISKY[tweak_id]
+
+    # 5. Ребут-зависимые
+    if tweak_id in _REBOOT_RISKY:
+        if tweak_id == "timer_resolution" and is_modern:
+            return "warning", "HPET OFF снижает FPS на Zen 3+ / Intel 11+"
+        return "warning", _REBOOT_RISKY[tweak_id]
+
+    # 6. Ultimate Power Plan
+    if tweak_id == "ultimate":
+        if is_laptop:
+            return "warning", "На ноутбуке жрёт батарею"
+        if is_modern:
+            return "warning", "Ultimate Plan греет CPU на Zen 3+ / Intel 12+"
+        return "ok", "Поддерживается"
+
+    # 7. Твики для современного железа
+    if is_modern:
+        modern_blocks = {
+            "power_latency":   "EnablePreemption=0 — фризы на Zen 3+ / Intel 12+",
+            "core_parking":    "Держит ядра 100% — троттлинг",
+            "thread_priority": "GPU Thread Priority душит систему",
+            "dpc":             "DPC tweaks не дают эффекта на Zen 3+",
+            "msi_priority":    "MSI Priority без эффекта на новых GPU",
+        }
+        if tweak_id in modern_blocks:
+            return "warning", modern_blocks[tweak_id]
+
+    # 8. RTX 30/40/50 + 24H2 — FSO
+    if is_modern_gpu and (is_24h2 or is_25h2):
+        if tweak_id == "fullscreen_opt":
+            return "warning", "FSO OFF ломает DirectFlip на 24H2"
+
+    # 9. Windows 11 24H2 / 25H2
+    if is_24h2 or is_25h2:
+        blocked_24h2 = {
+            "widgets":     "Win11 24H2 защищает TaskbarDa (HKCU ACL)",
+            "smb1":        "SMB1 удалён из Windows 11",
+            "hibernate":   "powercfg /h в 24H2 требует другого API",
+            "auto_reboot": "AU Policy deprecated в 24H2",
+            "usb_suspend": "powercfg в 24H2 ограничен",
+        }
+        if tweak_id in blocked_24h2:
+            return "warning", blocked_24h2[tweak_id]
+
+    # 10. HAGS
+    if tweak_id in ("lowlat", "hags"):
+        if not win["is_win11"]:
+            return "blocked", "Только Windows 11"
+        if not gpu["supports_hags"]:
+            return "blocked", "Требует RTX 20xx+ / RX 6000+"
+        return "ok", "Поддерживается"
+
+    # 11. Interrupt Affinity
+    if tweak_id in ("interrupt_affinity", "interrupts"):
+        if cpu["cpu_count"] > 1:
+            return "blocked", f"{cpu['cpu_count']} процессора (NUMA)"
+        if cpu["cores"] < 4:
+            return "warning", "Мало ядер — эффект минимальный"
+        return "ok", "Поддерживается"
+
+    # 12. Force P0-State
+    if tweak_id == "pstate":
+        if is_laptop:
+            return "blocked", "Только для стационарных ПК"
+        return "warning", "Может вредить — лучше не включать"
+
+    # 13. Shader Cache
+    if tweak_id == "shader_cache":
+        if not gpu["nvidia"]:
+            return "blocked", "Только для NVIDIA"
+        return "ok", "Поддерживается"
+
+    # 14. Hyper-V
+    if tweak_id == "hyperv":
+        if _has_wsl():
+            return "warning", "У тебя WSL — Hyper-V нужен, отключение сломает"
+        return "ok", "Поддерживается"
+
+    # 15. Prefetch
+    if tweak_id == "prefetch":
+        if is_laptop and 0 < ram_gb < 8:
+            return "warning", "Мало RAM — оставь Prefetch"
+
+    return "ok", "Подходит"
+
+
+def get_system_summary() -> dict:
+    sys_info = detect_system()
+    win = sys_info['windows']
+    version_str = f"{win['release']} (build {win['build']})"
+    if win.get("is_25h2"):
+        version_str += " [25H2]"
+    elif win.get("is_24h2"):
+        version_str += " [24H2]"
+
+    return {
+        "cpu": f"{sys_info['cpu']['name'][:40]} "
+               f"({sys_info['cpu']['cores']}я/{sys_info['cpu']['threads']}п)",
+        "gpu": sys_info["gpu"]["name"][:50],
+        "ram": f"{sys_info['ram']['total_gb']} ГБ",
+        "windows": version_str,
+        "is_laptop": sys_info["is_laptop"],
+    }
