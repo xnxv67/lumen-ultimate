@@ -1,0 +1,671 @@
+"""
+core/hardware.py  🌟 ULTIMATE
+Полная проверка железа. Отвечает на вопрос: «что реально сработает
+ИМЕННО на этой машине».
+
+Зачем: заявление «EXPO даёт +15%» правда для одной платы и враньё для
+другой. Поэтому каждая настройка проверяется на конкретном железе,
+а не доверяет общему тексту.
+
+⚠ ПРОИЗВОДИТЕЛЬНОСТЬ: полное detect() занимает ~1.2 секунды из-за
+   WMI-запросов. Поэтому есть два режима:
+     fast()  — только реестр, ~5 мс. Для отрисовки интерфейса.
+     detect() — полная проверка. Вызывать в фоновом потоке.
+   Порядок: рисуем интерфейс по fast(), потом уточняем по detect().
+"""
+
+import re
+
+from . import reg
+
+
+# ============================================================
+# ЧТЕНИЕ ОБОРУДОВАНИЯ
+# ============================================================
+BIOS_KEY = r"HKLM:HARDWARE\DESCRIPTION\System\BIOS"
+CPU_KEY = r"HKLM:HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+
+
+def _b(name, default=""):
+    v = reg.get_value(BIOS_KEY, name, default)
+    if isinstance(v, bytes):
+        try:
+            v = v.decode("utf-16-le").rstrip("\x00").strip()
+        except Exception:
+            v = str(v)
+    return v or default
+
+
+def _c(name, default=""):
+    v = reg.get_value(CPU_KEY, name, default)
+    if isinstance(v, bytes):
+        try:
+            v = v.decode("utf-16-le").rstrip("\x00").strip()
+        except Exception:
+            v = str(v)
+    return v or default
+
+
+_cache = None
+
+
+def refresh():
+    global _cache
+    _cache = None
+
+
+def detect() -> dict:
+    """Полная картина системы. Кэшируется."""
+    global _cache
+    if _cache is not None:
+        return _cache
+
+    board = {
+        "vendor": _b("BaseBoardManufacturer"),
+        "model": _b("BaseBoardProduct"),
+        "system": _b("SystemManufacturer"),
+        "bios_version": _b("BIOSVersion"),
+        "bios_date": _b("BIOSReleaseDate"),
+    }
+
+    cpu = {
+        "name": _c("ProcessorNameString"),
+        "vendor": _c("VendorIdentifier"),
+    }
+    try:
+        cpu["mhz"] = int(_c("~MHz", "0") or 0)
+    except (ValueError, TypeError):
+        cpu["mhz"] = 0
+
+    gpu = _detect_gpu()
+    ram = _detect_ram()
+    win = _detect_windows()
+    platform_info = _detect_platform()
+
+    _cache = {
+        "board": board,
+        "cpu": cpu,
+        "gpu": gpu,
+        "ram": ram,
+        "windows": win,
+        **platform_info,
+    }
+    return _cache
+
+
+# ============================================================
+# ВИДЕОКАРТА
+# ============================================================
+def _detect_gpu() -> dict:
+    name = ""
+    vram_mb = 0
+
+    for sub in reg.display_subkeys():
+        path = f"{reg.DISPLAY_CLASS}\\{sub}"
+        desc = reg.get_value(path, "DriverDesc", "")
+        if isinstance(desc, str) and desc.strip() and \
+                "microsoft basic" not in desc.lower():
+            name = desc.strip()
+            raw = reg.get_value(path, "HardwareInformation.qwMemorySize", 0)
+            try:
+                vram_mb = int(raw) // (1024 * 1024)
+            except (TypeError, ValueError):
+                vram_mb = 0
+            break
+
+    low = name.lower()
+    is_nv = "nvidia" in low or "geforce" in low
+    is_amd = "amd" in low or "radeon" in low
+    is_intel = "intel" in low and not is_nv
+
+    # серия поколения: 30 / 40 / 50 для RTX, 10/16/20 для GTX
+    series = ""
+    if is_nv:
+        for s in ("10", "16", "20", "30", "40", "50"):
+            if f"gtx {s}" in low or f"rtx {s}" in low:
+                series = s
+                break
+
+    return {
+        "name": name,
+        "vram_mb": vram_mb,
+        "nvidia": is_nv,
+        "amd": is_amd,
+        "intel": is_intel,
+        "series": series,
+        # ReBAR требует: NVIDIA/AMD + это НЕ GTX 10/16 и не встроенная
+        "rebar_capable": (is_nv and series in ("20", "30", "40", "50"))
+                         or is_amd,
+        # HAGS: Windows 11 + относительно свежая карта
+        "hags_capable": is_nv and series in ("20", "30", "40", "50"),
+    }
+
+
+# ============================================================
+# ПАМЯТЬ
+# ============================================================
+def _detect_ram() -> dict:
+    """
+    Ключевое: реальная частота памяти.
+
+    Без этого нельзя честно сказать «EXPO даст прирост».
+    """
+    info = {
+        "total_gb": 0,
+        "speed_mts": 0,
+        "speed_source": "",
+        "supports_expo": False,
+        "supports_xmp": False,
+        "max_supported_mts": 0,
+        "headroom_mts": 0,
+        "expo_gain_possible": False,
+    }
+
+    # 1. Через WMI/CIM
+    total = 0
+    speeds = []
+    try:
+        from . import shell
+        r = shell.run(
+            "powershell -NoProfile -Command "
+            "\"Get-CimInstance Win32_PhysicalMemory | "
+            "ForEach-Object { $_.Capacity; $_.Speed; "
+            "$_.ConfiguredClockSpeed }\"",
+            shell=True, capture_output=True, text=True, timeout=10
+        )
+        for line in (r.stdout or "").split():
+            try:
+                n = int(line)
+            except ValueError:
+                continue
+            if n > 1_000_000_000:      # ёмкость
+                total += n // (1024 ** 3)
+            elif 400 <= n <= 10000:     # частота
+                speeds.append(n)
+    except Exception:
+        pass
+
+    info["total_gb"] = total
+
+    # Запасной путь: WMI может быть недоступен (песочница, отключённый
+    # репозиторий), а объём памяти узнать надо обязательно.
+    if not info["total_gb"]:
+        info["total_gb"] = _total_gb_fallback()
+
+    # Частота: приоритет у ConfiguredClockSpeed
+    if speeds:
+        info["speed_mts"] = max(speeds)
+        info["speed_source"] = "SMBIOS"
+
+    # Если WMI не дал частоту — берём сохранённую пользователем
+    if not info["speed_mts"]:
+        saved = _load_manual_ram_speed()
+        if saved:
+            info["speed_mts"] = saved
+            info["speed_source"] = "сохранено вручную"
+
+    # 3. EXPO/XMP по платформе и 4. сколько можно выиграть —
+    # общая логика для быстрого и полного режима
+    _fill_memory_support(info)
+
+    return info
+
+
+def _fill_memory_support(info: dict):
+    """
+    Определяет поддержку разгона памяти по чипсету и CPU.
+
+    Вынесено отдельно, чтобы fast() и detect() считали одинаково —
+    иначе интерфейс сначала покажет одно, потом другое.
+    """
+    chipset = _chipset()
+    cpu_name = _c("ProcessorNameString").lower()
+
+    if chipset.startswith(("b6", "x6")):
+        # AM5: Ryzen 7000/9000 — есть EXPO
+        info["supports_expo"] = True
+        info["max_supported_mts"] = 6000 if "7500" in cpu_name else 7000
+    elif chipset.startswith(("b4", "b5", "x4", "x5")):
+        # AM4 — только XMP
+        info["supports_xmp"] = True
+        info["max_supported_mts"] = 3600
+    elif chipset.startswith(("b7", "z6", "z7", "h6", "h7", "b8", "z8")):
+        info["supports_xmp"] = True
+        info["max_supported_mts"] = 6400
+
+    if info["speed_mts"] and info["max_supported_mts"]:
+        info["headroom_mts"] = max(
+            0, info["max_supported_mts"] - info["speed_mts"])
+        info["expo_gain_possible"] = info["headroom_mts"] >= 400
+
+
+def _total_gb_fallback() -> int:
+    """
+    Объём памяти без WMI.
+
+    WMI (Win32_PhysicalMemory) бывает недоступен — в некоторых
+    окружениях отдаёт Access denied. Но объём памяти знать надо:
+    от него зависит решение по pagingexec и iopagelock.
+    """
+    # 1. psutil
+    try:
+        import psutil
+        gb = psutil.virtual_memory().total / (1024 ** 3)
+        if gb > 0.5:
+            return int(gb)
+    except Exception:
+        pass
+
+    # 2. GlobalMemoryStatusEx — работает всегда
+    try:
+        import ctypes
+
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        st = MEMORYSTATUSEX()
+        st.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+        gb = st.ullTotalPhys / (1024 ** 3)
+        if gb > 0.5:
+            return int(gb)
+    except Exception:
+        pass
+
+    return 0
+
+
+def set_manual_ram_speed(mts: int):
+    """
+    Пользователь указал частоту вручную.
+
+    Нужно потому, что WMI может быть недоступен, а от частоты памяти
+    зависит вердикт по EXPO. Ручной ввод честнее, чем угадывать.
+
+    Значение сохраняется, чтобы не спрашивать при каждом запуске.
+    """
+    global _cache
+
+    try:
+        from . import config
+        config.set_setting("manual_ram_mts", int(mts))
+    except Exception:
+        pass
+
+    if _cache and _cache.get("ram"):
+        ram = _cache["ram"]
+        ram["speed_mts"] = int(mts)
+        ram["speed_source"] = "вручную"
+        if ram["max_supported_mts"]:
+            ram["headroom_mts"] = max(
+                0, ram["max_supported_mts"] - ram["speed_mts"])
+            ram["expo_gain_possible"] = ram["headroom_mts"] >= 400
+    return _cache
+
+
+def _load_manual_ram_speed() -> int:
+    """Достаёт сохранённое значение, если его вводили раньше."""
+    try:
+        from . import config
+        v = config.get_setting("manual_ram_mts", 0)
+        return int(v) if v else 0
+    except Exception:
+        return 0
+
+
+def total_gb_fallback() -> int:
+    """Публичная обёртка — объём памяти без WMI."""
+    return _total_gb_fallback()
+
+
+def fast() -> dict:
+    """
+    Быстрая проверка — ТОЛЬКО реестр, без WMI. ~5 мс.
+
+    Этого хватает, чтобы отрисовать интерфейс сразу, не ждать
+    секунду на WMI. Поля, которые без WMI неизвестны, помечены.
+    Полные данные потом догружаются через detect() в фоне.
+    """
+    board = {
+        "vendor": _b("BaseBoardManufacturer"),
+        "model": _b("BaseBoardProduct"),
+        "bios_version": _b("BIOSVersion"),
+    }
+    cpu = {"name": _c("ProcessorNameString"), "vendor": _c("VendorIdentifier")}
+
+    gpu = _detect_gpu()          # реестр, быстро
+    ram = _detect_ram_fast()     # реестр + GlobalMemoryStatusEx
+
+    name = cpu["name"].lower()
+    return {
+        "board": board,
+        "cpu": cpu,
+        "gpu": gpu,
+        "ram": ram,
+        "windows": {"release": "", "is_win11": None},
+        "chipset": _chipset(),
+        "is_laptop": None,          # нужен WMI
+        "is_amd_cpu": "amd" in name or "ryzen" in name,
+        "cpu_threads": 0,
+        "has_smt": True,
+        "has_battery": None,
+        "partial": True,            # признак неполноты
+    }
+
+
+def _detect_ram_fast() -> dict:
+    """Память без WMI: объём через API, частота — если сохранена."""
+    info = {
+        "total_gb": 0,
+        "speed_mts": 0,
+        "speed_source": "",
+        "supports_expo": False,
+        "supports_xmp": False,
+        "max_supported_mts": 0,
+        "headroom_mts": 0,
+        "expo_gain_possible": False,
+    }
+
+    info["total_gb"] = _total_gb_fallback()
+
+    saved = _load_manual_ram_speed()
+    if saved:
+        info["speed_mts"] = saved
+        info["speed_source"] = "сохранено вручную"
+
+    _fill_memory_support(info)
+    return info
+
+
+def _chipset() -> str:
+    """Чипсет: b650, x670, b550, z790…"""
+    blob = f"{_b('BaseBoardProduct')} {_b('BaseBoardManufacturer')}"
+    blob = blob.lower()
+
+    # по марке модели
+    m = re.search(r"\b([bxzqh]\d{3,4})", blob)
+    if m:
+        return m.group(1)
+
+    # по бренду — характерные модели
+    if "msi" in blob or "micro-star" in blob:
+        if "b650" in blob:
+            return "b650"
+        if "x670" in blob or "x670e" in blob:
+            return "x670"
+        if "b550" in blob:
+            return "b550"
+        if "x570" in blob:
+            return "x570"
+        if "b760" in blob:
+            return "b760"
+        if "z790" in blob:
+            return "z790"
+    if "asus" in blob:
+        for cs in ("b650", "x670", "b550", "b760", "z790", "x570"):
+            if cs in blob:
+                return cs
+    if "gigabyte" in blob or "abyte" in blob:
+        for cs in ("b650", "x670", "b550", "b760", "z790", "x570"):
+            if cs in blob:
+                return cs
+
+    return ""
+
+
+# ============================================================
+# WINDOWS
+# ============================================================
+def _detect_windows() -> dict:
+    import platform
+
+    release = platform.release()
+    build = ""
+
+    try:
+        v = reg.get_value(
+            r"HKLM:SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild", "")
+        build = str(v)
+    except Exception:
+        pass
+
+    # HVCI / Memory Integrity — влияет на совместимость драйверов
+    hvci = reg.get_value(
+        r"HKLM:SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity",
+        "Enabled", None)
+
+    # Secure Boot
+    secure_boot = None
+    try:
+        from . import shell
+        r = shell.run("powershell -NoProfile -Command "
+                      "Confirm-SecureBootUEFI",
+                      shell=True, capture_output=True, text=True, timeout=8)
+        secure_boot = r.returncode == 0
+    except Exception:
+        pass
+
+    return {
+        "release": release,
+        "build": build,
+        "is_win11": release == "11",
+        "hvci": hvci == 1,
+        "secure_boot": secure_boot,
+    }
+
+
+# ============================================================
+# ПЛАТФОРМА
+# ============================================================
+def _detect_platform() -> dict:
+    chassis = _b("SystemChassisType") or _b("ChassisType")
+    chassis_raw = _b("ChassisType")
+
+    is_laptop = False
+    # переносные ПК, ноутбуки, мини-ПК на базе ноутбучной платы
+    for marker in ("Portable", "Laptop", "Notebook", "MiniPC", "Tablet"):
+        if marker.lower() in chassis.lower():
+            is_laptop = True
+            break
+
+    # запасной признак: батарея
+    if not is_laptop:
+        try:
+            batt = reg.get_value(
+                r"HKLM:SYSTEM\CurrentControlSet\Control\Power",
+                "", "", )
+        except Exception:
+            pass
+        is_laptop = _has_battery()
+
+    name = _c("ProcessorNameString").lower()
+    is_amd = "amd" in name or "ryzen" in name
+
+    threads = 0
+    try:
+        import psutil
+        threads = psutil.cpu_count(logical=True) or 0
+    except Exception:
+        pass
+
+    return {
+        "is_laptop": is_laptop,
+        "is_amd_cpu": is_amd,
+        "cpu_threads": threads,
+        "chipset": _chipset(),
+        "has_battery": _has_battery(),
+    }
+
+
+def _has_battery() -> bool:
+    """Есть ли батарея — признак ноутбука."""
+    try:
+        from . import shell
+        r = shell.run(
+            "powershell -NoProfile -Command "
+            "(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count",
+            shell=True, capture_output=True, text=True, timeout=8
+        )
+        return (r.stdout or "").strip().isdigit() and \
+            int((r.stdout or "0").strip()) > 0
+    except Exception:
+        return False
+
+
+# ============================================================
+# ПРОВЕРКИ ДЛЯ КОНКРЕТНЫХ НАСТРОЕК
+# ============================================================
+# Каждая функция возвращает (status, reason)
+#   ok       — применится и даст эффект
+#   warning  — применится, но есть нюанс
+#   blocked  — не имеет смысла на этом железе
+
+
+def check_expo() -> tuple:
+    """EXPO/XMP. Главная проверка — сколько реально выиграешь."""
+    d = detect()
+    ram = d["ram"]
+
+    if not (ram["supports_expo"] or ram["supports_xmp"]):
+        return "blocked", ("Плата не поддерживает разгон памяти "
+                           f"({d['board']['model']})")
+
+    if not ram["speed_mts"]:
+        return "warning", ("Не удалось прочитать частоту памяти. "
+                           "Узнай её в Диспетчере задач → Процессы → Память")
+
+    if not ram["expo_gain_possible"]:
+        why = (f"Память уже работает на {ram['speed_mts']} MT/s — "
+               f"максимум для этой платы {ram['max_supported_mts']}. "
+               "Разгон не даст прироста")
+        return "blocked", why
+
+    return "ok", (f"Память {ram['speed_mts']} MT/s, можно поднять до "
+                  f"{ram['max_supported_mts']}. Прирост будет реальный")
+
+
+def check_rebar() -> tuple:
+    """Resizable BAR."""
+    d = detect()
+    if not d["gpu"]["rebar_capable"]:
+        if not d["gpu"]["name"]:
+            return "blocked", "Видеокарта не определена"
+        return "blocked", (f"{d['gpu']['name']} не поддерживает ReBAR. "
+                           "Нужна RTX 20/30/40/50 или RX 5000+")
+
+    if not d["windows"]["is_win11"]:
+        return "warning", "ReBAR требует Windows 11"
+
+    return "ok", f"{d['gpu']['name']} поддерживает ReBAR. +3–10% FPS"
+
+
+def check_hags() -> tuple:
+    """Аппаратное планирование GPU."""
+    d = detect()
+    if not d["gpu"]["hags_capable"]:
+        if not d["gpu"]["name"]:
+            return "blocked", "Видеокарта не определена"
+        return "blocked", (f"{d['gpu']['name']} не поддерживает HAGS. "
+                           "Нужна RTX 20/30/40/50 и новее")
+
+    if not d["windows"]["is_win11"]:
+        return "blocked", "HAGS есть только в Windows 11"
+
+    return "ok", "HAGS поддерживается. +3–8% FPS и ровнее 1% Low"
+
+
+def check_low_latency() -> tuple:
+    d = detect()
+    if not d["gpu"]["nvidia"]:
+        return "blocked", "Low Latency Ultra — только для NVIDIA"
+    if d["gpu"]["series"] not in ("20", "30", "40", "50"):
+        return "blocked", (f"{d['gpu']['name']} слишком старая для "
+                           "Low Latency Ultra")
+    return "ok", "Low Latency Ultra поддерживается. +2–5% FPS"
+
+
+def check_core_parking() -> tuple:
+    d = detect()
+    name = d["cpu"]["name"].lower()
+    if "ryzen" not in name and "amd" not in name:
+        return "warning", ("Парковка ядер эффективна на Ryzen. "
+                           "На Intel эффект меньше")
+    if d["is_laptop"]:
+        return "warning", "На ноутбуке может ухудшить автономность"
+    return "ok", "Отключение парковки ядер даст прирост на Ryzen"
+
+
+def check_ultimate_plan() -> tuple:
+    d = detect()
+    if d["is_laptop"]:
+        return "blocked", "На ноутбуке жрёт батарею"
+    return "ok", "Ultimate Performance подходит для десктопа"
+
+
+def check_hyperv() -> tuple:
+    d = detect()
+    if not d["is_amd_cpu"] and not d["cpu"]["name"]:
+        return "warning", "Не удалось определить CPU"
+    # Hyper-V часто нужен для игр с античитом
+    return "warning", ("Отключи только если играешь в игры с античитом. "
+                       "Нужен для Windows Sandbox, WSL и Docker")
+
+
+def check_tdr() -> tuple:
+    d = detect()
+    if not d["gpu"]["name"]:
+        return "warning", "Видеокарта не определена"
+    return "ok", "Увеличенный TDR убирает вылеты из игр"
+
+
+def check_all() -> dict:
+    """Прогоняет все проверки. Для интерфейса."""
+    checks = {
+        "expo": check_expo,
+        "rebar": check_rebar,
+        "hags": check_hags,
+        "low_latency": check_low_latency,
+        "core_parking": check_core_parking,
+        "ultimate_plan": check_ultimate_plan,
+        "hyperv": check_hyperv,
+        "tdr": check_tdr,
+    }
+
+    out = {}
+    for key, fn in checks.items():
+        try:
+            status, reason = fn()
+        except Exception as e:
+            status, reason = "blocked", f"Ошибка проверки: {e}"
+        out[key] = {"status": status, "reason": reason}
+    return out
+
+
+def summary_lines() -> list:
+    """Короткая сводка по железу — для главного экрана."""
+    d = detect()
+    b, cpu, gpu, ram = d["board"], d["cpu"], d["gpu"], d["ram"]
+
+    chipset = d.get("chipset", "")
+    ram_txt = f"{ram['total_gb']} ГБ" if ram["total_gb"] else "неизвестно"
+    if ram["speed_mts"]:
+        ram_txt += f" @ {ram['speed_mts']} MT/s"
+
+    return [
+        ("Процессор", cpu["name"] or "неизвестно"),
+        ("Видеокарта", gpu["name"] or "неизвестно"),
+        ("Память", ram_txt),
+        ("Материнка", f"{b['vendor']} {b['model']}"
+                     + (f" ({chipset})" if chipset else "")),
+        ("Система", "ноутбук" if d["is_laptop"] else "десктоп"),
+    ]

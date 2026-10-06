@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/game_booster.py
 Все твики для FPS.
 
@@ -32,6 +32,36 @@ def _run(cmd: str) -> bool:
     except Exception as e:
         print(f"[booster] {e}")
         return False
+
+
+# ============================================================
+# КЭШ ДЛЯ ЧТЕНИЯ СТАТУСА
+# ============================================================
+# get_all_status() зовётся при каждом открытии вкладки и из health.
+# Если он дёргает bcdedit/powercfg — это 400+ мс и окно подвисает.
+# Поэтому такие проверки кэшируются н��долго.
+# Применение твиков кэш НЕ трогает — только чтение.
+_read_cache = {}
+_READ_TTL = 20.0   # секунд
+
+
+def _cached(key: str, fn):
+    """Кэширует результат чтения на _READ_TTL секунд."""
+    import time as _t
+
+    now = _t.monotonic()
+    hit = _read_cache.get(key)
+    if hit and (now - hit[0]) < _READ_TTL:
+        return hit[1]
+
+    value = fn()
+    _read_cache[key] = (now, value)
+    return value
+
+
+def invalidate_read_cache():
+    """Сбрасывает кэш после применения или отката твиков."""
+    _read_cache.clear()
 
 
 def _ps_reg_set(path: str, name: str, value, type_: str = "DWord") -> bool:
@@ -562,26 +592,40 @@ def kill_junk_processes() -> int:
 # СТАТУС
 # ============================================================
 def get_all_status() -> dict:
-    try:
-        return {
-            "gamebar": gamebar_get(),
-            "notifications": notif_get(),
-            "animations": anim_get(),
-            "network_throttle": netthrottle_get(),
-            "startup_delay": startupdelay_get(),
-            "win32_priority": win32_get(),
-            "system_responsiveness": sysresp_get(),
-            "timer_resolution": timer_get(),
-            "msi_mode": msi_get(),
-            "gamemode": gamemode_get(),
-            "mpo": mpo_get(),
-            "iopagelock": iopagelock_get(),
-            "pagingexec": pagingexec_get(),
-            "largesyscache": largesyscache_get(),
-        }
-    except Exception as e:
-        print(f"[booster] Статус: {e}")
-        return {}
+    """
+    Статус всех твиков.
+
+    ⚠ Результат кэшируется на 20 секунд: get_all_status() зовётся
+    при каждом открытии вкладки и из health.py. Проверка timer_get()
+    запускает bcdedit — это ~400 мс. Без кэша окно подвисает при
+    каждом переключении вкладки.
+
+    Кэш сбрасывается через invalidate_read_cache() после применения
+    и отката, чтобы состояние не показывалось устаревшим.
+    """
+    def _read():
+        try:
+            return {
+                "gamebar": gamebar_get(),
+                "notifications": notif_get(),
+                "animations": anim_get(),
+                "network_throttle": netthrottle_get(),
+                "startup_delay": startupdelay_get(),
+                "win32_priority": win32_get(),
+                "system_responsiveness": sysresp_get(),
+                "timer_resolution": timer_get(),
+                "msi_mode": msi_get(),
+                "gamemode": gamemode_get(),
+                "mpo": mpo_get(),
+                "iopagelock": iopagelock_get(),
+                "pagingexec": pagingexec_get(),
+                "largesyscache": largesyscache_get(),
+            }
+        except Exception as e:
+            print(f"[booster] Статус: {e}")
+            return {}
+
+    return _cached("game_booster_status", _read)
 
 
 # ============================================================
@@ -593,6 +637,7 @@ def apply_all() -> dict:
     НЕ трогаем MPO, Timer, PagingExec, LargeSystemCache.
     """
     result = {}
+    invalidate_read_cache()   # статус изменится — старый кэш больше не верен
     gamebar_off(); result["gamebar"] = "OK"
     notif_off(); result["notifications"] = "OK"
     power_max(); result["power_plan"] = "OK"
@@ -612,6 +657,7 @@ def apply_all() -> dict:
 
 def revert_all() -> dict:
     result = {}
+    invalidate_read_cache()   # статус изменится
     gamebar_on(); result["gamebar"] = "OK"
     notif_on(); result["notifications"] = "OK"
     power_balanced(); result["power_plan"] = "OK"

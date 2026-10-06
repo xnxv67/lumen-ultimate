@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/extra_tweaks.py
 Дополнительные твики.
 
@@ -134,22 +134,52 @@ def _reg_read(path: str, name: str, default=None):
         return default
 
 
+_netsh_cache = {"data": None, "time": 0.0}
+_NETSH_TTL = 20.0
+
+
 def _netsh_global_get(keyword: str) -> str:
-    try:
-        cmd = 'chcp 65001 >nul & netsh int tcp show global'
-        r = shell.run(cmd, shell=True, capture_output=True, timeout=5)
-        raw = r.stdout or b""
-        out = raw.decode("utf-8", errors="ignore").lower()
-        if keyword.lower() not in out:
-            out2 = raw.decode("cp866", errors="ignore").lower()
-            if keyword.lower() in out2:
-                out = out2
-        for line in out.splitlines():
-            if keyword.lower() in line:
-                return line.strip()
-        return ""
-    except Exception:
-        return ""
+    """
+    Читает вывод netsh int tcp show global.
+
+    ⚠ Без кэша вкладка «Опасные твики» зависала на 1.3 секунды:
+    каждый netsh занимает ~70 мс, а читается он для 6 разных параметров
+    (ecn, chimney, timestamps, rss, rsc). Итого ~400 мс на одно
+    обновление, при каждом переключении.
+    """
+    import time as _t
+
+    now = _t.monotonic()
+    if _netsh_cache["data"] is None or \
+            (now - _netsh_cache["time"]) > _NETSH_TTL:
+        try:
+            cmd = 'chcp 65001 >nul & netsh int tcp show global'
+            r = shell.run(cmd, shell=True, capture_output=True, timeout=5)
+            raw = r.stdout or b""
+            _netsh_cache["data"] = {
+                "utf8": raw.decode("utf-8", errors="ignore").lower(),
+                "cp866": raw.decode("cp866", errors="ignore").lower(),
+            }
+            _netsh_cache["time"] = now
+        except Exception:
+            _netsh_cache["data"] = {"utf8": "", "cp866": ""}
+            _netsh_cache["time"] = now
+
+    out = _netsh_cache["data"]["utf8"]
+    kw = keyword.lower()
+    if kw not in out and kw in _netsh_cache["data"]["cp866"]:
+        out = _netsh_cache["data"]["cp866"]
+
+    for line in out.splitlines():
+        if kw in line:
+            return line.strip()
+    return ""
+
+
+def invalidate_netsh_cache():
+    """Сбросить кэш netsh — после применения или отката твиков."""
+    _netsh_cache["data"] = None
+    _netsh_cache["time"] = 0.0
 
 
 # ============================================================
@@ -745,17 +775,51 @@ def gamebar_tips_on():
     _reg_set(r"HKCU:\Software\Microsoft\GameBar", "ShowStartupPanel", 1)
 
 
+_ps_cache = {}
+_PS_TTL = 30.0
+
+
+def _ps_get(cmd: str):
+    """
+    Выполняет PowerShell-команду для ЧТЕНИЯ состояния.
+
+    ⚠ PowerShell стартует ~200-400 мс. Эти проверки вызываются
+    при каждом обновлении вкладки, поэтому результат кэшируется.
+    Для применения твиков используется _run() — она не кэшируется.
+    """
+    import time as _t
+
+    now = _t.monotonic()
+    hit = _ps_cache.get(cmd)
+    if hit and (now - hit[0]) < _PS_TTL:
+        return hit[1]
+
+    value = None
+    try:
+        r = shell.run(
+            ["powershell", "-NoProfile", "-Command", cmd],
+            shell=True, capture_output=True, timeout=8
+        )
+        value = (r.stdout or b"").decode("utf-8", errors="ignore").strip()
+    except Exception:
+        value = None
+
+    _ps_cache[cmd] = (now, value)
+    return value
+
+
+def invalidate_ps_cache():
+    """Сбросить кэш PowerShell-проверок."""
+    _ps_cache.clear()
+
+
 def qos_get() -> bool:
     try:
         ps = (
             '(Get-NetAdapterBinding -ComponentID ms_pacer '
             '| Where-Object {$_.Enabled -eq $true}).Count'
         )
-        r = shell.run(
-            ["powershell", "-NoProfile", "-Command", ps],
-            shell=True, capture_output=True, timeout=8
-        )
-        out = (r.stdout or b"").decode("utf-8", errors="ignore").strip()
+        out = _ps_get(ps)
         return out == "0"
     except Exception:
         return False

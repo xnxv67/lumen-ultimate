@@ -271,6 +271,32 @@ def refresh():
 # ПРОВЕРКА СОВМЕСТИМОСТИ
 # ============================================================
 def check_tweak(tweak_id: str) -> tuple:
+    """
+    Проверка совместимости одного твика.
+
+    ⚠ Результаты кэшируются. Проверка 102 твиков занимает ~1000 мс
+    (каждая тянет _is_laptop() → WMI). Вкладка «Опасные твики»
+    проверяет их все при каждом refresh, и окно зависает на 1.4 секунды.
+    Совместимость от настроек реестра не зависит, так что кэш
+    корректен до вызова refresh().
+    """
+    hit = _compat_cache.get(tweak_id)
+    if hit is not None:
+        return hit
+    result = _check_tweak_uncached(tweak_id)
+    _compat_cache[tweak_id] = result
+    return result
+
+
+_compat_cache = {}
+
+
+def invalidate_compat_cache():
+    """Сбросить кэш совместимости (например, после смены настроек)."""
+    _compat_cache.clear()
+
+
+def _check_tweak_uncached(tweak_id: str) -> tuple:
     sys_info = detect_system()
     cpu = sys_info["cpu"]
     gpu = sys_info["gpu"]
@@ -387,19 +413,56 @@ def check_tweak(tweak_id: str) -> tuple:
 
 
 def get_system_summary() -> dict:
-    sys_info = detect_system()
-    win = sys_info['windows']
-    version_str = f"{win['release']} (build {win['build']})"
-    if win.get("is_25h2"):
-        version_str += " [25H2]"
-    elif win.get("is_24h2"):
-        version_str += " [24H2]"
+    """
+    Сводка по системе для UI.
+
+    ⚠ Раньше здесь вызывался detect_system(), который ходит в WMI и
+    занимает ~1 секунду. Из-за этого главный экран зависал на 900 мс.
+    Теперь берём hardware.fast() — только реестр, 27 мс. Данные для
+    отображения те же; WMI-дополнение догружается в фоне отдельно.
+    """
+    try:
+        from . import hardware as _hw
+        full = _hw._cache
+        if full and not full.get("partial"):
+            cpu_name = full["cpu"]["name"]
+            gpu_name = full["gpu"]["name"]
+            ram_gb = full["ram"]["total_gb"]
+            win_release = full["windows"].get("release", "")
+        else:
+            f = _hw.fast()
+            cpu_name = f["cpu"]["name"]
+            gpu_name = f["gpu"]["name"]
+            ram_gb = f["ram"]["total_gb"]
+            win_release = f["windows"].get("release", "")
+    except Exception:
+        cpu_name = "неизвестно"
+        gpu_name = "неизвестно"
+        ram_gb = 0
+        win_release = ""
+
+    # версию Windows берём без WMI — из реестра
+    version_str = "неизвестно"
+    try:
+        import platform
+        rel = platform.release()
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+            ) as k:
+                build = str(winreg.QueryValueEx(k, "CurrentBuild")[0])
+                display = str(winreg.QueryValueEx(k, "DisplayVersion")[0])
+            version_str = f"{rel} (сборка {build}, {display})"
+        except OSError:
+            version_str = rel
+    except Exception:
+        pass
 
     return {
-        "cpu": f"{sys_info['cpu']['name'][:40]} "
-               f"({sys_info['cpu']['cores']}я/{sys_info['cpu']['threads']}п)",
-        "gpu": sys_info["gpu"]["name"][:50],
-        "ram": f"{sys_info['ram']['total_gb']} ГБ",
+        "cpu": f"{cpu_name[:40]}",
+        "gpu": gpu_name[:50],
+        "ram": f"{ram_gb} ГБ" if ram_gb else "неизвестно",
         "windows": version_str,
-        "is_laptop": sys_info["is_laptop"],
     }

@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
     QMessageBox, QProgressDialog, QApplication
 )
 from PyQt6.QtCore import Qt, QThread, QObject, pyqtSignal
+import threading
 
 from . import theme
 from .widgets import Card, PrimaryButton, LineButton
@@ -56,6 +57,7 @@ class HomeTab(QWidget):
         self._win_card = None
         self._worker = None
         self._prog = None
+        self._health_thread = None
         self._init_ui()
         self._refresh_health()
 
@@ -513,16 +515,33 @@ class HomeTab(QWidget):
             self._prog.setLabelText("Останавливаю...")
 
     def _refresh_health(self):
-        try:
-            zones = health.get_all()
-        except Exception as e:
-            print(f"[home] health: {e}")
+        """
+        Обновляет показатели здоровья системы.
+
+        ⚠ health.get_all() при первом вызове занимает ~500 мс (читает
+        bcdedit и netsh). Если делать это в GUI-потоке, окно зависает.
+        Поэтому: первый раз — в фоне, повторные — мгновенно из кэша.
+        """
+        if self._health_thread and self._health_thread.is_alive():
             return
 
-        # get_all() возвращает список зон
-        if isinstance(zones, list):
-            zones = {z.get("id"): z for z in zones if isinstance(z, dict)}
+        def _worker():
+            try:
+                zones = health.get_all()
+                if isinstance(zones, list):
+                    zones = {z.get("id"): z for z in zones
+                             if isinstance(z, dict)}
+                # перерисовка обязана быть в главном потоке
+                from PyQt6.QtCore import QTimer
+                QTimer.singleShot(0, lambda: self._apply_health(zones))
+            except Exception as e:
+                print(f"[home] health: {e}")
 
+        self._health_thread = threading.Thread(target=_worker, daemon=True)
+        self._health_thread.start()
+
+    def _apply_health(self, zones):
+        """Вызывается в главном потоке — безопасно менять виджеты."""
         for zone_id, val in self._health_rows.items():
             z = zones.get(zone_id)
             if not z:

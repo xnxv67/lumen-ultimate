@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/network_tweaks.py
 Сетевые твики. UTF-8 первым для netsh.
 
@@ -114,22 +114,51 @@ def _reg_get(hive, path: str, name: str, default=None):
         return default
 
 
+_netsh_cache = {"data": None, "time": 0.0}
+_NETSH_TTL = 20.0
+
+
 def _netsh_global_get(keyword: str) -> str:
-    try:
-        cmd = 'chcp 65001 >nul & netsh int tcp show global'
-        r = shell.run(cmd, shell=True, capture_output=True, timeout=5)
-        raw = r.stdout or b""
-        out = raw.decode("utf-8", errors="ignore").lower()
-        if keyword.lower() not in out:
-            out2 = raw.decode("cp866", errors="ignore").lower()
-            if keyword.lower() in out2:
-                out = out2
-        for line in out.splitlines():
-            if keyword.lower() in line:
-                return line.strip()
-        return ""
-    except Exception:
-        return ""
+    """
+    Читает netsh int tcp show global.
+
+    ⚠ Сам вызов netsh занимает ~140 мс, а bufferbloat_get() зовёт
+    его дважды подряд — итого 280 мс на каждое открытие вкладки.
+    Результат кэшируется: вывод меняется только при применении твика.
+    """
+    import time as _t
+
+    now = _t.monotonic()
+    if _netsh_cache["data"] is None or \
+            (now - _netsh_cache["time"]) > _NETSH_TTL:
+        try:
+            cmd = 'chcp 65001 >nul & netsh int tcp show global'
+            r = shell.run(cmd, shell=True, capture_output=True, timeout=5)
+            raw = r.stdout or b""
+            _netsh_cache["data"] = {
+                "utf8": raw.decode("utf-8", errors="ignore").lower(),
+                "cp866": raw.decode("cp866", errors="ignore").lower(),
+            }
+            _netsh_cache["time"] = now
+        except Exception:
+            _netsh_cache["data"] = {"utf8": "", "cp866": ""}
+            _netsh_cache["time"] = now
+
+    out = _netsh_cache["data"]["utf8"]
+    kw = keyword.lower()
+    if kw not in out and kw in _netsh_cache["data"]["cp866"]:
+        out = _netsh_cache["data"]["cp866"]
+
+    for line in out.splitlines():
+        if kw in line:
+            return line.strip()
+    return ""
+
+
+def invalidate_netsh_cache():
+    """Сбрасывает кэш netsh — после применения или отката твиков."""
+    _netsh_cache["data"] = None
+    _netsh_cache["time"] = 0.0
 
 
 # ============================================================

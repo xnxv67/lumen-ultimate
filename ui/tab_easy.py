@@ -15,7 +15,7 @@ ui/tab_easy.py  🌟 ULTIMATE
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QScrollArea, QMessageBox
+    QScrollArea, QMessageBox, QSpinBox
 )
 from PyQt6.QtCore import Qt
 
@@ -24,6 +24,7 @@ from .widgets import Card, PrimaryButton, LineButton, SectionTitle, ToggleSwitch
 
 from core import reg, nvidia_profiles as np, nvidia_tweaks as nv
 from core import bios_tweaks as bios
+from core import verify
 
 
 GFX = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
@@ -299,15 +300,47 @@ class EasyRow(QFrame):
         """)
         txt.addWidget(sub)
 
-        # что даёт — цветом по типу
-        gain = QLabel(spec["gain"])
+        # Что даёт — берём из ПРОВЕРКИ на этой машине, а не из
+        # захардкоженного текста. Раньше тут стояло «+10–20%» для EXPO,
+        # что для платы без разгона памяти было просто враньём.
+        check = verify.verify(key, spec)
+        self._check = check
+
+        gain_text = check["gain"] or spec["gain"]
+        gain_color = check.get("gain_color") or \
+            self._gain_color(spec["gain_kind"])
+
+        gain = QLabel(f"{check['icon']} {gain_text}")
+        gain.setWordWrap(True)
         gain.setStyleSheet(f"""
-            color: {self._gain_color(spec['gain_kind'])};
+            color: {gain_color};
             font-size: 12px;
             font-weight: 700;
             background: transparent;
         """)
         txt.addWidget(gain)
+
+        # Почему такой вердикт — только если есть что сказать
+        if check["reason"] and check["status"] not in ("ok",):
+            why = QLabel(f"{check['icon']} {check['reason']}")
+            why.setWordWrap(True)
+            color = {"blocked": theme.DANGER,
+                     "none": theme.WARNING,
+                     "risky": theme.WARNING,
+                     "limited": theme.TEXT_DIM,
+                     "unknown": theme.TEXT_MUTED}.get(check["status"],
+                                                     theme.TEXT_MUTED)
+            why.setStyleSheet(f"""
+                color: {color};
+                font-size: 11px;
+                background: transparent;
+            """)
+            txt.addWidget(why)
+
+            # Если частота памяти не прочиталась — даём ввести вручную.
+            # Иначе вердикт по EXPO остаётся «неизвестно» навсегда.
+            if check["status"] == "unknown" and key == "expo":
+                txt.addWidget(self._make_ram_speed_input())
 
         if spec.get("note"):
             note = QLabel("ℹ " + spec["note"])
@@ -334,6 +367,19 @@ class EasyRow(QFrame):
         else:
             self.toggle = ToggleSwitch()
             self.toggle.toggled.connect(self._on_toggle)
+
+            # Недоступное на этом железе гасим — включать бессмысленно
+            if check["status"] == "blocked":
+                self.toggle.setEnabled(False)
+                self.setEnabled(False)
+                self.setStyleSheet(f"""
+                    EasyRow {{
+                        background-color: rgba(239, 68, 68, 0.04);
+                        border: 1px solid rgba(239, 68, 68, 0.18);
+                        border-radius: 12px;
+                    }}
+                """)
+
             right.addWidget(self.toggle)
 
             state = QLabel("")
@@ -351,6 +397,66 @@ class EasyRow(QFrame):
         h.addLayout(right)
 
         self._refresh()
+
+    def _make_ram_speed_input(self) -> QWidget:
+        """Поле для ручного ввода частоты памяти."""
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 4, 0, 0)
+        h.setSpacing(6)
+
+        lbl = QLabel("Твоя память:")
+        lbl.setStyleSheet(f"""
+            color: {theme.TEXT_DIM};
+            font-size: 11px;
+            background: transparent;
+        """)
+        h.addWidget(lbl)
+
+        self.spin_ram = QSpinBox()
+        self.spin_ram.setRange(2000, 10000)
+        self.spin_ram.setSingleStep(100)
+        self.spin_ram.setValue(5600)
+        self.spin_ram.setSuffix(" MT/s")
+        self.spin_ram.setFixedWidth(120)
+        self.spin_ram.setToolTip(
+            "Найди в Диспетчере задач → Процессы → Память, колонка «Скорость»")
+        self.spin_ram.editingFinished.connect(self._apply_ram_speed)
+        h.addWidget(self.spin_ram)
+
+        btn = LineButton("Проверить")
+        btn.setFixedHeight(30)
+        btn.clicked.connect(self._apply_ram_speed)
+        h.addWidget(btn)
+
+        h.addStretch()
+        return box
+
+    def _apply_ram_speed(self):
+            """Пользователь ввёл частоту — пересчитываем вердикт."""
+            try:
+                mts = self.spin_ram.value()
+                from core import hardware as hw
+                hw.set_manual_ram_speed(mts)
+
+                new = verify.verify("expo", SIMPLE["expo"])
+                self._check = new
+
+                for child in self.findChildren(QLabel):
+                    if child.text().startswith(("❓", "✅", "➖", "⚠️", "❌")):
+                        child.setText(f"{new['icon']} {new['gain']}")
+                        child.setStyleSheet(f"""
+                            color: {new['gain_color']};
+                            font-size: 12px;
+                            font-weight: 700;
+                            background: transparent;
+                        """)
+                        break
+
+                print(f"[easy] частота памяти задана вручную: {mts} MT/s -> "
+                      f"{new['status']}")
+            except Exception as e:
+                print(f"[easy] ram speed: {e}")
 
     @staticmethod
     def _gain_color(kind: str) -> str:

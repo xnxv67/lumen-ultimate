@@ -1,0 +1,1091 @@
+"""
+core/verify.py  🌟 ULTIMATE
+Проверка КАЖДОЙ настройки на КОНКРЕТНОЙ машине.
+
+Идея: заявление «даёт +15%» или «работает» нельзя писать статически.
+Для одной платы оно правда, для другой — враньё. Поэтому каждая
+настройка перед показом проверяется на реальном железе.
+
+Как устроено:
+  1. Железо определяется один раз (core/hardware.py)
+  2. К каждой настройке привяза ПРАВИЛО — функция проверки
+  3. Правило возвращает: работает / не работает / работает но есть нюанс
+  4. Плюс ЧЕСТНЫЙ ТЕКСТ: что даст на этой машине, а что нет
+
+Статусы:
+  ok       — применится и даст заявленный эффект
+  limited  — применится, но эффект меньше ожидаемого
+  none     — не даст эффекта на этом железе (можно не включать)
+  risky    — работает, но есть риск
+  blocked  — технически невозможно на этом железе
+
+Правило — это функция (hw, spec) -> (status, reason, gain_text)
+Новые настройки без правила получают статус 'unknown' и подсвечиваются:
+так ничего не спрятано молча.
+"""
+
+from . import hardware as hw
+
+
+def _hw():
+    """
+    Какую картину железа использовать.
+
+    Если полная проверка уже есть — берём её. Если нет, берём быструю
+    (только реестр): она в 40 раз быстрее, а вердикты для большинства
+    настроек совпадают. Неизвестные поля дают статус 'unknown',
+    а не враньё — и это лучше, чем секундное зависание интерфейса.
+    """
+    cached = hw._cache
+    if cached and not cached.get("partial"):
+        return cached
+    return hw.fast()
+
+
+def verify_hardware_full(on_done=None):
+    """
+    Запускает полную проверку в фоне и обновляет вердикты.
+
+    Вызывать после открытия интерфейса, чтобы догрузить то,
+    что нельзя узнать из реестра (частота памяти, ноутбук или нет).
+    """
+    import threading
+
+    def worker():
+        try:
+            hw.refresh()
+            hw.detect()
+        finally:
+            if on_done:
+                on_done()
+
+    t = threading.Thread(target=worker, daemon=True)
+    t.start()
+    return t
+
+
+# ============================================================
+# ХРАНИЛИЩЕ ПРАВИЛ
+# ============================================================
+_RULES = {}
+
+
+def rule(key):
+    """Декоратор: регистрирует правило проверки для настройки."""
+    def deco(fn):
+        _RULES[key] = fn
+        return fn
+    return deco
+
+
+def get_rule(key):
+    return _RULES.get(key)
+
+
+def registered_keys():
+    return list(_RULES.keys())
+
+
+# ============================================================
+# УТИЛИТЫ ДЛЯ ПРАВИЛ
+# ============================================================
+def _no_gpu(hw_):
+    if not hw_["gpu"]["name"]:
+        return "blocked", "Видеокарта не определена", ""
+    return None
+
+
+def _not_nvidia(hw_):
+    if not hw_["gpu"]["nvidia"]:
+        return ("blocked",
+                f"Только для NVIDIA. У тебя {hw_['gpu']['name']}", "")
+    return None
+
+
+def _laptop(hw_):
+    if hw_["is_laptop"]:
+        return ("risky",
+                "На ноутбуке может снизить автономность или перегрев", "")
+    return None
+
+
+# ============================================================
+# ПРАВИЛА: НАСТРОЙКИ ПРОСТЫХ (tab_easy)
+# ============================================================
+@rule("power_max")
+def _r_power_max(hw_, spec):
+    """Видеокарта на максимум — PowerMgt=0."""
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+
+    if hw_["gpu"].get("vram_mb", 0) and hw_["gpu"]["vram_mb"] < 2048:
+        return ("limited",
+                "Карта с малым объёмом VRAM — эффект скромный", "+2–5% FPS")
+
+    return ("ok",
+            "Карта не будет снижать частоты в простое",
+            "+5–15% FPS")
+
+
+@rule("low_latency")
+def _r_low_latency(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+
+    if hw_["gpu"]["series"] not in ("20", "30", "40", "50"):
+        return ("blocked",
+                f"{hw_['gpu']['name']} слишком старая для Low Latency Ultra",
+                "")
+
+    return ("ok",
+            "Работает на твоей карте. Если кадры дёргаются — выключи",
+            "+2–5% FPS")
+
+
+@rule("hags")
+def _r_hags(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+
+    if not hw_["windows"]["is_win11"]:
+        return ("blocked", "HAGS есть только в Windows 11", "")
+
+    if hw_["gpu"]["series"] not in ("20", "30", "40", "50"):
+        return ("blocked",
+                f"{hw_['gpu']['name']} не поддерживает HAGS", "")
+
+    if hw_["gpu"].get("vram_mb", 0) and hw_["gpu"]["vram_mb"] < 4096:
+        return ("limited",
+                "Мало VRAM — эффект будет скромный", "+2–5% FPS")
+
+    return ("ok", "Планировщик будет работать на видеокарте",
+            "+3–8% FPS и ровнее 1% Low")
+
+
+@rule("tdr")
+def _r_tdr(hw_, spec):
+    if not hw_["gpu"]["name"]:
+        return ("warning", "Видеокарта не определена", "")
+    return ("ok",
+            "Windows не будет перезагружать драйвер при долгой нагрузке",
+            "защита от вылетов")
+
+
+@rule("no_lag")
+def _r_no_lag(hw_, spec):
+    early = _laptop(hw_)
+    if early:
+        return early + ("",)
+    return ("ok",
+            "Убирает лишние переключения планировщика GPU",
+            "+1–3%, микрофризы реже")
+
+
+@rule("vsync_off")
+def _r_vsync_off(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("ok",
+            "Убирает задержку кадра. Для шутеров",
+            "меньше задержка ввода")
+
+
+@rule("expo")
+def _r_expo(hw_, spec):
+    """Главная проверка — сколько РЕАЛЬНО выиграешь."""
+    ram = hw_["ram"]
+
+    if not (ram["supports_expo"] or ram["supports_xmp"]):
+        return ("blocked",
+                f"{hw_['board']['model']} не поддерживает разгон памяти", "")
+
+    if not ram["speed_mts"]:
+        # Частота не читается — но это не значит «разгон не нужен».
+        # Пользователь знает лучше, поэтому даём ручной выбор.
+        return ("unknown",
+                "Не удалось прочитать частоту памяти автоматически. "
+                "Посмотри её в Диспетчере задач → Процессы → Память: "
+                "если там уже выше 5600 — разгон тебе не нужен.",
+                "проверь вручную")
+
+    if not ram["expo_gain_possible"]:
+        return ("none",
+                f"Память уже на {ram['speed_mts']} MT/s — это максимум "
+                f"для {hw_['board']['model']}. Разгон не даст прироста",
+                "0% — включай только если хочешь попробовать")
+
+    return ("ok",
+            f"Поднимет память с {ram['speed_mts']} до "
+            f"{ram['max_supported_mts']} MT/s",
+            f"+{(ram['headroom_mts'] / ram['speed_mts'] * 100):.0f}% "
+            "в тяжёлых играх")
+
+
+@rule("textures")
+def _r_textures(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("ok", "Максимальное качество текстур", "качество, не FPS")
+
+
+@rule("fps_cap")
+def _r_fps_cap(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("ok", "Ставь частоту своего монитора — картинка станет ровнее",
+            "ровнее картинка, меньше нагрев")
+
+
+@rule("defender")
+def _r_defender(hw_, spec):
+    if hw_["is_laptop"]:
+        return ("risky",
+                "На ноутбуке исключение из Защитника менее безопасно", "")
+    return ("ok", "Защитник перестанет сканировать файлы игр",
+            "быстрее запуск игр")
+
+
+# ============================================================
+# ПРАВИЛА: НАСТРОЙКИ BIOS
+# ============================================================
+@rule("bios_expo")
+def _r_bios_expo(hw_, spec):
+    return _r_expo(hw_, spec)
+
+
+@rule("resizable_bar")
+def _r_rebar(hw_, spec):
+    gpu = hw_["gpu"]
+    if not gpu["name"]:
+        return ("blocked", "Видеокарта не определена", "")
+
+    if not gpu["rebar_capable"]:
+        if gpu["nvidia"]:
+            return ("blocked",
+                    f"{gpu['name']} не поддерживает ReBAR. "
+                    "Нужна RTX 20/30/40/50", "")
+        return ("blocked",
+                f"ReBAR для {gpu['name']} не поддерживается", "")
+
+    if not hw_["windows"]["is_win11"]:
+        return ("limited", "ReBAR надёжнее работает на Windows 11", "")
+
+    if hw_["is_laptop"]:
+        return ("risky",
+                "На некоторых ноутбуках отключение CSM ломает загрузку", "")
+
+    return ("ok",
+            f"{gpu['name']} поддерживает ReBAR. Нужно отключить CSM",
+            "+3–10% FPS в современных играх")
+
+
+@rule("bios_csm_off")
+def _r_csm(hw_, spec):
+    if hw_["is_laptop"]:
+        return ("risky",
+                "На ноутбуке отключение CSM может помешать загрузке "
+                "или восстановлению Windows", "")
+    if hw_["windows"].get("secure_boot"):
+        return ("risky",
+                "Включён Secure Boot — CSM иногда нужен для его работы", "")
+    return ("ok", "Нужно для ReBAR. Система должна загружаться с UEFI",
+            "обязательное условие для ReBAR")
+
+
+# ============================================================
+# ПРАВИЛА: ЯДРЫ CPU
+# ============================================================
+@rule("core_parking")
+def _r_core_parking(hw_, spec):
+    name = hw_["cpu"]["name"].lower()
+
+    if "ryzen" not in name and "amd" not in name:
+        return ("limited",
+                "Эффект strongest на Ryzen. На Intel меньше", "+1–3% FPS")
+
+    early = _laptop(hw_)
+    if early:
+        return early + ("",)
+
+    return ("ok", "Ядра не будут засыпать в простое",
+            "+3–8% FPS, заметно ровнее 1% Low")
+
+
+@rule("core_isolation")
+def _r_core_isolation(hw_, spec):
+    threads = hw_.get("cpu_threads", 0)
+
+    if threads < 8:
+        return ("none",
+                f"У тебя {threads} потоков — слишком мало, "
+                "чтобы это имело смысл", "0%")
+
+    early = _laptop(hw_)
+    if early:
+        return early + ("",)
+
+    if not hw_.get("has_smt", True) and threads <= 8:
+        return ("limited",
+                "Без Hyper-Threading эффект минимален", "+0–1%")
+
+    return ("ok",
+            f"{threads} потоков — фоновые процессы уйдут с ядра 0",
+            "только 1% Low, средний FPS почти не меняется")
+
+
+# ============================================================
+# ПРАВИЛА: ТВИКИ WINDOWS
+# ============================================================
+@rule("ultimate")
+def _r_ultimate(hw_, spec):
+    early = _laptop(hw_)
+    if early:
+        return early + ("",)
+    name = hw_["cpu"]["name"].lower()
+    if "ryzen 7" in name or "ryzen 9" in name:
+        return ("limited",
+                "Ryzen 7/9 и так работают на максимуме — прирост мал",
+                "+0–2% FPS")
+    return ("ok", "CPU будет держать максимальные частоты", "+2–5% FPS")
+
+
+@rule("pagingexec")
+def _r_pagingexec(hw_, spec):
+    ram = hw_["ram"]["total_gb"]
+    if ram and ram < 16:
+        return ("blocked",
+                f"У тебя {ram} ГБ. Нужно 16+ ГБ, иначе будет хуже", "")
+    if not ram:
+        return ("unknown", "Не удалось определить объём памяти", "")
+    return ("ok", "Только при 16+ ГБ", "+0–2%, в основном плавность")
+
+
+@rule("iopagelock")
+def _r_iopage(hw_, spec):
+    ram = hw_["ram"]["total_gb"]
+    if ram and ram < 16:
+        return ("blocked", f"У тебя {ram} ГБ — нужно 16+ ГБ", "")
+    return ("limited", "На практике почти не помогает современным играм",
+            "почти 0%")
+
+
+@rule("largesyscache")
+def _r_largesyscache(hw_, spec):
+    if hw_["is_laptop"]:
+        return ("blocked", "Противопоказан на клиентских машинах", "")
+    ram = hw_["ram"]["total_gb"]
+    if ram and ram < 16:
+        return ("blocked", f"У тебя {ram} ГБ — нужно 16+ ГБ", "")
+    return ("limited", "Помогает на серверных CPU, на игровых — нет", "почти 0%")
+
+
+@rule("timer_resolution")
+def _r_timer(hw_, spec):
+    name = hw_["cpu"]["name"].lower()
+    modern = any(m in name for m in ("7500", "7600", "7700", "7800",
+                                     "7900", "7950", "9600", "9700",
+                                     "9800", "9900", "9950",
+                                     "13th gen", "12th gen", "11th gen"))
+    if modern:
+        return ("blocked",
+                "HPET OFF УХУДШАЕТ FPS на Zen 3+/Intel 11+. "
+                "Не включай — это устаревший твик", "минус FPS")
+    return ("limited", "На старых CPU может помочь", "+0–2% FPS")
+
+
+@rule("hyperv")
+def _r_hyperv(hw_, spec):
+    if not hw_["windows"]["is_win11"]:
+        return ("ok", "Освободит ресурсы под виртуализацию", "+0–3% FPS")
+    return ("risky",
+            "Нужен для Windows Sandbox, WSL, Docker и игр с античитом. "
+            "Если не используешь — можно отключить",
+            "+0–3% FPS, но возможны проблемы с античитами")
+
+
+@rule("bcdedit")
+def _r_bcdedit(hw_, spec):
+    return ("risky",
+            "Требует перезагрузки и прав администратора. "
+            "Некоторые значения конфликтуют с игровыми античитами",
+            "зависит от набора")
+
+
+@rule("boot_timeout")
+def _r_boot_timeout(hw_, spec):
+    if not hw_["windows"]["is_win11"]:
+        return ("blocked",
+                "Меню загрузки в этой версии Windows не скрыть", "")
+    return ("ok", "Убирает чёрный экран при старте",
+            "3 секунды быстрее загрузка")
+
+
+@rule("ipv6")
+def _r_ipv6(hw_, spec):
+    return ("risky",
+            "Ломает Zapret / Goodbye DPI и часть VPN. "
+            "Если пользуешься обходом блокировок — не включай", "0% для FPS")
+
+
+@rule("teredo")
+def _r_teredo(hw_, spec):
+    return ("risky", "Ломает Goodbye DPI", "0% для FPS")
+
+
+@rule("ecn")
+def _r_ecn(hw_, spec):
+    return ("risky", "Может сбивать обход блокировок", "0% для FPS")
+
+
+@rule("smb1")
+def _r_smb1(hw_, spec):
+    return ("risky", "Отключение SMB1 может отключить доступ к старым сетям",
+            "0% для FPS")
+
+
+@rule("camera_privacy")
+def _r_camera(hw_, spec):
+    return ("risky", "Заблокирует веб-камеру во всех приложениях",
+            "0% для FPS")
+
+
+@rule("mic_privacy")
+def _r_mic(hw_, spec):
+    return ("risky", "Заблокирует микрофон во всех приложениях",
+            "0% для FPS")
+
+
+@rule("mpo")
+def _r_mpo(hw_, spec):
+    return ("risky",
+            "Ломает скриншоты, alt-tab и HDR на части конфигураций. "
+            "Средний FPS не меняет", "0% для FPS")
+
+
+@rule("animations")
+def _r_anim(hw_, spec):
+    return ("ok", "Окна открываются заметно быстрее", "0% FPS, "
+            "ускоряет интерфейс")
+
+
+@rule("diagtrack")
+def _r_diag(hw_, spec):
+    return ("ok", "Экономит немного ресурсов + приватность", "0–1% FPS")
+
+
+@rule("gamebar")
+def _r_gamebar(hw_, spec):
+    return ("ok", "Game Bar в фоне ест 1–2%", "+1–2% FPS")
+
+
+@rule("prefetch")
+def _r_prefetch(hw_, spec):
+    return ("ok", "Помогает загрузке Windows, но мешает первому запуску игр",
+            "0% FPS")
+
+
+@rule("superfetch")
+def _r_superfetch(hw_, spec):
+    return ("limited", "На SSD почти бесполезен, на HDD помогает загрузке",
+            "0% FPS")
+
+
+@rule("wsearch")
+def _r_wsearch(hw_, spec):
+    return ("ok", "Индексатор перестаёт нагружать диск в фоне",
+            "0% FPS, меньше фоновой нагрузки")
+
+
+@rule("mmcss")
+def _r_mmcss(hw_, spec):
+    return ("limited", "Не про FPS. Убирает задержки в звуке и видео",
+            "0% FPS")
+
+
+@rule("dpc")
+def _r_dpc(hw_, spec):
+    name = hw_["cpu"]["name"].lower()
+    if any(m in name for m in ("7500", "7600", "7700", "7800", "7900",
+                               "9600", "9700", "9800", "13th gen",
+                               "12th gen")):
+        return ("none",
+                "На новых чипах объединение DPC и так не мешает. "
+                "Эффекта не будет", "0%")
+    return ("limited", "Иногда убирает микрофризы", "+0–2% FPS")
+
+
+@rule("shader_cache")
+def _r_shader(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("ok", "Убирает подгрузку шейдеров в первые секунды игры",
+            "0% на стабильный FPS")
+
+
+@rule("thread_priority")
+def _r_thread_prio(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none", "В играх почти незаметно", "0%")
+
+
+@rule("power_latency")
+def _r_power_lat(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none", "Имеет смысл только на картах с датчиками напряжения. "
+            "На RTX обычно ничего не делает", "0%")
+
+
+@rule("hdcp_off")
+def _r_hdcp(hw_, spec):
+    return ("blocked", "Не про FPS вообще — это защита видеоконтента", "0%")
+
+
+@rule("scaling_off")
+def _r_scaling(hw_, spec):
+    return ("limited", "Меняет разрешение вывода. Может как поднять FPS, "
+            "так и уронить", "зависит от монитора")
+
+
+@rule("vrr")
+def _r_vrr(hw_, spec):
+    return ("ok", "Не добавляет FPS, но убирает разрывы и мерцание",
+            "0% FPS, ровнее картинка")
+
+
+@rule("content_delivery")
+def _r_content(hw_, spec):
+    return ("ok", "Система перестанет качать файлы в фоне",
+            "0–1% FPS")
+
+
+@rule("uwp_background")
+def _r_uwp(hw_, spec):
+    return ("ok", "Убирает фоновые приложения", "0–1% FPS")
+
+
+@rule("junk")
+def _r_junk(hw_, spec):
+    return ("ok", "Меньше фоновой активности", "0–1% FPS")
+
+
+@rule("svchost")
+def _r_svchost(hw_, spec):
+    return ("limited", "Заметно на HDD, на SSD почти не видно",
+            "0–1% FPS")
+
+
+@rule("nagle_off")
+def _r_nagle(hw_, spec):
+    return ("ok", "Не про FPS. Уменьшает сетевую задержку",
+            "0% FPS, -0.5–1 мс пинга")
+
+
+@rule("maxconn")
+def _r_maxconn(hw_, spec):
+    return ("limited", "Иногда снижает лаг в онлайн-играх", "0% FPS")
+
+
+@rule("fullscreen_opt")
+def _r_fullscreen(hw_, spec):
+    return ("limited",
+            "Для старых оконных игр бывает заметно, для современных — нет",
+            "0–5% FPS в старых играх")
+
+
+def _r_fullscreen_opt(hw_, spec):
+    return ("limited",
+            "Для старых оконных игр бывает заметно, для современных — нет",
+            "0–5% FPS в старых играх")
+
+
+_RULES["fullscreen_opt"] = _r_fullscreen_opt
+
+
+# ============================================================
+# ТВИКИ: ИГРА И ВВОД
+# ============================================================
+def _r_game_tweak(gain, why, laptop_ok=True):
+    def rule_fn(hw_, spec):
+        if not laptop_ok:
+            early = _laptop(hw_)
+            if early:
+                return early + ("",)
+        return ("ok", why, gain)
+    return rule_fn
+
+
+for _key, (_gain, _why) in {
+    "gamemode":      ("+1–3% FPS", "Windows сам ставит приоритет игре"),
+    "win32_priority": ("+0–2% FPS", "Игровые окна получают приоритет ввода"),
+    "system_responsiveness": ("0% FPS, убирает подвисание окон",
+                              "Окна не подвисают при нагрузке"),
+    "msi_mode":      ("0% FPS", "Режим проверки подписи драйверов"),
+    "msi_priority":  ("+0–2% FPS", "Мультимедио-потоки получают приоритет"),
+    "windowed_games": ("+0–3% FPS", "Оптимизация оконных игр"),
+    "high_perf_gpu": ("+1–3% FPS", "Windows выбирает дискретную видеокарту"),
+    "d3d_mt":        ("+0–2% FPS", "Многопоточность Direct3D"),
+    "dxgkrnl":       ("+0–2% FPS", "Планировщик GPU в Windows"),
+    "hwaccel":       ("0% FPS", "Аппаратное ускорение видео"),
+    "network_throttle": ("+0–1% FPS", "Windows не режет лимит сети"),
+    "startup_delay": ("ускоряет загрузку", "Windows стартует быстрее"),
+    "notifications": ("0% FPS", "Убирает всплывающие уведомления"),
+    "menu_delay":    ("0% FPS, интерфейс быстрее", "Меню открываются быстрее"),
+    "drag_full_windows": ("0% FPS, удобнее", "Окна можно двигать за любую точку"),
+    "numlock":       ("0% FPS", "NumLock включён при старте"),
+    "waittokill":    ("0% FPS, быстрее выключение", "Windows ждёт меньше"),
+}.items():
+    _RULES[_key] = _r_game_tweak(_gain, _why)
+
+
+def _r_mouse_1to1(hw_, spec):
+    return ("ok", "Убирает ускорение мыши — точная прицеливание без настройки",
+            "0% FPS, но прицел точнее")
+
+
+_RULES["mouse_1to1"] = _r_mouse_1to1
+
+
+def _r_mouse_accel(hw_, spec):
+    return ("ok", "Отключает ускорение мыши", "0% FPS")
+
+
+_RULES["mouse_accel"] = _r_mouse_accel
+
+
+def _r_keyboard_fast(hw_, spec):
+    return ("risky",
+            "Ускоряет отклик клавиатуры ценой точности. "
+            "Может мешать в играх", "0% FPS")
+
+
+_RULES["keyboard_fast"] = _r_keyboard_fast
+
+
+def _r_keyboard_buffer(hw_, spec):
+    return ("risky", "Увеличивает буфер клавиатуры. "
+            "Иногда помогает в шутерах, иногда ломает", "0% FPS")
+
+
+_RULES["keyboard_buffer"] = _r_keyboard_buffer
+
+
+def _r_accessibility(hw_, spec):
+    return ("ok", "Отключает анимации и прозрачность — быстрее отклик",
+            "0% FPS")
+
+
+_RULES["accessibility"] = _r_accessibility
+
+
+def _r_bootmenu(hw_, spec):
+    if not hw_["windows"]["is_win11"]:
+        return ("blocked", "Меню загрузки в этой версии не скрыть", "")
+    return ("ok", "Убирает чёрный экран при загрузке",
+            "3 секунды быстрее")
+
+
+_RULES["bootmenu"] = _r_bootmenu
+
+
+def _r_auto_reboot(hw_, spec):
+    return ("risky", "Отключает автоматическую перезагрузку при сбое. "
+            "Удобно для отладки, но опасно в играх", "0% FPS")
+
+
+_RULES["auto_reboot"] = _r_auto_reboot
+
+
+def _r_power_plan(hw_, spec):
+    return _r_ultimate(hw_, spec)
+
+
+_RULES["power_plan"] = _r_ultimate
+
+
+def _r_dpc_short(hw_, spec):
+    return _r_dpc(hw_, spec)
+
+
+_RULES["dpc"] = _r_dpc
+
+
+# ============================================================
+# ПАРАМЕТРЫ NVIDIA (16 штук)
+# ============================================================
+# Многие из них — качество картинки, а не FPS.
+# Правила однотипные, поэтому описаны компактно.
+
+
+def _nvidia_quality(hw_):
+    """Общая проверка для параметров качества."""
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return None
+
+
+def _make_quality_rule(gain, why):
+    """Создаёт правило для параметра «качество, не FPS»."""
+    def rule_fn(hw_, spec):
+        early = _nvidia_quality(hw_)
+        if early:
+            return early
+        return ("ok", why, gain)
+    return rule_fn
+
+
+_RULES["3D_AnisotropicFiltering"] = _make_quality_rule(
+    "качество, не FPS", "Максимальное качество текстур под любым углом")
+_RULES["3D_AntiAliasing"] = _make_quality_rule(
+    "качество, −FPS", "Аппаратное сглаживание режет FPS сильнее всего")
+_RULES["3D_ShaderCache"] = _make_quality_rule(
+    "0% на стабильный FPS", "Убирает подгрузку шейдеров в первые секунды")
+_RULES["3D_Overlay"] = _make_quality_rule(
+    "0% FPS", "Встроенный оверлей NVIDIA слегка снижает FPS")
+_RULES["3D_OpenGLRendering"] = _make_quality_rule(
+    "0% FPS", "Режим OpenGL. Авто обычно правильный")
+
+
+def _r_vsync(hw_, spec):
+    early = _nvidia_quality(hw_)
+    if early:
+        return early
+    return ("ok", "Для шутеров — выключить, для одиночных — включить",
+            "меньше задержка ввода")
+
+
+_RULES["3D_VSync"] = _r_vsync
+_RULES["3D_MaxFPS"] = _r_fps_cap
+_RULES["3D_FrameRateLimiter"] = _r_fps_cap
+_RULES["PowerMgt"] = _r_power_max
+_RULES["PState"] = _r_power_max
+_RULES["PowerMgt2"] = _r_power_max
+_RULES["LowLatencyMode"] = _r_low_latency
+_RULES["HwSchMode"] = _r_hags
+_RULES["TdrDelay"] = _r_tdr
+
+
+def _r_threaded_opt(hw_, spec):
+    early = _nvidia_quality(hw_)
+    if early:
+        return early
+    return ("ok", "Авто — драйвер подстраивается сам. Это правильный режим",
+            "0% FPS, но правильная настройка")
+
+
+_RULES["3D_ThreadedOptimization"] = _r_threaded_opt
+
+
+def _r_preemption(hw_, spec):
+    early = _nvidia_quality(hw_)
+    if early:
+        return early
+    return ("limited",
+            "На современных картах лучше оставить включённым. "
+            "Выключение иногда даёт +1–2% в старых играх",
+            "+0–2% FPS")
+
+
+_RULES["EnablePreemption"] = _r_preemption
+
+
+# ============================================================
+# ТВИКИ WINDOWS: ПРИВАТНОСТЬ И СЛУЖБЫ (не про FPS)
+# ============================================================
+def _privacy_rule(why):
+    def rule_fn(hw_, spec):
+        return ("ok", why, "0% FPS — про приватность")
+    return rule_fn
+
+
+for _key, _why in {
+    "copilot": "Убирает фоновый процесс Copilot",
+    "location": "Отключает определение местоположения",
+    "ads": "Отключает рекламные ID и персонализацию",
+    "handwriting": "Не отправляет данные о рукописном вводе",
+    "feedback": "Отключает запросы отзывов",
+    "activity": "Отключает журнал активности",
+    "wer": "Отключает отчёты об ошибках Windows",
+    "clipboard_sync": "Отключает синхронизацию буфера обмена",
+    "nearby_sharing": "Отключает обмен с nearby-устройствами",
+    "widgets": "Убирает панель новостей",
+    "bing_search": "Отключает поиск Bing в меню Пуск",
+    "recall": "Отключает Recall (если есть)",
+}.items():
+    _RULES[_key] = _privacy_rule(_why)
+
+
+def _r_telemetry_svc(hw_, spec):
+    return ("ok", "Службы телеметрии Microsoft. Про приватность",
+            "0–1% FPS")
+
+
+_RULES["telemetry"] = _r_telemetry_svc
+
+
+def _r_junk_svc(hw_, spec):
+    return ("ok", "Мусорные службы Windows. Меньше фоновой активности",
+            "0–1% FPS")
+
+
+_RULES["junk"] = _r_junk_svc
+
+
+def _r_xbox(hw_, spec):
+    return ("ok", "Убирает Xbox-службы. Не нужно для обычных игр",
+            "0–1% FPS")
+
+
+_RULES["xbox"] = _r_xbox
+
+
+def _r_print(hw_, spec):
+    return ("ok", "Отключает службу печати и уведомления о принтерах",
+            "0–1% FPS")
+
+
+_RULES["print"] = _r_print
+
+
+def _r_remote(hw_, spec):
+    return ("risky",
+            "Отключает удалённый рабочий стол и удалённую помощь. "
+            "Если пользуешься — не включай", "0% FPS")
+
+
+_RULES["remote"] = _r_remote
+
+
+def _r_sensors(hw_, spec):
+    return ("risky", "Отключает датчики и геолокацию. "
+            "Может мешать планшету в Windows", "0% FPS")
+
+
+_RULES["sensors"] = _r_sensors
+
+
+def _r_biometric(hw_, spec):
+    return ("risky", "Отключает вход по отпечатку и лицу. "
+            "Вход будет только паролем", "0% FPS")
+
+
+_RULES["biometric"] = _r_biometric
+
+
+# ============================================================
+# ТВИКИ WINDOWS: СЕТЬ (0% FPS, но ломают VPN)
+# ============================================================
+def _network_risky(why):
+    def rule_fn(hw_, spec):
+        return ("risky", why, "0% FPS")
+    return rule_fn
+
+
+for _key, _why in {
+    "dns_cloudflare": "Меняет DNS на Cloudflare. Может сломать Zapret",
+    "dns_google": "Меняет DNS на Google. Может сломать Zapret",
+    "tcp_chimney": "Может ломать VPN-туннели",
+    "tcp_timestamps": "Zapret использует timestamps для фрагментации",
+    "rss": "Может конфликтовать с обходом блокировок",
+    "rsc": "Может конфликтовать с Zapret",
+    "llmnr": "Может мешать сетевой диагностике",
+    "netbios": "Старый протокол, в современных сетях не нужен",
+    "wpad": "Автоопределение прокси может ломать сеть",
+    "qos": "Может резать игровой трафик",
+}.items():
+    _RULES[_key] = _network_risky(_why)
+
+
+def _r_bufferbloat(hw_, spec):
+    return ("ok", "Убирает лаг, когда кто-то качает файл в той же сети",
+            "0% FPS, меньше лага")
+
+
+_RULES["bufferbloat_off"] = _r_bufferbloat
+
+
+def _r_readyboot(hw_, spec):
+    if not hw_["windows"]["is_win11"]:
+        return ("blocked", "ReadyBoot есть только в Windows 8+", "")
+    return ("ok", "Ускоряет загрузку Windows на SSD", "0% FPS")
+
+
+_RULES["readyboot"] = _r_readyboot
+
+
+def _r_hibernate(hw_, spec):
+    return ("ok", "Отключает гибернацию. Освобождает место на диске",
+            "0% FPS")
+
+
+_RULES["hibernate"] = _r_hibernate
+
+
+def _r_usb_suspend(hw_, spec):
+    early = _laptop(hw_)
+    if early:
+        return ("blocked",
+                "На ноутбуке отключит энергосбережение USB — "
+                "батарея сядет быстрее", "")
+    return ("ok", "Отключает засыпание USB-устройств", "0% FPS")
+
+
+_RULES["usb_suspend"] = _r_usb_suspend
+
+
+def _r_crash_dump(hw_, spec):
+    return ("ok", "Отключает запись аварийных дампов. Экономит место",
+            "0% FPS")
+
+
+_RULES["crash_dump"] = _r_crash_dump
+
+
+def _r_lanman(hw_, spec):
+    return ("limited",
+            "Отключает старые сетевые протоколы. Нужны только для старых сетей",
+            "0% FPS")
+
+
+_RULES["lanman"] = _r_lanman
+
+
+def _r_unload_dll(hw_, spec):
+    return ("limited",
+            "Разгружает DLL из памяти. Может замедлить запуск программ",
+            "0% FPS")
+
+
+_RULES["unload_dll"] = _r_unload_dll
+
+
+def _r_autorun(hw_, spec):
+    return ("risky", "Отключает автозапуск с USB и CD. Удобно и безопасно",
+            "0% FPS")
+
+
+_RULES["autorun"] = _r_autorun
+
+
+def _r_delivery_opt(hw_, spec):
+    return ("ok", "Отключает оптимизацию доставки обновлений",
+            "0% FPS, экономит трафик")
+
+
+_RULES["delivery_opt"] = _r_delivery_opt
+
+
+def _r_gamebar_tips(hw_, spec):
+    return ("ok", "Убирает всплывающие подсказки Game Bar", "0% FPS")
+
+
+_RULES["gamebar_tips"] = _r_gamebar_tips
+
+
+def _r_onedrive_expl(hw_, spec):
+    return ("ok", "Убирает значок OneDrive из Проводника", "0% FPS")
+
+
+_RULES["onedrive_explorer"] = _r_onedrive_expl
+
+
+def _r_power_suspend(hw_, spec):
+    early = _laptop(hw_)
+    if early:
+        return ("blocked", "На ноутбуке сильно сократит автономность", "")
+    return ("ok", "Отключает энергосбережение — максимум производительности",
+            "0–1% FPS")
+
+
+_RULES["power_throttling"] = _r_power_suspend
+
+
+# ============================================================
+# ПРОВЕРКА
+# ============================================================
+STATUS_LABELS = {
+    "ok":       ("✅", "работает",      "#4ade80"),
+    "limited":  ("👍", "слабый эффект", "#a78bfa"),
+    "none":     ("➖", "не даст эффекта", "#fbbf24"),
+    "risky":    ("⚠️", "есть риск",     "#f59e0b"),
+    "blocked":  ("❌", "недоступно",    "#ef4444"),
+    "unknown":  ("❓", "не проверено",  "#7d75a0"),
+}
+
+
+def verify(key: str, spec: dict = None) -> dict:
+    """
+    Проверяет одну настройку. Возвращает полный результат.
+    """
+    fn = _RULES.get(key)
+
+    if fn is None:
+        # Правила нет — значит это НОВАЯ настройка. Молчать нельзя.
+        return {
+            "key": key,
+            "status": "unknown",
+            "icon": "❓",
+            "label": "не проверено",
+            "reason": "Для этой настройки нет правила проверки. "
+                      "Спроси разработчика.",
+            "gain": "",
+            "gain_color": "#7d75a0",
+        }
+
+    try:
+        hw_ = _hw()
+        status, reason, gain = fn(hw_, spec or {})
+    except Exception as e:
+        status, reason, gain = "unknown", f"Ошибка проверки: {e}", ""
+
+    icon, label, color = STATUS_LABELS.get(status, STATUS_LABELS["unknown"])
+
+    return {
+        "key": key,
+        "status": status,
+        "icon": icon,
+        "label": label,
+        "reason": reason,
+        "gain": gain,
+        "gain_color": color,
+    }
+
+
+def verify_many(keys: list, specs: dict = None) -> dict:
+    specs = specs or {}
+    return {k: verify(k, specs.get(k)) for k in keys}
+
+
+def audit_coverage() -> dict:
+    """
+    Аудит: какие настройки вообще не проверяются.
+    Это нужно чтобы ничего не потерялось молча.
+    """
+    from . import master
+    from . import nvidia_profiles as np
+
+    checks = {}
+
+    for tid in master.TWEAK_MODULE_MAP:
+        checks[f"master:{tid}"] = tid in _RULES
+
+    for name in np.PARAMETERS:
+        checks[f"nvidia:{name}"] = name in _RULES
+
+    uncovered = [k for k, ok in checks.items() if not ok]
+    return {
+        "total": len(checks),
+        "covered": len(checks) - len(uncovered),
+        "uncovered": uncovered,
+    }

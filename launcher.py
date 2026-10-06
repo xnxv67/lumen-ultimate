@@ -184,6 +184,31 @@ def main():
 
     def start_ultimate_services(log):
         """Фоновые потили Ultimate: бустер, монитор игр, планировщик."""
+
+        # Полная проверка железа идёт в фоне: она занимает ~1.2 секунды
+        # из-за WMI. Сначала рисуем интерфейс по быстрым данным (27 мс),
+        # потом уточняем. Иначе окно зависало бы на старте.
+        def _hw_done():
+            try:
+                from core import verify
+                cur = refs["window"].tabs.currentWidget() if refs["window"] else None
+                for tab in (refs["window"].tabs.widget(i)
+                            for i in range(refs["window"].tabs.count())
+                            if refs["window"]):
+                    if hasattr(tab, "refresh"):
+                        try:
+                            tab.refresh()
+                        except Exception:
+                            pass
+                log.info("[ultimate] проверка железа завершена")
+            except Exception as e:
+                log.error(f"hw done: {e}", e)
+
+        try:
+            from core import verify
+            verify.verify_hardware_full(on_done=_hw_done)
+        except Exception as e:
+            log.error(f"hw start: {e}", e)
         try:
             from core import game_booster_ultimate as booster
             res = booster.check_stale_on_startup()

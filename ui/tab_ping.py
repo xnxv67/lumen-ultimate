@@ -1,4 +1,4 @@
-﻿"""
+"""
 """
 
 from PyQt6.QtWidgets import (
@@ -12,6 +12,7 @@ from .widgets import (
     Card, LineButton, PrimaryButton, SectionTitle, TweakRow, build_tooltip
 )
 from core import network_tweaks, backup_manager, config
+from .task_runner import run_task
 
 
 NET_TWEAKS = [
@@ -35,6 +36,9 @@ APPLY_FUNC = {
     "bufferbloat_off": (network_tweaks.bufferbloat_off, network_tweaks.bufferbloat_on),
     "maxconn": (network_tweaks.maxconn_on, network_tweaks.maxconn_off),
 }
+
+# Подписи для прогресса — берём из списка твиков, чтобы не расходились
+PING_LABELS = {t["id"]: t["name"] for t in NET_TWEAKS}
 
 
 class PingTab(QWidget):
@@ -149,23 +153,39 @@ class PingTab(QWidget):
             QMessageBox.information(self, "Ничего не выбрано", "Включи хотя бы один твик.")
             return
 
-        backup_manager.create_backup("PING: применить всё")
+        def work(progress_cb):
+            backup_manager.create_backup("PING: применить всё")
 
-        for tid, is_on in selected.items():
-            on_func, off_func = APPLY_FUNC[tid]
-            try:
-                if is_on:
-                    on_func()
-                else:
-                    off_func()
-            except Exception as e:
-                print(f"[ping] {tid}: {e}")
+            items = list(selected.items())
+            total = len(items)
+            done = []
 
-        settings = config.load_settings()
-        settings["network_tweaks"] = selected
-        config.save_settings(settings)
+            for i, (tid, is_on) in enumerate(items):
+                if progress_cb:
+                    progress_cb(PING_LABELS.get(tid, tid), i, total)
+                on_func, off_func = APPLY_FUNC[tid]
+                try:
+                    if is_on:
+                        on_func()
+                    else:
+                        off_func()
+                    done.append(tid)
+                except Exception as e:
+                    print(f"[ping] {tid}: {e}")
 
-        QMessageBox.information(self, "Готово", "Твики применены.")
+            settings = config.load_settings()
+            settings["network_tweaks"] = selected
+            config.save_settings(settings)
+            return done
+
+        def finished(applied):
+            QMessageBox.information(
+                self, "Готово",
+                f"Применено твиков: {len(applied)}")
+
+        # В потоке — иначе окно зависает на 15-30 секунд
+        run_task(self, work, "Применяю настройки сети...",
+                 progress_cb=True, on_done=finished)
 
     def _reset_all(self):
         a = QMessageBox.question(
