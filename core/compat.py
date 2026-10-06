@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/compat.py
 Детект системы + проверка совместимости твиков.
 
@@ -121,35 +121,58 @@ def _get_gpu_info() -> dict:
         "name": "", "nvidia": False, "amd": False, "intel": False,
         "series": "", "supports_hags": False,
     }
+
+    # Сначала пробуем реестр — он работает всегда.
+    # WMI (Win32_VideoController) может вернуть пустоту: в некоторых
+    # окружениях PowerShell-CIM отдаёт пустой вывод, и GPU «исчезает»
+    # из интерфейса, хотя карта есть.
     try:
-        ps = (
-            'Get-CimInstance Win32_VideoController | '
-            'Select-Object -First 1 -ExpandProperty Name'
-        )
-        r = shell.run(
-            ["powershell", "-NoProfile", "-Command", ps],
-            capture_output=True, text=True, timeout=5
-        )
-        out = r.stdout.strip()
-        if out:
-            info["name"] = out
-            low = out.lower()
-            info["nvidia"] = "nvidia" in low or "geforce" in low
-            info["amd"] = "amd" in low or "radeon" in low
-            info["intel"] = "intel" in low
-
-            if info["nvidia"]:
-                for series in ["10", "16", "20", "30", "40", "50"]:
-                    if f"gtx {series}" in low or f"rtx {series}" in low:
-                        info["series"] = series
-                        break
-
-            if info["nvidia"] and info["series"] in ["20", "30", "40", "50"]:
-                info["supports_hags"] = True
-            if info["amd"]:
-                info["supports_hags"] = True
+        from . import reg as _reg
+        for sub in _reg.display_subkeys():
+            desc = _reg.get_value(f"{_reg.DISPLAY_CLASS}\\{sub}", "DriverDesc", "")
+            if isinstance(desc, str) and desc.strip() and \
+                    "microsoft basic" not in desc.lower():
+                info["name"] = desc.strip()
+                break
     except Exception as e:
-        print(f"[compat] GPU: {e}")
+        print(f"[compat] GPU registry: {e}")
+
+    # Реестр не дал — пробуем WMI
+    if not info["name"]:
+        try:
+            ps = (
+                'Get-CimInstance Win32_VideoController | '
+                'Select-Object -First 1 -ExpandProperty Name'
+            )
+            r = shell.run(
+                ["powershell", "-NoProfile", "-Command", ps],
+                capture_output=True, text=True, timeout=5
+            )
+            out = r.stdout.strip()
+            if out:
+                info["name"] = out.splitlines()[0].strip()
+        except Exception as e:
+            print(f"[compat] GPU: {e}")
+
+    if not info["name"]:
+        return info
+
+    low = info["name"].lower()
+    info["nvidia"] = "nvidia" in low or "geforce" in low
+    info["amd"] = "amd" in low or "radeon" in low
+    info["intel"] = "intel" in low
+
+    if info["nvidia"]:
+        for series in ["10", "16", "20", "30", "40", "50"]:
+            if f"gtx {series}" in low or f"rtx {series}" in low:
+                info["series"] = series
+                break
+
+    if info["nvidia"] and info["series"] in ["20", "30", "40", "50"]:
+        info["supports_hags"] = True
+    if info["amd"]:
+        info["supports_hags"] = True
+
     return info
 
 

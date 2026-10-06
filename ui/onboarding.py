@@ -4,7 +4,7 @@ ui/onboarding.py
 """
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
+    QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     QPushButton, QStackedWidget, QGraphicsOpacityEffect
 )
 from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve, pyqtSignal
