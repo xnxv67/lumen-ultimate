@@ -54,6 +54,7 @@ class HomeTab(QWidget):
 
         root.addWidget(self._build_title())
         root.addWidget(self._build_button())
+        root.addWidget(self._build_legend())
         root.addWidget(self._build_health())
         root.addWidget(self._build_links())
         root.addStretch()
@@ -170,6 +171,82 @@ class HomeTab(QWidget):
                 background: transparent;
             """)
             v.addWidget(warn)
+
+        return card
+
+    # ---- легенда: что где меняется ----
+    def _build_legend(self) -> QWidget:
+        """
+        Главный источник путаницы: человек не понимает, где твики,
+        где настройки Windows, а где BIOS. Вот прямое объяснение.
+        """
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(22, 16, 22, 16)
+        v.setSpacing(10)
+
+        t = QLabel("Что где меняется")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: 14px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        v.addWidget(t)
+
+        items = [
+            ("⚡", "Простые настройки",
+             "Windows + видеокарта. Переключатели: включил — работает.",
+             "#4ade80"),
+            ("🎛", "Профили NVIDIA",
+             "Только видеокарта. Ползунки и пресеты для драйвера.",
+             "#4ade80"),
+            ("⚙", "Твики Windows",
+             "Реестр и службы Windows. Их применяет кнопка выше.",
+             "#a78bfa"),
+            ("🛠", "Система",
+             "Утилиты: очистка, автозагрузка, диагностика. Настройки не меняют.",
+             "#fbbf24"),
+            ("🌟", "Ядро, BIOS, Игры",
+             "Ядро 0 — настройка Windows. BIOS — инструкция, "
+             "сам BIOS меняется при перезагрузке. Игры — профили.",
+             "#a78bfa"),
+            ("⚠", "Опасные твики",
+             "Ломают VPN и обход блокировок. Не трогай без причины.",
+             "#ef4444"),
+        ]
+
+        for icon, name, desc, color in items:
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(10)
+
+            ic = QLabel(icon)
+            ic.setFixedWidth(24)
+            ic.setStyleSheet("font-size: 15px; background: transparent;")
+            h.addWidget(ic)
+
+            nm = QLabel(name)
+            nm.setFixedWidth(150)
+            nm.setStyleSheet(f"""
+                color: {color};
+                font-size: 12px;
+                font-weight: 700;
+                background: transparent;
+            """)
+            h.addWidget(nm)
+
+            ds = QLabel(desc)
+            ds.setWordWrap(True)
+            ds.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: 11px;
+                background: transparent;
+            """)
+            h.addWidget(ds, 1)
+
+            v.addWidget(row)
 
         return card
 

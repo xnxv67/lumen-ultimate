@@ -317,13 +317,10 @@ class MainWindow(QMainWindow):
         d.exec()
 
     def _show_quick_optimize(self):
+        """Быстрая оптимизация. Кнопка убрана из топбара,
+        метод оставлен на случай если вернём."""
         if self._quick_panel is None:
             self._quick_panel = QuickOptimizePanel(self)
-
-        btn_pos = self.btn_quick.mapToGlobal(
-            self.btn_quick.rect().bottomLeft()
-        )
-        self._quick_panel.move(btn_pos.x() - 200, btn_pos.y() + 4)
         self._quick_panel.show()
 
     def _fade_in(self):
