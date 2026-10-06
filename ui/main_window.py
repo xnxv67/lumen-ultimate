@@ -36,6 +36,7 @@ from .tab_danger import DangerTab
 from .tab_ultimate import UltimateTab
 from .tab_nvidia import NvidiaTab
 from .tab_easy import EasyTab
+from .tab_home import HomeTab
 
 from .quick_optimize import QuickOptimizePanel
 from .master_dialog import MasterDialog
@@ -92,10 +93,12 @@ class MainWindow(QMainWindow):
 
         root.addLayout(right, 1)
 
-        self._switch_tab(0)
+        self._switch_tab(0)   # домашний экран
 
     def _build_tabs(self):
-        self.tabs.addWidget(LaunchTab())         # 0
+        self.home_tab = HomeTab()                # 0 — главный экран
+        self.tabs.addWidget(self.home_tab)
+        self.tabs.addWidget(LaunchTab())         # 1
         self.tabs.addWidget(ProcessesTab())      # 1
         self.tabs.addWidget(FpsTab())            # 2
         self.tabs.addWidget(PingTab())           # 3
