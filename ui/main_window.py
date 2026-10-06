@@ -83,6 +83,10 @@ class MainWindow(QMainWindow):
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
 
+        # Топбар убран: на нём было три кнопки, которые делали одно и то же
+        # («Оптимизация», «Применить ВСЁ», «Отключить ВСЁ»).
+        # Всё это теперь есть на домашнем экране, где понятно что где.
+        # Кнопки профиля остались — выбор профиля нужен и здесь.
         self.topbar = self._build_topbar()
         right.addWidget(self.topbar)
 
@@ -177,64 +181,27 @@ class MainWindow(QMainWindow):
 
         layout.addSpacing(4)
 
-        self.btn_quick = QPushButton("⚡  Оптимизация")
-        self.btn_quick.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_quick.setFixedHeight(30)
-        self.btn_quick.setStyleSheet(f"""
+        # Раньше здесь были три кнопки — «Оптимизация», «Применить ВСЁ»
+        # и «Отключить ВСЁ». Все три делали одно и то же и путали.
+        # Теперь одна: открывает домашний экран, где всё понятно.
+        self.btn_home = QPushButton("🏠  Домой")
+        self.btn_home.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_home.setFixedHeight(30)
+        self.btn_home.setStyleSheet(f"""
             QPushButton {{
                 background-color: {theme.ACCENT};
                 color: {theme.ACCENT_TEXT};
                 border: none;
                 border-radius: {theme.RADIUS_SM}px;
-                padding: 4px 14px;
+                padding: 4px 16px;
                 font-weight: 700;
                 font-size: {theme.FONT_SMALL}px;
             }}
             QPushButton:hover {{ background-color: {theme.ACCENT_HOVER}; }}
             QPushButton:pressed {{ background-color: {theme.ACCENT_PRESS}; }}
         """)
-        self.btn_quick.clicked.connect(self._show_quick_optimize)
-        layout.addWidget(self.btn_quick)
-
-        self.btn_master = QPushButton("🔥  Применить ВСЁ")
-        self.btn_master.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_master.setFixedHeight(30)
-        self.btn_master.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {theme.ACCENT};
-                color: {theme.ACCENT_TEXT};
-                border: none;
-                border-radius: {theme.RADIUS_SM}px;
-                padding: 4px 14px;
-                font-weight: 700;
-                font-size: {theme.FONT_SMALL}px;
-            }}
-            QPushButton:hover {{ background-color: {theme.ACCENT_HOVER}; }}
-            QPushButton:pressed {{ background-color: {theme.ACCENT_PRESS}; }}
-        """)
-        self.btn_master.clicked.connect(self._show_master_apply)
-        layout.addWidget(self.btn_master)
-
-        self.btn_revert = QPushButton("⟲  Отключить ВСЁ")
-        self.btn_revert.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_revert.setFixedHeight(30)
-        self.btn_revert.setStyleSheet(f"""
-            QPushButton {{
-                background-color: transparent;
-                color: {theme.DANGER};
-                border: 1px solid {theme.DANGER};
-                border-radius: {theme.RADIUS_SM}px;
-                padding: 4px 14px;
-                font-weight: 700;
-                font-size: {theme.FONT_SMALL}px;
-            }}
-            QPushButton:hover {{
-                background-color: {theme.DANGER};
-                color: #ffffff;
-            }}
-        """)
-        self.btn_revert.clicked.connect(self._show_master_revert)
-        layout.addWidget(self.btn_revert)
+        self.btn_home.clicked.connect(lambda: self._switch_tab(0))
+        layout.addWidget(self.btn_home)
 
         return bar
 

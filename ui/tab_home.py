@@ -146,6 +146,13 @@ class HomeTab(QWidget):
         btn_what.clicked.connect(self._show_plan)
         row.addWidget(btn_what)
 
+        # Откат живёт здесь же — раньше он был спрятан в топбаре
+        # рядом с двумя другими кнопками, и его легко было потерять.
+        btn_revert = LineButton("⟲  Откатить всё", danger=True)
+        btn_revert.setMinimumHeight(54)
+        btn_revert.clicked.connect(self._revert)
+        row.addWidget(btn_revert)
+
         row.addStretch()
         v.addLayout(row)
 
@@ -254,9 +261,9 @@ class HomeTab(QWidget):
         row.setSpacing(8)
 
         for text, tab_idx in (
-            ("⚡ Простые настройки", 20),
-            ("🎛 Профили NVIDIA", 19),
-            ("⚙ Все твики", 13),
+            ("⚡ Простые настройки", 21),
+            ("🎛 Профили NVIDIA", 20),
+            ("⚙ Мастер (все твики)", 14),
         ):
             btn = LineButton(text)
             btn.setMinimumHeight(38)
@@ -280,6 +287,25 @@ class HomeTab(QWidget):
     # ============================================================
     # ДЕЙСТВИЯ
     # ============================================================
+    def _revert(self):
+        """Полный откат — снимает всё, включая ручные твики."""
+        reply = QMessageBox.question(
+            self, "Откатить все настройки?",
+            "Будут выключены ВСЕ твики Lumen — и автоматические, "
+            "и те, что ты включал вручную.\n\n"
+            "Windows вернётся в состояние до Lumen.\n\n"
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        from .master_dialog import MasterDialog
+        d = MasterDialog(mode="revert", parent=self)
+        d.exec()
+        self._refresh_health()
+
     def _show_plan(self):
         p = safe_master.plan()
         lines = [safe_master.risk_summary(), ""]
