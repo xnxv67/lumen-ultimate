@@ -42,8 +42,8 @@ class BloatCard(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.08);
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)

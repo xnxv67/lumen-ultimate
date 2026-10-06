@@ -105,8 +105,8 @@ class MasterDialog(QDialog):
             options_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             options_card.setStyleSheet("""
                 QFrame {
-                    background-color: rgba(255,255,255,0.05);
-                    border: 1px solid rgba(255,255,255,0.12);
+                    background-color: rgba(139, 92, 246, 0.1);
+                    border: 1px solid rgba(139, 92, 246, 0.28);
                     border-radius: 10px;
                 }
             """)
@@ -130,12 +130,12 @@ class MasterDialog(QDialog):
                     width: 20px;
                     height: 20px;
                     border-radius: 4px;
-                    border: 2px solid rgba(255, 255, 255, 0.45);
-                    background-color: rgba(255, 255, 255, 0.05);
+                    border: 2px solid rgba(139, 92, 246, 0.35);
+                    background-color: rgba(139, 92, 246, 0.1);
                 }}
                 QCheckBox::indicator:hover {{
-                    border-color: rgba(255, 255, 255, 0.75);
-                    background-color: rgba(255, 255, 255, 0.10);
+                    border-color: rgba(139, 92, 246, 0.35);
+                    background-color: rgba(139, 92, 246, 0.22);
                 }}
                 QCheckBox::indicator:checked {{
                     background-color: {theme.ACCENT};
@@ -191,8 +191,8 @@ class MasterDialog(QDialog):
             row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             row.setStyleSheet("""
                 QFrame {
-                    background-color: rgba(255,255,255,0.04);
-                    border: 1px solid rgba(255,255,255,0.09);
+                    background-color: rgba(139, 92, 246, 0.1);
+                    border: 1px solid rgba(139, 92, 246, 0.22);
                     border-radius: 6px;
                 }
             """)
@@ -231,7 +231,7 @@ class MasterDialog(QDialog):
         self.progress.setFixedHeight(6)
         self.progress.setStyleSheet(f"""
             QProgressBar {{
-                background-color: rgba(255,255,255,0.06);
+                background-color: rgba(139, 92, 246, 0.16);
                 border: none;
                 border-radius: 3px;
             }}
@@ -257,8 +257,8 @@ class MasterDialog(QDialog):
         self.skipped_card.setVisible(False)
         self.skipped_card.setStyleSheet("""
             QFrame {
-                background-color: rgba(255,255,255,0.04);
-                border: 1px solid rgba(255,255,255,0.12);
+                background-color: rgba(139, 92, 246, 0.1);
+                border: 1px solid rgba(139, 92, 246, 0.28);
                 border-radius: 8px;
             }
         """)
@@ -290,7 +290,7 @@ class MasterDialog(QDialog):
                 background-color: {theme.ACCENT_HOVER};
             }}
             QPushButton:disabled {{
-                background-color: rgba(255,255,255,0.10);
+                background-color: rgba(139, 92, 246, 0.22);
                 color: {theme.TEXT_MUTED};
             }}
         """)
@@ -303,17 +303,17 @@ class MasterDialog(QDialog):
         self.btn_close.setMinimumWidth(110)
         self.btn_close.setStyleSheet(f"""
             QPushButton {{
-                background-color: rgba(255,255,255,0.05);
+                background-color: rgba(139, 92, 246, 0.1);
                 color: {theme.TEXT};
-                border: 1px solid rgba(255,255,255,0.14);
+                border: 1px solid rgba(139, 92, 246, 0.28);
                 border-radius: 8px;
                 padding: 8px 22px;
                 font-size: {theme.FONT_MAIN}px;
                 font-weight: 500;
             }}
             QPushButton:hover {{
-                background-color: rgba(255,255,255,0.12);
-                border-color: rgba(255,255,255,0.30);
+                background-color: rgba(139, 92, 246, 0.28);
+                border-color: rgba(139, 92, 246, 0.35);
             }}
         """)
         self.btn_close.clicked.connect(self.reject)

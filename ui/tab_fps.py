@@ -412,17 +412,17 @@ class FpsTab(QWidget):
         for btn in (btn_safe, btn_all_on, btn_all_off):
             btn.setStyleSheet(f"""
                 QPushButton {{
-                    background-color: rgba(255, 255, 255, 0.06);
+                    background-color: rgba(139, 92, 246, 0.16);
                     color: {theme.TEXT};
-                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    border: 1px solid rgba(139, 92, 246, 0.28);
                     border-radius: {theme.RADIUS_SM}px;
                     padding: 4px 14px;
                     font-size: {theme.FONT_SMALL}px;
                     font-weight: 600;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.14);
-                    border-color: rgba(255, 255, 255, 0.30);
+                    background-color: rgba(139, 92, 246, 0.28);
+                    border-color: rgba(139, 92, 246, 0.35);
                 }}
             """)
 
@@ -457,9 +457,9 @@ class FpsTab(QWidget):
 
         header.setStyleSheet(f"""
             QPushButton {{
-                background-color: rgba(255, 255, 255, 0.06);
+                background-color: rgba(139, 92, 246, 0.16);
                 color: {theme.TEXT};
-                border: 1px solid rgba(255, 255, 255, 0.14);
+                border: 1px solid rgba(139, 92, 246, 0.28);
                 border-radius: {theme.RADIUS}px;
                 text-align: left;
                 padding: 0 20px;
@@ -468,8 +468,8 @@ class FpsTab(QWidget):
                 letter-spacing: 1px;
             }}
             QPushButton:hover {{
-                background-color: rgba(255, 255, 255, 0.11);
-                border-color: rgba(255, 255, 255, 0.28);
+                background-color: rgba(139, 92, 246, 0.22);
+                border-color: rgba(139, 92, 246, 0.35);
             }}
         """)
 

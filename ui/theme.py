@@ -1,37 +1,40 @@
 """
 ui/theme.py
-Серая нейтральная тема.
+Тёмная тема Lumen ULTIMATE.
+
+Отличие от Free: акцент не белый, а фиолетовый. Так сразу видно,
+что открыта платная редакция.
 """
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
 
 DARK = {
-    "BG_MAIN":     "#191a1a",
-    "BG_SIDEBAR":  "#141414",
-    "BG_HOVER":    "#242424",
-    "BG_INPUT":    "#1f1f1f",
-    "BG_ACTIVE":   "#2a2a2a",
-    "BG_CARD":     "#1c1c1c",
+    "BG_MAIN":     "#12111a",
+    "BG_SIDEBAR":  "#0d0c14",
+    "BG_HOVER":    "#1e1c2e",
+    "BG_INPUT":    "#191726",
+    "BG_ACTIVE":   "#262343",
+    "BG_CARD":     "#181627",
 
-    "GLASS_1":     "rgba(255,255,255,0.04)",
-    "GLASS_2":     "rgba(255,255,255,0.07)",
-    "GLASS_HOVER": "rgba(255,255,255,0.11)",
+    "GLASS_1":     "rgba(139,92,246,0.06)",
+    "GLASS_2":     "rgba(139,92,246,0.10)",
+    "GLASS_HOVER": "rgba(139,92,246,0.18)",
 
-    "BORDER":       "rgba(255,255,255,0.12)",
-    "BORDER_FOCUS": "rgba(255,255,255,0.30)",
+    "BORDER":       "rgba(139,92,246,0.28)",
+    "BORDER_FOCUS": "rgba(139,92,246,0.65)",
 
-    "TEXT":        "#f0f0f0",
-    "TEXT_DIM":    "#a0a0a0",
-    "TEXT_MUTED":  "#808080",
+    "TEXT":        "#f0edff",
+    "TEXT_DIM":    "#a89fd0",
+    "TEXT_MUTED":  "#7d75a0",
 
-    "ACCENT":       "#ffffff",
-    "ACCENT_HOVER": "#e8e8e8",
-    "ACCENT_PRESS": "#d0d0d0",
-    "ACCENT_TEXT":  "#111111",
+    "ACCENT":       "#8b5cf6",
+    "ACCENT_HOVER": "#a78bfa",
+    "ACCENT_PRESS": "#7c3aed",
+    "ACCENT_TEXT":  "#ffffff",
 
     "SUCCESS":      "#4ade80",
-    "WARNING":      "#f5a524",
+    "WARNING":      "#fbbf24",
     "DANGER":       "#ef4444",
     "DANGER_HOVER": "#f87171",
 }

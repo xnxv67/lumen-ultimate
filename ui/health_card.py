@@ -46,13 +46,13 @@ class HealthTile(QFrame):
 
         self.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.07);
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.16);
                 border-left: 3px solid {color};
                 border-radius: {theme.RADIUS}px;
             }}
             QFrame:hover {{
-                background-color: rgba(255, 255, 255, 0.06);
+                background-color: rgba(139, 92, 246, 0.16);
             }}
         """)
 
@@ -124,8 +124,8 @@ class HealthCard(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             HealthCard {{
-                background-color: rgba(255, 255, 255, 0.04);
-                border: 1px solid rgba(255, 255, 255, 0.08);
+                background-color: rgba(139, 92, 246, 0.1);
+                border: 1px solid rgba(139, 92, 246, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -163,15 +163,15 @@ class HealthCard(QFrame):
         btn_refresh.setToolTip("Обновить")
         btn_refresh.setStyleSheet(f"""
             QPushButton {{
-                background-color: rgba(255, 255, 255, 0.06);
+                background-color: rgba(139, 92, 246, 0.16);
                 color: {theme.TEXT_DIM};
-                border: 1px solid rgba(255, 255, 255, 0.12);
+                border: 1px solid rgba(139, 92, 246, 0.28);
                 border-radius: 6px;
                 font-size: 14px;
                 font-weight: 700;
             }}
             QPushButton:hover {{
-                background-color: rgba(255, 255, 255, 0.12);
+                background-color: rgba(139, 92, 246, 0.28);
                 color: {theme.TEXT};
             }}
         """)

@@ -303,11 +303,26 @@ def current_game():
     return _current_game
 
 
+def game_isolation_enabled() -> bool:
+    """Включена ли изоляция ядра 0. По умолчанию ВЫКЛ — настройка."""
+    try:
+        from . import config
+        return bool(config.get_setting("game_core_isolation", False))
+    except Exception:
+        return False
+
+
+def set_game_isolation(enabled: bool):
+    from . import config
+    config.set_setting("game_core_isolation", bool(enabled))
+
+
 def _monitor_loop(interval: int = 5):
     """Фоновый цикл: раз в interval секунд проверяет процессы."""
     global _current_game
 
     from . import game_booster_ultimate as booster
+    from . import core_isolation as isolation
 
     while not _stop_flag.is_set():
         try:
@@ -340,6 +355,15 @@ def _monitor_loop(interval: int = 5):
                         pass
                     print(f"[profiles] включён профиль: {GAMES[found]['label']}")
 
+                    # Ядро 0 уходит под игру, фоновые уводятся на 1..N.
+                    # Применяется ТОЛЬКО на время работы игры.
+                    try:
+                        if game_isolation_enabled():
+                            res = isolation.isolate(apply_to_background=True)
+                            print(f"[profiles] {res['msg']}")
+                    except Exception as e:
+                        print(f"[profiles] изоляция ядра: {e}")
+
                 # игра закрылась
                 elif not found and _current_game:
                     print(f"[profiles] игра закрыта, снимаю профиль")
@@ -349,6 +373,13 @@ def _monitor_loop(interval: int = 5):
                         booster.stop(manual=False)
                     except Exception:
                         pass
+                    # ядро 0 возвращается системе — штатный режим
+                    try:
+                        if game_isolation_enabled():
+                            res = isolation.release()
+                            print(f"[profiles] {res['msg']}")
+                    except Exception as e:
+                        print(f"[profiles] снятие изоляции: {e}")
 
         except Exception as e:
             print(f"[profiles] монитор: {e}")

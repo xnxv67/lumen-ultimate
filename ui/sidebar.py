@@ -82,7 +82,7 @@ class SidebarGroup(QFrame):
                     letter-spacing: 0.5px;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.05);
+                    background-color: rgba(139, 92, 246, 0.1);
                 }}
             """)
         else:
@@ -99,7 +99,7 @@ class SidebarGroup(QFrame):
                     letter-spacing: 0.5px;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.05);
+                    background-color: rgba(139, 92, 246, 0.1);
                     color: {theme.TEXT};
                 }}
             """)
@@ -208,7 +208,7 @@ class Sidebar(QFrame):
 
         sep = QFrame()
         sep.setFixedHeight(1)
-        sep.setStyleSheet("background-color: rgba(255, 255, 255, 0.08);")
+        sep.setStyleSheet("background-color: rgba(139, 92, 246, 0.16);")
         layout.addWidget(sep)
 
         layout.addSpacing(6)

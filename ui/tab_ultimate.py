@@ -26,6 +26,7 @@ from core import bios_tweaks as bios
 from core import game_booster_ultimate as booster
 from core import game_profiles as gprof
 from core import scheduler as sched
+from core import core_isolation as isolation
 from core import shell
 
 
@@ -38,8 +39,8 @@ class URow(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             URow {{
-                background-color: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.08);
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -122,6 +123,7 @@ class UltimateTab(QWidget):
 
         self._section_nvidia(lay)
         self._section_bios(lay)
+        self._section_core(lay)
         self._section_games(lay)
         self._section_scheduler(lay)
 
@@ -333,6 +335,111 @@ class UltimateTab(QWidget):
         nv.powermode_set(mode)
         spec = nv.POWERMODES[mode]
         self._toast(f"Видеокарта: {spec['label']}")
+
+    # ---- секция изоляции ядра 0 ----
+    def _section_core(self, lay):
+        lay.addWidget(SectionTitle("⚡  Ядро 0 — изоляция"))
+
+        plan = isolation.describe_plan()
+
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 12, 16, 12)
+        v.setSpacing(8)
+
+        top = QHBoxLayout()
+        t = QLabel(f"Ядро {plan['reserved_core']} → игра, "
+                   f"фон → ядра {plan['background_cores']}")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 600;
+            background: transparent;
+        """)
+        top.addWidget(t)
+        top.addStretch()
+
+        self.lbl_core_state = QLabel("")
+        self.lbl_core_state.setStyleSheet(f"""
+            color: {theme.WARNING};
+            font-size: {theme.FONT_SMALL}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        top.addWidget(self.lbl_core_state)
+        v.addLayout(top)
+
+        d = QLabel(
+            "Windows раскидывает фоновые задачи по всем ядрам, включая "
+            "ядро 0. Игра тоже работает на всех ядрах — и ядро 0 постоянно "
+            "прерывается.\n\n"
+            "Этот режим уводит фоновые процессы на ядра "
+            f"{plan['background_cores']}, а ядро {plan['reserved_core']} "
+            "оставляет игре. Работает ТОЛЬКО пока запущена игра из списка "
+            "ниже — после её закрытия всё возвращается само.\n\n"
+            "Честно: это не «+30% FPS». Эффект виден в 1% Low на процессорах "
+            "с SMT, когда фоновых процессов много."
+        )
+        d.setWordWrap(True)
+        d.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(d)
+
+        # что будет уведено
+        pv = isolation.preview()
+        if pv["processes"]:
+            names = ", ".join(p["label"] for p in pv["processes"][:6])
+            more = len(pv["processes"]) - 6
+            info = QLabel(f"Сейчас фоновых: {len(pv['processes'])} — "
+                          f"{names}" + (f" и ещё {more}" if more > 0 else ""))
+            info.setWordWrap(True)
+            info.setStyleSheet(f"""
+                color: {theme.TEXT_DIM};
+                font-size: 11px;
+                background: transparent;
+            """)
+            v.addWidget(info)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+
+        self.btn_core = PrimaryButton("⚡  Изолировать ядро 0")
+        self.btn_core.clicked.connect(self._toggle_core)
+        row.addWidget(self.btn_core)
+
+        self.chk_auto = QCheckBox("Делать это автоматически при запуске игры")
+        self.chk_auto.setChecked(gprof.game_isolation_enabled())
+        self.chk_auto.setStyleSheet(f"""
+            QCheckBox {{
+                color: {theme.TEXT_DIM};
+                font-size: 11px;
+                background: transparent;
+            }}
+        """)
+        self.chk_auto.toggled.connect(gprof.set_game_isolation)
+        row.addWidget(self.chk_auto, 1)
+
+        v.addLayout(row)
+
+        lay.addWidget(card)
+
+    def _toggle_core(self):
+        if isolation.is_isolated():
+            res = isolation.release()
+            self.btn_core.setText("⚡  Изолировать ядро 0")
+            self.lbl_core_state.setText("")
+            self._toast(res["msg"])
+        else:
+            res = isolation.isolate(apply_to_background=True)
+            if res.get("ok"):
+                self.btn_core.setText("⟲  Вернуть ядро 0")
+                self.lbl_core_state.setText("изолировано")
+                self._toast(res["msg"])
+            else:
+                QMessageBox.information(self, "Недоступно", res.get("msg", ""))
 
     # ---- секция BIOS ----
     def _section_bios(self, lay):

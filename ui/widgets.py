@@ -23,8 +23,8 @@ class Card(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             Card {{
-                background-color: rgba(255, 255, 255, 0.05);
-                border: 1px solid rgba(255, 255, 255, 0.10);
+                background-color: rgba(139, 92, 246, 0.1);
+                border: 1px solid rgba(139, 92, 246, 0.22);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -69,17 +69,17 @@ class LineButton(QPushButton):
         else:
             self.setStyleSheet(f"""
                 QPushButton {{
-                    background-color: rgba(255, 255, 255, 0.05);
+                    background-color: rgba(139, 92, 246, 0.1);
                     color: {theme.TEXT};
-                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    border: 1px solid rgba(139, 92, 246, 0.28);
                     border-radius: {theme.RADIUS_SM}px;
                     padding: 7px 16px;
                     font-size: {theme.FONT_MAIN}px;
                     font-weight: 500;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.10);
-                    border-color: rgba(255, 255, 255, 0.30);
+                    background-color: rgba(139, 92, 246, 0.22);
+                    border-color: rgba(139, 92, 246, 0.35);
                 }}
             """)
 
@@ -277,7 +277,7 @@ class HoverTip(QWidget):
         self.setStyleSheet("""
             HoverTip {
                 background-color: #1f1f1f;
-                border: 1px solid rgba(255, 255, 255, 0.18);
+                border: 1px solid rgba(139, 92, 246, 0.35);
                 border-radius: 6px;
             }
         """)
@@ -315,18 +315,18 @@ class InfoButton(QPushButton):
 
         self.setStyleSheet(f"""
             QPushButton {{
-                background-color: rgba(255, 255, 255, 0.08);
+                background-color: rgba(139, 92, 246, 0.16);
                 color: {theme.TEXT_DIM};
-                border: 1px solid rgba(255, 255, 255, 0.20);
+                border: 1px solid rgba(139, 92, 246, 0.35);
                 border-radius: 10px;
                 font-size: 11px;
                 font-weight: 700;
                 padding: 0;
             }}
             QPushButton:hover {{
-                background-color: rgba(255, 255, 255, 0.20);
+                background-color: rgba(139, 92, 246, 0.35);
                 color: {theme.TEXT};
-                border-color: rgba(255, 255, 255, 0.45);
+                border-color: rgba(139, 92, 246, 0.35);
             }}
         """)
 
@@ -379,10 +379,10 @@ class SidebarButton(QPushButton):
         if active:
             self.setStyleSheet(f"""
                 QPushButton {{
-                    background-color: rgba(255, 255, 255, 0.12);
+                    background-color: rgba(139, 92, 246, 0.28);
                     color: {theme.TEXT};
                     border: none;
-                    border-left: 2px solid #ffffff;
+                    border-left: 2px solid #8b5cf6;
                     border-radius: {theme.RADIUS_SM}px;
                     padding: 4px 10px;
                     text-align: left;
@@ -403,7 +403,7 @@ class SidebarButton(QPushButton):
                     font-size: {theme.FONT_MAIN}px;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(255, 255, 255, 0.06);
+                    background-color: rgba(139, 92, 246, 0.16);
                     color: {theme.TEXT};
                 }}
             """)
@@ -470,13 +470,13 @@ class TweakRow(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             TweakRow {{
-                background-color: rgba(255, 255, 255, 0.04);
-                border: 1px solid rgba(255, 255, 255, 0.09);
+                background-color: rgba(139, 92, 246, 0.1);
+                border: 1px solid rgba(139, 92, 246, 0.22);
                 border-radius: {theme.RADIUS}px;
             }}
             TweakRow:hover {{
-                background-color: rgba(255, 255, 255, 0.07);
-                border-color: rgba(255, 255, 255, 0.18);
+                background-color: rgba(139, 92, 246, 0.16);
+                border-color: rgba(139, 92, 246, 0.35);
             }}
         """)
 
@@ -642,7 +642,7 @@ def build_tooltip(tweak: dict) -> str:
                     change_html = "<br>".join(_esc(c) for c in changes)
                     diff_block = f"""
                     <div style="margin-top:10px; padding:8px 10px;
-                                background:rgba(255,255,255,0.04);
+                                background:rgba(139, 92, 246, 0.1);
                                 border-left:2px solid #7a7a7a;
                                 border-radius:3px;
                                 font-family:Consolas,'Courier New',monospace;

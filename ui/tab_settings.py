@@ -24,8 +24,8 @@ class SettingRow(QFrame):
         super().__init__(parent)
         self.setStyleSheet(f"""
             SettingRow {{
-                background-color: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.07);
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -113,8 +113,8 @@ class SettingsTab(QWidget):
         bypass_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         bypass_card.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.08);
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -170,8 +170,8 @@ class SettingsTab(QWidget):
         export_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         export_card.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(255, 255, 255, 0.03);
-                border: 1px solid rgba(255, 255, 255, 0.08);
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
