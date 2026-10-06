@@ -518,7 +518,6 @@ class EasyTab(QWidget):
     def __init__(self):
         super().__init__()
         self._rows = []
-        self._mon_layout = None
         self._monitor_card = None
         self._init_ui()
 
@@ -687,98 +686,62 @@ class EasyTab(QWidget):
 
         Если Windows выставила 60 Гц, а монитор умеет 144, никакие
         твики не помогут: кадры просто не доходят до экрана.
+
+        ⚠ Виджеты создаются ОДИН раз и дальше только обновляются.
+        Раньше карточка пересобиралась целиком при каждом refresh,
+        виджеты удалялись через deleteLater() — в итоге часть текста
+        пропадала, а карточка рисовалась пустой полосой.
         """
         card = Card()
-        self._mon_layout = QVBoxLayout(card)
-        self._mon_layout.setContentsMargins(16, 12, 16, 12)
-        self._mon_layout.setSpacing(8)
-        self._monitor_card = card
-        self._fill_monitor()
-        return card
-
-    def _fill_monitor(self):
-        """Заполняет карточку актуальными данными о частоте."""
-        lay = self._mon_layout
-        # очищаем
-        while lay.count():
-            it = lay.takeAt(0)
-            w = it.widget()
-            if w is not None:
-                w.deleteLater()
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(8)
 
         head = QHBoxLayout()
-        t = QLabel("🖥  Частота монитора")
-        t.setStyleSheet(f"""
+        self._mon_title = QLabel("🖥  Частота монитора")
+        self._mon_title.setStyleSheet(f"""
             color: {theme.TEXT};
             font-size: {theme.FONT_MAIN}px;
             font-weight: 700;
             background: transparent;
         """)
-        head.addWidget(t)
+        head.addWidget(self._mon_title)
         head.addStretch()
 
-        info = None
-        try:
-            info = display.check()
-        except Exception as e:
-            print(f"[easy] monitor: {e}")
-
-        if info and info.get("current"):
-            badge = f"{info['current']} / {info['max']} Гц"
-            color = {"ok": theme.SUCCESS,
-                     "limited": theme.WARNING,
-                     "risk": theme.DANGER}.get(info["status"], theme.TEXT_DIM)
-            lbl = QLabel(badge)
-            lbl.setStyleSheet(f"""
-                color: {color};
-                font-size: {theme.FONT_MAIN}px;
-                font-weight: 700;
-                background: transparent;
-            """)
-            head.addWidget(lbl)
+        self._mon_badge = QLabel("")
+        self._mon_badge.setStyleSheet(f"""
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        head.addWidget(self._mon_badge)
         lay.addLayout(head)
 
-        if not info or info.get("status") == "unknown":
-            d = QLabel(info.get("reason", "Не удалось прочитать настройки экрана")
-                       if info else "Не удалось прочитать настройки экрана")
-            d.setWordWrap(True)
-            d.setStyleSheet(f"""
-                color: {theme.TEXT_MUTED};
-                font-size: 11px;
-                background: transparent;
-            """)
-            lay.addWidget(d)
-            return
-
-        d = QLabel(info["reason"])
-        d.setWordWrap(True)
-        d.setStyleSheet(f"""
+        self._mon_reason = QLabel("")
+        self._mon_reason.setWordWrap(True)
+        self._mon_reason.setStyleSheet(f"""
             color: {theme.TEXT_MUTED};
             font-size: 11px;
             background: transparent;
         """)
-        lay.addWidget(d)
+        lay.addWidget(self._mon_reason)
 
-        if info.get("gain"):
-            g = QLabel(f"{info['icon']} {info['gain']}")
-            g.setWordWrap(True)
-            g.setStyleSheet(f"""
-                color: {theme.WARNING};
-                font-size: 11px;
-                font-weight: 600;
-                background: transparent;
-            """)
-            lay.addWidget(g)
+        self._mon_gain = QLabel("")
+        self._mon_gain.setWordWrap(True)
+        self._mon_gain.setStyleSheet(f"""
+            font-size: 11px;
+            font-weight: 600;
+            background: transparent;
+        """)
+        lay.addWidget(self._mon_gain)
 
         row = QHBoxLayout()
         row.setSpacing(8)
 
-        if info["status"] != "ok" and info.get("max", 0) > info.get("current", 0):
-            btn = PrimaryButton(f"⚡  Поставить {info['max']} Гц")
-            btn.setMinimumHeight(36)
-            btn.clicked.connect(
-                lambda _, hz=info["max"]: self._set_hz(hz))
-            row.addWidget(btn)
+        self._mon_fix_btn = PrimaryButton("")
+        self._mon_fix_btn.setMinimumHeight(36)
+        self._mon_fix_btn.clicked.connect(self._on_fix_hz)
+        row.addWidget(self._mon_fix_btn)
 
         btn_open = LineButton("⚙  Параметры Windows")
         btn_open.setMinimumHeight(36)
@@ -787,6 +750,68 @@ class EasyTab(QWidget):
 
         row.addStretch()
         lay.addLayout(row)
+
+        self._monitor_card = card
+        self._fill_monitor()
+        return card
+
+    def _fill_monitor(self):
+        """Обновляет текст карточки. Виджеты не пересоздаются."""
+        info = None
+        try:
+            info = display.check()
+        except Exception as e:
+            print(f"[easy] monitor: {e}")
+
+        if not info or info.get("status") == "unknown":
+            self._mon_badge.setText("")
+            self._mon_reason.setText(
+                info.get("reason", "Не удалось прочитать настройки экрана")
+                if info else "Не удалось прочитать настройки экрана")
+            self._mon_gain.setText("")
+            self._mon_fix_btn.setText("")
+            self._mon_fix_btn.setVisible(False)
+            return
+
+        cur = info.get("current", 0)
+        mx = info.get("max", 0)
+
+        self._mon_badge.setText(f"{cur} / {mx} Гц" if cur else "")
+        color = {"ok": theme.SUCCESS,
+                 "limited": theme.WARNING,
+                 "risk": theme.DANGER}.get(info["status"], theme.TEXT_DIM)
+        self._mon_badge.setStyleSheet(f"""
+            color: {color};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+
+        self._mon_reason.setText(info.get("reason", ""))
+
+        gain = info.get("gain") or ""
+        self._mon_gain.setText(f"{info['icon']} {gain}" if gain else "")
+        self._mon_gain.setStyleSheet(f"""
+            color: {theme.WARNING};
+            font-size: 11px;
+            font-weight: 600;
+            background: transparent;
+        """)
+
+        if info["status"] != "ok" and mx > cur:
+            self._mon_fix_btn.setText(f"⚡  Поставить {mx} Гц")
+            self._mon_fix_btn.setVisible(True)
+        else:
+            self._mon_fix_btn.setVisible(False)
+
+    def _on_fix_hz(self):
+        """Кнопка «Поставить N Гц» — берёт частоту из текущих данных."""
+        try:
+            info = display.check()
+            if info and info.get("max", 0) > info.get("current", 0):
+                self._set_hz(info["max"])
+        except Exception as e:
+            print(f"[easy] fix hz: {e}")
 
     def _set_hz(self, hz: int):
         """Переключает частоту монитора."""
@@ -943,9 +968,12 @@ class EasyTab(QWidget):
                 row._refresh()
             except Exception:
                 pass
-        # Частота монитора могла измениться — перечитываем
+        # Частота монитора могла измениться — обновляем текст карточки.
+        # Раньше здесь стояла проверка self._mon_layout, но карточка
+        # больше не пересобирается, а _fill_monitor() безопасен и
+        # сам обновляет существующие виджеты.
         try:
-            if self._mon_layout is not None:
+            if self._monitor_card is not None:
                 self._fill_monitor()
         except Exception as e:
             print(f"[easy] monitor refresh: {e}")
