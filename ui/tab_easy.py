@@ -116,22 +116,7 @@ SIMPLE = {
                 "Если не играешь в шутеры — выключи.",
     },
 
-    # ---------- 3. Память — самое важное ----------
-    "expo": {
-        "emoji": "🧬",
-        "title": "Разогнать память (EXPO/XMP)",
-        "sub": "Память работает на максимальной частоте вместо базовой",
-        "gain": "+10–20% FPS в тяжёлых играх",
-        "gain_kind": "hardware",
-        "kind": "bios",
-        "safe": False,
-        "manual": True,
-        "note": "Это настройка в BIOS, а не в Windows. "
-                "Нужно перезагрузиться. Самое большое ускорение, "
-                "которое можно получить бесплатно.",
-    },
-
-    # ---------- 4. Порядок ----------
+    # ---------- 3. Порядок ----------
     "textures": {
         "emoji": "🖼",
         "title": "Качественные текстуры",
@@ -320,9 +305,20 @@ class EasyRow(QFrame):
         """)
         txt.addWidget(gain)
 
-        # Почему такой вердикт — только если есть что сказать
+        # Почему такой вердикт — только если есть что сказать.
+        # Раньше цвет был молчалив: красный оттенок означал то
+        # недоступно, то риск, то «не даст эффекта». Теперь
+        # рядом с текстом стоит слово, что именно.
         if check["reason"] and check["status"] not in ("ok",):
-            why = QLabel(f"{check['icon']} {check['reason']}")
+            plain = {
+                "blocked": "Недоступно",
+                "none": "Не даст эффекта",
+                "risky": "Есть риск",
+                "limited": "Слабый эффект",
+                "unknown": "Не проверено",
+            }.get(check["status"], "")
+            prefix = f"{check['icon']} {plain}: " if plain else ""
+            why = QLabel(f"{prefix}{check['reason']}")
             why.setWordWrap(True)
             color = {"blocked": theme.DANGER,
                      "none": theme.WARNING,
@@ -585,9 +581,10 @@ class EasyTab(QWidget):
         for key in ("no_lag", "vsync_off"):
             lay.addWidget(self._add_row(lay, key))
 
-        lay.addWidget(SectionTitle("Память — самое большое ускорение"))
-        lay.addWidget(self._add_row(lay, "expo"))
-
+        # Разгон памяти (EXPO) убран отсюда намеренно: это настройка BIOS,
+        # из Windows её включить нельзя. Кнопка, которая ничего не может
+        # сделать, только вводит в заблуждение. Инструкция — в разделе
+        # «Ядро, BIOS, Игры».
         lay.addWidget(SectionTitle("Дополнительно"))
         for key in ("textures", "fps_cap", "defender"):
             lay.addWidget(self._add_row(lay, key))

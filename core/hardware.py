@@ -46,6 +46,15 @@ def _c(name, default=""):
     return v or default
 
 
+def _quick_windows_release() -> str:
+    """Версия Windows без WMI — из platform (WMI тут не нужен)."""
+    try:
+        import platform
+        return platform.release()
+    except Exception:
+        return ""
+
+
 _cache = None
 
 
@@ -352,7 +361,11 @@ def fast() -> dict:
         "cpu": cpu,
         "gpu": gpu,
         "ram": ram,
-        "windows": {"release": "", "is_win11": None},
+        "windows": {
+            "release": _quick_windows_release(),
+            "is_win11": _quick_windows_release() == "11",
+            "build": "",
+        },
         "chipset": _chipset(),
         "is_laptop": None,          # нужен WMI
         "is_amd_cpu": "amd" in name or "ryzen" in name,

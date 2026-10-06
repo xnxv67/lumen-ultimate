@@ -1,9 +1,13 @@
 """
 ui/tab_danger.py
-Вкладка «Опасные твики» — те, что НЕ входят в «Применить ВСЁ».
+Раздел «Сеть и совместимость».
 
-Причины разные: обход блокировок, MPO, HPET, RAM, камера/микрофон.
-Юзер сам решает что включать.
+⚠ Раньше назывался «Опасные твики» — это было неверно и пугало.
+   Эти настройки не опасны: компьютеру они вреда не наносят.
+   Они просто ЛОМАЮТ обход блокировок, VPN и Discord.
+
+Поэтому здесь честное название и объяснение: что именно перестанет
+работать и как вернуть обратно одним переключателем.
 """
 
 import importlib
@@ -153,13 +157,17 @@ class DangerTab(QWidget):
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
 
-        # --- Красная плашка с предупреждением ---
+        # --- Плашка: спокойная, без красного ---
+        # Раньше здесь был красный блок с текстом «Опасные твики».
+        # Это пугало без причины: настройки не опасны, они просто
+        # ломают обход блокировок и VPN. Теперь цвет нейтральный,
+        # а заголовок объясняет суть.
         warn = QFrame()
         warn.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         warn.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(239, 68, 68, 0.10);
-                border: 1px solid rgba(239, 68, 68, 0.45);
+                background-color: rgba(139, 92, 246, 0.08);
+                border: 1px solid rgba(139, 92, 246, 0.28);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -167,9 +175,9 @@ class DangerTab(QWidget):
         wl.setContentsMargins(18, 14, 18, 14)
         wl.setSpacing(6)
 
-        wt = QLabel("⚠  Опасные твики")
+        wt = QLabel("🌐  Сеть и совместимость")
         wt.setStyleSheet(f"""
-            color: #f87171;
+            color: {theme.ACCENT_HOVER};
             font-size: {theme.FONT_MAIN + 2}px;
             font-weight: 800;
             background: transparent;
@@ -177,11 +185,12 @@ class DangerTab(QWidget):
         wl.addWidget(wt)
 
         wd = QLabel(
-            "Эти твики НЕ применяются через кнопку «🔥 Применить ВСЁ». "
-            "Каждый может сломать что-то конкретное: обход блокировок, "
-            "скрины, камеру, гибернацию, меню выбора ОС.\n\n"
-            "Включай только если понимаешь что делает твик. "
-            "Всё обратимо — жми тот же тумблер чтобы выключить."
+            "Здесь настройки, которые ускоряют сеть, но могут мешать "
+            "обходу блокировок и VPN.\n\n"
+            "Компьютеру они не вредят — просто перестанет работать Zapret, "
+            "Goodbye DPI или часть VPN. Если пользуешься обходом — не "
+            "трогай этот раздел.\n\n"
+            "Всё обратимо: тот же тумблер выключает обратно."
         )
         wd.setWordWrap(True)
         wd.setStyleSheet(f"""
@@ -197,12 +206,12 @@ class DangerTab(QWidget):
         btns = QHBoxLayout()
         btns.setSpacing(8)
 
-        self.btn_apply_all = PrimaryButton("⚠  Применить ВСЕ опасные")
+        self.btn_apply_all = PrimaryButton("🌐  Включить все сетевые")
         self.btn_apply_all.setMinimumHeight(38)
         self.btn_apply_all.clicked.connect(self._apply_all)
         btns.addWidget(self.btn_apply_all, 1)
 
-        self.btn_revert_all = LineButton("⟲  Откатить ВСЕ опасные")
+        self.btn_revert_all = LineButton("⟲  Вернуть всё как было")
         self.btn_revert_all.setMinimumHeight(38)
         self.btn_revert_all.clicked.connect(self._revert_all)
         btns.addWidget(self.btn_revert_all, 1)
@@ -236,14 +245,12 @@ class DangerTab(QWidget):
 
     def _apply_all(self):
         reply = QMessageBox.question(
-            self, "Применить все опасные?",
-            "⚠ Это включит ВСЕ опасные твики:\n\n"
-            "• Отключит IPv6, Teredo, ECN, TCP Timestamps, QoS\n"
-            "• Сменит DNS на Cloudflare/Google\n"
-            "• Отключит камеру и микрофон глобально\n"
-            "• Отключит гибернацию и USB Selective Suspend\n"
-            "• MPO off, HPET off, PagingExec on, LargeSysCache on\n\n"
-            "⚠ Может сломать обход блокировок, Discord, скрины.\n\n"
+            self, "Включить все сетевые настройки?",
+            "Это ускорит сеть, но вот что перестанет работать:\n\n"
+            "• Обход блокировок (Zapret, Goodbye DPI)\n"
+            "• Часть VPN-клиентов\n"
+            "• Discord может дольше подключаться\n\n"
+            "Если пользуешься обходом блокировок — не нажимай.\n\n"
             "Продолжить?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
@@ -257,14 +264,14 @@ class DangerTab(QWidget):
             except Exception as e:
                 print(f"[danger_tab] apply all: {e}")
 
-        QMessageBox.information(self, "Готово", "Все опасные твики применены.")
+        QMessageBox.information(
+            self, "Готово", "Сетевые настройки применены.")
 
     def _revert_all(self):
         reply = QMessageBox.question(
-            self, "Откатить все опасные?",
-            "⟲ Вернуть всё в дефолт Windows?\n\n"
-            "IPv6, DNS, камера, микрофон, гибернация, "
-            "MPO, HPET — всё вернётся как было.",
+            self, "Вернуть сетевые настройки?",
+            "Вернуть всё в состояние по умолчанию Windows?\n\n"
+            "IPv6, DNS, Teredo, ECN — всё вернётся как было.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes
         )
@@ -277,7 +284,8 @@ class DangerTab(QWidget):
             except Exception as e:
                 print(f"[danger_tab] revert all: {e}")
 
-        QMessageBox.information(self, "Готово", "Все опасные твики откатаны.")
+        QMessageBox.information(
+            self, "Готово", "Сетевые настройки возвращены.")
 
     def refresh(self):
         for row in self._rows:
