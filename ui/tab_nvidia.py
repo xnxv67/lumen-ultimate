@@ -1,0 +1,509 @@
+"""
+ui/tab_nvidia.py  🌟 ULTIMATE
+Редактор профилей NVIDIA — как NVIDIA Profile Inspector, но проще.
+
+Сделан для новичков:
+  • Никаких цифр в реестре — только ползунки и переключатели
+  • Каждый параметр с объяснением «что это и зачем»
+  • 5 готовых пресетов в один клик
+  • Пометка ★ у параметров, требующих перезапуска драйвера
+  • Кнопка «Вернуть как было» — полный откат
+"""
+
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
+    QScrollArea, QMessageBox, QSlider, QComboBox, QCheckBox,
+    QButtonGroup, QPushButton
+)
+from PyQt6.QtCore import Qt, pyqtSignal
+
+from . import theme
+from .widgets import Card, PrimaryButton, LineButton, SectionTitle, ToggleSwitch
+
+from core import nvidia_profiles as np
+
+
+# ============================================================
+# Строка параметра
+# ============================================================
+class ParamRow(QFrame):
+    """Один параметр: название, описание, контрол."""
+
+    changed = pyqtSignal(str, object)
+
+    def __init__(self, name: str, spec: dict, current, parent=None):
+        super().__init__(parent)
+        self._name = name
+        self._spec = spec
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            ParamRow {{
+                background-color: rgba(139, 92, 246, 0.05);
+                border: 1px solid rgba(139, 92, 246, 0.14);
+                border-radius: {theme.RADIUS}px;
+            }}
+        """)
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 10, 14, 12)
+        v.setSpacing(6)
+
+        # --- заголовок ---
+        head = QHBoxLayout()
+        star = " ★" if spec.get("reboot") else ""
+        risk_icon = {"none": "", "careful": "  ⚠", "danger": "  🔴"}.get(
+            spec.get("risk", "none"), "")
+
+        title = QLabel(f"{spec['label']}{star}{risk_icon}")
+        title.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 600;
+            background: transparent;
+        """)
+        head.addWidget(title)
+        head.addStretch()
+
+        self.lbl_value = QLabel("")
+        self.lbl_value.setStyleSheet(f"""
+            color: {theme.ACCENT_HOVER};
+            font-size: {theme.FONT_SMALL}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        head.addWidget(self.lbl_value)
+        v.addLayout(head)
+
+        # --- описание ---
+        desc = QLabel(spec["desc"])
+        desc.setWordWrap(True)
+        desc.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(desc)
+
+        # --- контрол ---
+        ctype = spec["type"]
+
+        if ctype == "slider":
+            self.control = QSlider(Qt.Orientation.Horizontal)
+            self.slider = self.control
+            self.slider.setMinimum(spec["min"])
+            # очень большие значения (кэш шейдеров) делаем нелинейными
+            self._max = spec["max"]
+            if spec["max"] > 10000:
+                self.slider.setMaximum(20)   # позиции
+                self._scale = self._max / 20
+            else:
+                self.slider.setMaximum(spec["max"])
+                self._scale = 1
+            self.slider.setSingleStep(spec.get("step", 1))
+            self.slider.setPageStep(
+                max(1, int(spec["max"] / 20) if spec["max"] <= 10000 else 1))
+            self.slider.valueChanged.connect(self._on_slider)
+            row = QHBoxLayout()
+            row.addWidget(self.control, 1)
+            v.addLayout(row)
+
+            self._slider_vals = list(range(
+                spec["min"], spec["max"] + 1,
+                max(1, (spec["max"] - spec["min"]) // 20 or 1)))
+
+        elif ctype == "choice":
+            self.control = QComboBox()
+            self.combo = self.control
+            for val, label in spec["choices"]:
+                self.combo.addItem(label, val)
+            self.combo.currentIndexChanged.connect(self._on_choice)
+            self.combo.setFixedWidth(280)
+            row = QHBoxLayout()
+            row.addWidget(self.combo)
+            row.addStretch()
+            v.addLayout(row)
+
+        elif ctype == "check":
+            self.control = ToggleSwitch()
+            self.chk = self.control
+            self.chk.toggled.connect(self._on_check)
+            row = QHBoxLayout()
+            row.addWidget(self.control)
+            row.addStretch()
+            v.addLayout(row)
+
+        if spec.get("reboot"):
+            hint = QLabel("★ требует перезапуска видеодрайвера")
+            hint.setStyleSheet(f"""
+                color: {theme.WARNING};
+                font-size: 10px;
+                background: transparent;
+            """)
+            v.addWidget(hint)
+
+        self.set_from(current)
+
+    # --- значение -> контрол ---
+    def set_from(self, value):
+        self.control.blockSignals(True)
+        if self._spec["type"] == "slider":
+            if value is None:
+                value = self._spec["default"]
+            if self._spec["max"] > 10000:
+                pos = 0
+                for i, val in enumerate(self._slider_vals):
+                    if val <= value:
+                        pos = i
+                self.slider.setValue(pos)
+            else:
+                self.slider.setValue(int(value))
+            self._update_label(int(value))
+        elif self._spec["type"] == "choice":
+            if value is None:
+                value = self._spec["default"]
+            idx = self.combo.findData(int(value))
+            self.combo.setCurrentIndex(idx if idx >= 0 else 0)
+            self._update_label(int(value))
+        elif self._spec["type"] == "check":
+            self.chk.setChecked(bool(value) if value is not None
+                                else bool(self._spec["default"]))
+        self.control.blockSignals(False)
+
+    def get_value(self):
+        if self._spec["type"] == "slider":
+            return self.current_value()
+        if self._spec["type"] == "choice":
+            return self.combo.currentData()
+        return self.chk.isChecked()
+
+    def current_value(self) -> int:
+        """Реальное значение для слайдера с нелинейной шкалой."""
+        if self._spec["max"] > 10000:
+            idx = self.slider.value()
+            if idx < len(self._slider_vals):
+                return self._slider_vals[idx]
+            return self._spec["default"]
+        return int(self.slider.value())
+
+    def _update_label(self, value):
+        t = self._spec["type"]
+        if t == "slider":
+            if self._spec["max"] > 10000:
+                gb = value / (1024 ** 3)
+                self.lbl_value.setText(f"{gb:.1f} ГБ" if gb >= 1 else f"{value}")
+            else:
+                self.lbl_value.setText(str(value))
+        elif t == "choice":
+            idx = self.combo.findData(int(value))
+            self.lbl_value.setText(self.combo.itemText(idx) if idx >= 0 else "")
+        elif t == "check":
+            self.lbl_value.setText("вкл" if self.chk.isChecked() else "выкл")
+
+    # --- контрол -> событие ---
+    def _on_slider(self, _pos):
+        self._update_label(self.current_value())
+        self.changed.emit(self._name, self.get_value())
+
+    def _on_choice(self, _idx):
+        self._update_label(self.combo.currentData())
+        self.changed.emit(self._name, self.get_value())
+
+    def _on_check(self, state):
+        self._update_label(state)
+        self.changed.emit(self._name, self.get_value())
+
+
+# ============================================================
+# ВКЛАДКА
+# ============================================================
+class NvidiaTab(QWidget):
+    def __init__(self):
+        super().__init__()
+        self._rows = {}
+        self._card = None
+        self._init_ui()
+
+    def _init_ui(self):
+        self.setStyleSheet("background: transparent;")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
+
+        self._card = np.first_nvidia()
+        if not self._card:
+            warn = QLabel(
+                "NVIDIA не найдена. Этот раздел работает только "
+                "с картами GeForce/RTX/GTX."
+            )
+            warn.setWordWrap(True)
+            warn.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: {theme.FONT_MAIN}px;
+                padding: 20px;
+                background: transparent;
+            """)
+            root.addWidget(warn)
+            return
+
+        root.addWidget(self._build_header())
+        root.addWidget(self._build_presets())
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollArea > QWidget > QWidget { background: transparent; }
+        """)
+
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(container)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+
+        for group_name, params in np.groups():
+            lay.addWidget(SectionTitle(group_name))
+            for name, spec in params:
+                current = np.reg.get_value(
+                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
+                row = ParamRow(name, spec, current)
+                row.changed.connect(self._on_change)
+                lay.addWidget(row)
+                self._rows[name] = row
+
+        lay.addStretch()
+        scroll.setWidget(container)
+        root.addWidget(scroll, 1)
+
+        root.addWidget(self._build_footer())
+
+    # ---- шапка с карточкой ----
+    def _build_header(self) -> QWidget:
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 12, 16, 12)
+        v.setSpacing(4)
+
+        c = self._card
+        title = QLabel(f"🎮  {c['name']}")
+        title.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN + 2}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        v.addWidget(title)
+
+        sub = QLabel(f"Видеопамять: {c['vram_mb'] // 1024} ГБ   ·   "
+                     f"Драйвер: {c['driver']}")
+        sub.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(sub)
+
+        self.lbl_status = QLabel("")
+        self.lbl_status.setStyleSheet(f"""
+            color: {theme.WARNING};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(self.lbl_status)
+
+        return card
+
+    # ---- пресеты ----
+    def _build_presets(self) -> QWidget:
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 12, 16, 12)
+        v.setSpacing(8)
+
+        t = QLabel("⚡ Готовые наборы — один клик")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        v.addWidget(t)
+
+        grid = QVBoxLayout()
+        grid.setSpacing(6)
+
+        self._preset_group = QButtonGroup(self)
+        self._preset_group.setExclusive(True)
+
+        for i, (pid, preset) in enumerate(np.PRESETS.items()):
+            btn = QPushButton(f"  {preset['label']}")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setMinimumHeight(36)
+            btn.setToolTip(preset["desc"])
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: rgba(139, 92, 246, 0.10);
+                    color: {theme.TEXT};
+                    border: 1px solid rgba(139, 92, 246, 0.25);
+                    border-radius: {theme.RADIUS_SM}px;
+                    padding: 6px 14px;
+                    font-size: {theme.FONT_MAIN}px;
+                    font-weight: 600;
+                    text-align: left;
+                }}
+                QPushButton:hover {{
+                    background-color: rgba(139, 92, 246, 0.20);
+                }}
+                QPushButton:checked {{
+                    background-color: {theme.ACCENT};
+                    color: {theme.ACCENT_TEXT};
+                    border-color: {theme.ACCENT};
+                }}
+            """)
+            btn.clicked.connect(lambda _, p=pid, pr=preset:
+                                 self._apply_preset(p, pr))
+            self._preset_group.addButton(btn, i)
+            grid.addWidget(btn)
+
+        v.addLayout(grid)
+        return card
+
+    # ---- низ: применить / откатить ----
+    def _build_footer(self) -> QWidget:
+        card = Card()
+        h = QHBoxLayout(card)
+        h.setContentsMargins(16, 12, 16, 12)
+        h.setSpacing(8)
+
+        self.btn_apply = PrimaryButton("💾  Применить изменения")
+        self.btn_apply.clicked.connect(self._apply_changed)
+        h.addWidget(self.btn_apply)
+
+        btn_reboot = LineButton("🔄  Перезапустить драйвер")
+        btn_reboot.setToolTip("Применить настройки ★ без перезагрузки Windows. "
+                              "Экран моргнёт.")
+        btn_reboot.clicked.connect(self._restart_driver)
+        h.addWidget(btn_reboot)
+
+        btn_reset = LineButton("⟲  Вернуть как было", danger=True)
+        btn_reset.setToolTip("Удалить все параметры — вернутся заводские значения.")
+        btn_reset.clicked.connect(self._reset)
+        h.addWidget(btn_reset)
+
+        h.addStretch()
+        return card
+
+    # ============================================================
+    # ДЕЙСТВИЯ
+    # ============================================================
+    def _on_change(self, name, value):
+        """Пользователь двигает ползунок — просто показываем «есть изменения»."""
+        self.lbl_status.setText("Есть несохранённые изменения — "
+                                "нажми «Применить изменения»")
+        if self._preset_group:
+            checked = self._preset_group.checkedButton()
+            if checked:
+                checked.setChecked(False)
+
+    def _apply_changed(self):
+        ok = 0
+        failed = []
+        for name, row in self._rows.items():
+            try:
+                if np.apply_parameter(self._card["key"], name, row.get_value()):
+                    ok += 1
+                else:
+                    failed.append(name)
+            except Exception as e:
+                print(f"[nvidia_tab] {name}: {e}")
+                failed.append(name)
+
+        if ok and not failed:
+            self.lbl_status.setText(f"✅ Применено параметров: {ok}")
+        elif ok:
+            self.lbl_status.setText(
+                f"⚠ Применено {ok}, с ошибкой {len(failed)}: "
+                + ", ".join(failed[:3]))
+        else:
+            self.lbl_status.setText("❌ Не удалось применить — нужны права админа")
+            QMessageBox.warning(
+                self, "Нет прав",
+                "Не удалось записать параметры.\n\n"
+                "Эти настройки живут в HKLM — запусти Lumen "
+                "от имени администратора.")
+            return
+
+        if np.needs_reboot():
+            self.lbl_status.setText(
+                self.lbl_status.text() +
+                "   ★ часть настроек — нажми «Перезапустить драйвер»")
+
+    def _apply_preset(self, preset_id, preset):
+        if preset.get("clear"):
+            res = np.apply_preset(preset_id, self._card["key"])
+            self.refresh()
+            self.lbl_status.setText("✅ " + res["msg"])
+            return
+
+        res = np.apply_preset(preset_id, self._card["key"])
+        self.refresh()
+
+        msg = res["msg"]
+        if res.get("failed"):
+            msg += "\n\nНе применились: " + ", ".join(res["failed"][:5])
+            msg += "\n\nЧаще всего нужны права администратора."
+            QMessageBox.information(self, "Пресет применён частично", msg)
+        self.lbl_status.setText("✅ " + msg + "   ★ перезапусти драйвер")
+
+    def _restart_driver(self):
+        reply = QMessageBox.question(
+            self, "Перезапустить видеодрайвер?",
+            "Экран моргнёт на пару секунд.\n\n"
+            "Настройки с пометкой ★ вступят в силу.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        self.lbl_status.setText("Перезапускаю драйвер...")
+        ok = np.restart_driver()
+        if ok:
+            self.lbl_status.setText("✅ Драйвер перезапущен, настройки активны")
+        else:
+            self.lbl_status.setText("⚠ Не удалось. Перезагрузи компьютер.")
+            QMessageBox.information(
+                self, "Перезагрузка драйвера",
+                "Автоматически не получилось.\n\n"
+                "Перезагрузи компьютер — настройки применятся сами.")
+
+    def _reset(self):
+        reply = QMessageBox.question(
+            self, "Вернуть заводские настройки?",
+            "Все параметры NVIDIA, которые ты менял, будут удалены.\n\n"
+            "Драйвер вернёт значения по умолчанию.\n\n"
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        res = np.reset_all(self._card["key"])
+        self.refresh()
+        self.lbl_status.setText("✅ " + res["msg"])
+        QMessageBox.information(self, "Готово", res["msg"] +
+                                "\n\nПерезапусти драйвер для полного эффекта.")
+
+    def refresh(self):
+        """Перечитывает значения с карты."""
+        if not self._card:
+            return
+        for name, row in self._rows.items():
+            try:
+                cur = np.reg.get_value(
+                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
+                row.set_from(cur)
+            except Exception:
+                pass

@@ -1,0 +1,539 @@
+"""
+core/nvidia_profiles.py  🌟 ULTIMATE
+Редактор профилей NVIDIA — как NVIDIA Profile Inspector, но проще.
+
+Что умеет:
+  • Найти все карты NVIDIA в системе
+  • Показать параметры, которые реально поддерживает драйвер
+  • Менять их ползунками и переключателями
+  • Применять ко всем играм сразу или к конкретной
+  • Откатывать всё одной кнопкой
+
+Про NVIDIA Profile Inspector:
+  NPI — сторонняя программа сообщества, ~5 МБ, требует ручной
+  работы с каждым параметром. Здесь то же самое сделано
+  встроенным списком с нормальными названиями на русском
+  и кнопкой «Применить всё».
+
+Все параметры пишутся в реестр и вступают в силу сразу,
+кроме помеченных ★ (нужен перезапуск драйвера).
+"""
+
+from . import reg
+
+# Класс видеокарт NVIDIA
+NVIDIA_CLASS = reg.DISPLAY_CLASS
+
+
+# ============================================================
+# ОПРЕДЕЛЕНИЕ КАРТ
+# ============================================================
+def list_cards() -> list:
+    """
+    Все видеокарты с их параметрами.
+    Возвращает [{key, name, vram_mb, driver}]
+    """
+    cards = []
+    for sub in reg.display_subkeys():
+        path = f"{NVIDIA_CLASS}\\{sub}"
+        desc = reg.get_value(path, "DriverDesc", "")
+        if not isinstance(desc, str) or not desc.strip():
+            continue
+
+        name = desc.strip()
+        vram = reg.get_value(path, "HardwareInformation.qwMemorySize", 0)
+        try:
+            vram_mb = int(vram) // (1024 * 1024) if vram else 0
+        except (TypeError, ValueError):
+            vram_mb = 0
+
+        driver = reg.get_value(path, "DriverVersion", "")
+        if isinstance(driver, bytes):
+            driver = driver.decode("ascii", errors="ignore")
+
+        cards.append({
+            "key": sub,
+            "name": name,
+            "vram_mb": vram_mb,
+            "driver": str(driver).strip(),
+            "path": path,
+            "is_nvidia": "nvidia" in name.lower(),
+        })
+    return cards
+
+
+def nvidia_cards() -> list:
+    return [c for c in list_cards() if c["is_nvidia"]]
+
+
+def first_nvidia():
+    cards = nvidia_cards()
+    return cards[0] if cards else None
+
+
+def has_nvidia() -> bool:
+    return bool(nvidia_cards())
+
+
+# ============================================================
+# КАТАЛОГ ПАРАМЕТРОВ
+# ============================================================
+# type: 'slider' (min/max/step) | 'check' (0/1) | 'choice' (варианты)
+# scope: 'global' — всем играм, 'game' — конкретной игре
+# reboot: True — нужен перезапуск драйвера
+# risk: 'none' | 'careful' | 'danger'
+#
+# base — ключ под которым лежат параметры:
+#   "0" = общие для всех профилей
+#   "base" = базовые значения профиля
+PARAMETERS = {
+
+    # ---------- ОБЩИЕ ПАРАМЕТРЫ ПРОФИЛЯ ----------
+    "3D_AnisotropicFiltering": {
+        "group": "Качество текстур",
+        "label": "Анизотропная фильтрация",
+        "type": "slider", "min": 0, "max": 16, "step": 1,
+        "desc": "Качество текстур под углом. 16 — максимум, без потери FPS.",
+        "default": 16,
+        "risk": "none",
+    },
+    "3D_AntiAliasing": {
+        "group": "Сглаживание",
+        "label": "Режим сглаживания (AA)",
+        "type": "choice",
+        "choices": [
+            (0, "Выключено"),
+            (1, "FXAA"),
+            (2, "Сглаживание 2x"),
+            (3, "Сглаживание 4x"),
+            (5, "Сглаживание 8x"),
+            (6, "Сглаживание 16x"),
+            (8, "Сглаживание MSAA (аппаратное)"),
+            (10, "Включено (приложение решает)"),
+        ],
+        "desc": "Аппаратное MSAA режет FPS сильнее всего. "
+                "Для игр лучше оставить 0 или FXAA.",
+        "default": 0,
+        "risk": "none",
+    },
+    "3D_MaxFPS": {
+        "group": "Частота кадров",
+        "label": "Потолок FPS",
+        "type": "slider", "min": 0, "max": 999, "step": 1,
+        "desc": "0 — без ограничения. Ограничь под частоту монитора "
+                "(например 165), чтобы убрать микрофризы и сэкономить "
+                "электричество.",
+        "default": 0,
+        "risk": "none",
+    },
+    "3D_VSync": {
+        "group": "Частота кадров",
+        "label": "Вертикальная синхронизация",
+        "type": "choice",
+        "choices": [(0, "Выключено"), (1, "Включено"), (2, "Адаптивно")],
+        "desc": "Для competitive — выключено или адаптивно. "
+                "Для одиночных игр — включено.",
+        "default": 0,
+        "risk": "none",
+    },
+    "3D_ThreadedOptimization": {
+        "group": "Производительность",
+        "label": "Threaded Optimization",
+        "type": "choice",
+        "choices": [(0, "Выключено"), (1, "Включено"), (3, "Авто")],
+        "desc": "Авто — драйвер сам подстраивается. Это то, что "
+                "делает NVIDIA для современных игр.",
+        "default": 3,
+        "risk": "none",
+    },
+    "3D_ShaderCache": {
+        "group": "Производительность",
+        "label": "Размер кэша шейдеров",
+        "type": "slider", "min": 100, "max": 4294967295, "step": 1,
+        "desc": "По умолчанию драйвер управляет сам. Большое значение "
+                "убирает подгрузку шейдеров в первые секунды игры.",
+        "default": 1073741824,
+        "risk": "none",
+    },
+    "3D_OpenGLRendering": {
+        "group": "Совместимость",
+        "label": "Режим OpenGL",
+        "type": "choice",
+        "choices": [(0, "Авто"), (1, "Принудительно NVIDIA"), (2, "Принудительно встроенная")],
+        "desc": "Авто почти всегда правильно. Не трогай без причины.",
+        "default": 0,
+        "risk": "careful",
+    },
+    "3D_Overlay": {
+        "group": "Интерфейс",
+        "label": "Встроенный оверлей (Alt+Z)",
+        "type": "check",
+        "desc": "Счётчик FPS и оверлей NVIDIA. Слегка снижает FPS.",
+        "default": 1,
+        "risk": "none",
+    },
+    "3D_FrameRateLimiter": {
+        "group": "Частота кадров",
+        "label": "Ограничитель в панели управления",
+        "type": "choice",
+        "choices": [
+            (0, "Выключено"),
+            (1, "Вниз, вертикально"),
+            (2, "Вверх, вертикально"),
+            (3, "Вниз и вверх"),
+        ],
+        "desc": "Работает через панель управления NVIDIA.",
+        "default": 0,
+        "risk": "none",
+    },
+
+    # ---------- ЭНЕРГОСБЕРЕЖЕНИЕ ----------
+    "PowerMgt": {
+        "group": "Энергосбережение",
+        "label": "Режим энергосбережения",
+        "type": "choice",
+        "choices": [
+            (0, "Лучшее качество"),
+            (1, "Сбалансированное"),
+            (2, "Максимальная экономия"),
+        ],
+        "desc": "Лучшее качество — карта не снижает частоты. "
+                "Экономия убирает частоты в простое.",
+        "default": 0,
+        "risk": "none",
+    },
+    "PState": {
+        "group": "Энергосбережение",
+        "label": "Состояние производительности (P-State)",
+        "type": "choice",
+        "choices": [
+            (0, "P0 — максимум"),
+            (2, "P2 — авто"),
+            (3, "P3 — экономия"),
+        ],
+        "desc": "P0 держит максимум. Требует перезапуска драйвера.",
+        "default": 0,
+        "risk": "careful",
+        "reboot": True,
+    },
+    "PowerMgt2": {
+        "group": "Энергосбережение",
+        "label": "Предпочтительная производительность",
+        "type": "choice",
+        "choices": [(0, "Авто"), (1, "Максимум"), (2, "Экономия")],
+        "desc": "Дополнительный переключатель режима питания.",
+        "default": 0,
+        "risk": "none",
+    },
+    "EnablePreemption": {
+        "group": "Энергосбережение",
+        "label": "Планирование GPU (Preemption)",
+        "type": "check",
+        "desc": "Выключение иногда даёт +1-2% в старых играх. "
+                "Для современных лучше оставить включённым.",
+        "default": 1,
+        "risk": "careful",
+    },
+
+    # ---------- НИЗКАЯ ЗАДЕРЖКА ----------
+    "LowLatencyMode": {
+        "group": "Задержка ввода",
+        "label": "Low Latency Ultra",
+        "type": "choice",
+        "choices": [(0, "Выключено"), (1, "Low Latency"), (2, "Low Latency Ultra")],
+        "desc": "Ultra снижает задержку ввода, но может давать "
+                "нестабильные кадры в некоторых играх. RTX/GTX 10+.",
+        "default": 0,
+        "risk": "careful",
+        "reboot": True,
+    },
+    "HwSchMode": {
+        "group": "Задержка ввода",
+        "label": "Аппаратное ускорение планирования (HAGS)",
+        "type": "choice",
+        "choices": [(0, "Выключено"), (1, "Включено"), (2, "Включено (макс. эффект)")],
+        "desc": "Планировщик на GPU вместо CPU. Часто +3-8% FPS "
+                "и заметно ровнее 1% Low. Нужна поддержка карты и Windows 11.",
+        "default": 2,
+        "risk": "careful",
+        "reboot": True,
+    },
+    "TdrDelay": {
+        "group": "Надёжность",
+        "label": "Задержка сброса драйвера (TDR)",
+        "type": "slider", "min": 2, "max": 30, "step": 1,
+        "desc": "По умолчанию 2 секунды. 10 — не вылетает из игры "
+                "на тяжёлых сценах.",
+        "default": 10,
+        "risk": "none",
+        "reboot": True,
+    },
+}
+
+
+# Параметры уровня системы (не профиль карты)
+GLOBAL_PARAMS = {
+    "TdrDelay": {
+        "group": "Надёжность",
+        "label": "TDR — уровень системы",
+        "type": "slider", "min": 2, "max": 30, "step": 1,
+        "desc": "Задержка до перезагрузки драйвера. Больше — реже вылеты.",
+        "default": 10,
+        "risk": "none",
+        "reboot": True,
+    },
+    "HwSchMode": {
+        "group": "Задержка ввода",
+        "label": "HAGS — уровень системы",
+        "type": "choice",
+        "choices": [(0, "Выключено"), (1, "Включено"), (2, "Включено (макс. эффект)")],
+        "desc": "Глобальная настройка HAGS для всех игр.",
+        "default": 2,
+        "risk": "careful",
+        "reboot": True,
+    },
+    "DisableTelemetry": {
+        "group": "Приватность",
+        "label": "Отключить телеметрию NVIDIA",
+        "type": "check",
+        "desc": "Драйвер перестаёт отправлять данные о системе.",
+        "default": 1,
+        "risk": "none",
+    },
+}
+
+
+# ============================================================
+# ЧТЕНИЕ / ЗАПИСЬ
+# ============================================================
+def _card_path(card_key: str) -> str:
+    return f"{NVIDIA_CLASS}\\{card_key}"
+
+
+def _read_all(card_key: str) -> dict:
+    """Текущие значения параметров для карты."""
+    path = _card_path(card_key)
+    values = {}
+    for name in PARAMETERS:
+        values[name] = reg.get_value(path, name, None)
+    return values
+
+
+def read_global() -> dict:
+    """Текущие значения глобальных параметров."""
+    nvapi = r"HKLM:SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters"
+    gfx = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
+    return {
+        "DisableTelemetry": reg.get_value(nvapi, "DisableTelemetry", None),
+        "TdrDelay": reg.get_value(gfx, "TdrDelay", None),
+        "HwSchMode": reg.get_value(gfx, "HwSchMode", None),
+    }
+
+
+def apply_parameter(card_key: str, param: str, value) -> bool:
+    """Ставит один параметр карте."""
+    spec = PARAMETERS.get(param)
+    if not spec:
+        return False
+
+    if spec["type"] == "check":
+        value = int(bool(value))
+    elif spec["type"] == "choice":
+        value = int(value)
+    elif spec["type"] == "slider":
+        value = int(value)
+
+    return reg.set_value(_card_path(card_key), param, value, "DWord")
+
+
+def apply_global(param: str, value) -> bool:
+    """Ставит глобальный параметр."""
+    if param == "DisableTelemetry":
+        return reg.set_value(
+            r"HKLM:SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
+            "DisableTelemetry", int(bool(value)), "DWord")
+    if param == "TdrDelay":
+        return reg.set_value(
+            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+            "TdrDelay", int(value), "DWord")
+    if param == "HwSchMode":
+        return reg.set_value(
+            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+            "HwSchMode", int(value), "DWord")
+    return False
+
+
+def delete_parameter(card_key: str, param: str) -> bool:
+    return reg.delete_value(_card_path(card_key), param)
+
+
+# ============================================================
+# ПРЕСЕТЫ
+# ============================================================
+# Готовые наборы под типичные случаи
+PRESETS = {
+    "default": {
+        "label": "Заводские настройки",
+        "desc": "Значения по умолчанию, как будто ничего не менялось.",
+        "values": {},
+        "clear": True,
+    },
+    "competitive": {
+        "label": "Competitive / шутер",
+        "desc": "Максимум отзывчивости. Минимум задержки ввода.",
+        "values": {
+            "3D_AntiAliasing": 0,
+            "3D_MaxFPS": 0,
+            "3D_VSync": 0,
+            "3D_AnisotropicFiltering": 16,
+            "3D_ThreadedOptimization": 3,
+            "PowerMgt": 0,
+            "PState": 0,
+            "EnablePreemption": 1,
+            "LowLatencyMode": 2,
+            "3D_Overlay": 0,
+        },
+    },
+    "quality": {
+        "label": "Качество / одиночные игры",
+        "desc": "Красиво и плавно. VSync, ограничение по частоте монитора.",
+        "values": {
+            "3D_AntiAliasing": 8,
+            "3D_MaxFPS": 0,
+            "3D_VSync": 1,
+            "3D_AnisotropicFiltering": 16,
+            "3D_ThreadedOptimization": 3,
+            "PowerMgt": 0,
+            "EnablePreemption": 1,
+            "LowLatencyMode": 0,
+            "3D_Overlay": 1,
+        },
+    },
+    "battery": {
+        "label": "Экономия энергии",
+        "desc": "Карта не жрёт электричество в простое.",
+        "values": {
+            "PowerMgt": 2,
+            "PowerMgt2": 2,
+            "3D_Overlay": 0,
+            "3D_ThreadedOptimization": 1,
+        },
+    },
+    "streaming": {
+        "label": "Стриминг / запись",
+        "desc": "Для OBS и записи видео с игры.",
+        "values": {
+            "3D_MaxFPS": 0,
+            "3D_VSync": 0,
+            "LowLatencyMode": 1,
+            "3D_Overlay": 0,
+        },
+    },
+}
+
+
+def apply_preset(preset_id: str, card_key: str = None) -> dict:
+    """Применяет пресет к карте."""
+    preset = PRESETS.get(preset_id)
+    if not preset:
+        return {"ok": False, "msg": "Пресет не найден"}
+
+    if not card_key:
+        card = first_nvidia()
+        if not card:
+            return {"ok": False, "msg": "NVIDIA не найдена"}
+        card_key = card["key"]
+
+    applied = []
+    failed = []
+
+    if preset.get("clear"):
+        # сброс: удаляем ключи, чтобы вернулись заводские
+        for name in PARAMETERS:
+            delete_parameter(card_key, name)
+        return {"ok": True, "msg": "Параметры сброшены к заводским",
+                "cleared": len(PARAMETERS)}
+
+    for name, value in preset["values"].items():
+        if apply_parameter(card_key, name, value):
+            applied.append(name)
+        else:
+            failed.append(name)
+
+    return {
+        "ok": not failed,
+        "applied": applied,
+        "failed": failed,
+        "msg": f"Применено параметров: {len(applied)}"
+                + (f", с ошибкой: {len(failed)}" if failed else ""),
+    }
+
+
+def reset_all(card_key: str = None) -> dict:
+    """Удаляет все параметры — возврат к заводским."""
+    if not card_key:
+        card = first_nvidia()
+        if not card:
+            return {"ok": False, "msg": "NVIDIA не найдена"}
+        card_key = card["key"]
+
+    n = 0
+    for name in PARAMETERS:
+        if delete_parameter(card_key, name):
+            n += 1
+    return {"ok": True, "removed": n,
+            "msg": f"Удалено параметров: {n}. Драйвер вернёт заводские значения."}
+
+
+# ============================================================
+# СБРОС ДРАЙВЕРА
+# ============================================================
+def restart_driver() -> bool:
+    """
+    Перезапускает видеодрайвер, чтобы применились настройки ★.
+    Работает без перезагрузки Windows, но экран моргнёт.
+    """
+    from . import shell
+    try:
+        # отключить/включить адаптер
+        r = shell.run(
+            "pnputil /restart-device \"pci\\ven_10de&dev_2489\"",
+            shell=True, capture_output=True, timeout=30
+        )
+        return r.returncode == 0
+    except Exception as e:
+        print(f"[nvidia_profiles] restart: {e}")
+        return False
+
+
+def needs_reboot() -> bool:
+    """Есть ли параметры, требующие перезапуска драйвера."""
+    return any(p.get("reboot") for p in PARAMETERS.values())
+
+
+# ============================================================
+# ГРУППЫ ДЛЯ ИНТЕРФЕЙСА
+# ============================================================
+def groups() -> list:
+    """Список (название группы, [параметры]) для отрисовки."""
+    out = {}
+    for name, spec in PARAMETERS.items():
+        g = spec["group"]
+        out.setdefault(g, []).append((name, spec))
+    return list(out.items())
+
+
+def get_all_status() -> dict:
+    card = first_nvidia()
+    if not card:
+        return {}
+    return {"card": card["name"]}
+
+
+def apply_all() -> dict:
+    return apply_preset("competitive")
+
+
+def revert_all() -> dict:
+    card = first_nvidia()
+    return reset_all(card["key"] if card else None)

@@ -34,6 +34,7 @@ from .tab_bloat import BloatTab
 from .tab_launch_tweaks import LaunchTweaksTab
 from .tab_danger import DangerTab
 from .tab_ultimate import UltimateTab
+from .tab_nvidia import NvidiaTab
 
 from .quick_optimize import QuickOptimizePanel
 from .master_dialog import MasterDialog
@@ -116,6 +117,8 @@ class MainWindow(QMainWindow):
         self.tabs.addWidget(DangerTab())         # 17
         self.ultimate_tab = UltimateTab()        # 18
         self.tabs.addWidget(self.ultimate_tab)
+        self.nvidia_tab = NvidiaTab()            # 19
+        self.tabs.addWidget(self.nvidia_tab)
 
     def _on_compact_changed(self, state: bool):
         set_compact(state)

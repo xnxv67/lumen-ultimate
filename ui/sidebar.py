@@ -195,6 +195,7 @@ class Sidebar(QFrame):
             ]),
             ("🌟", "Ultimate", [
                 ("🌟", "Ultimate", 18),
+                ("🎛", "Профили NVIDIA", 19),
             ]),
         ]
 
