@@ -118,7 +118,24 @@ class ParamRow(QFrame):
         # --- контрол: узкий, справа от названия ---
         ctype = spec["type"]
 
-        if ctype == "slider":
+        # ⚠ Ползунки убраны — как в NVIDIA Panel Inspector там список.
+        # Ставить ползунком «16» или тем более «4 294 967 295»
+        # неудобно и легко ошибиться. Если у параметра задан
+        # slider_to_choices, рисуем выпадающий список с понятными
+        # названиями вместо цифр.
+        choices = spec.get("slider_to_choices")
+
+        if ctype == "slider" and choices:
+            self.control = QComboBox()
+            self.combo = self.control
+            for val, label in choices:
+                self.combo.addItem(label, val)
+            self.combo.setFixedWidth(240)
+            self.combo.currentIndexChanged.connect(self._on_choice)
+            v.addWidget(self.control)
+            self._slider_vals = []
+
+        elif ctype == "slider":
             self.control = QSlider(Qt.Orientation.Horizontal)
             self.slider = self.control
             self.slider.setMinimum(spec["min"])
@@ -148,11 +165,6 @@ class ParamRow(QFrame):
             self.combo.setFixedWidth(280)
             self.combo.currentIndexChanged.connect(self._on_choice)
             v.addWidget(self.control)
-            self.combo.setFixedWidth(280)
-            row = QHBoxLayout()
-            row.addWidget(self.combo)
-            row.addStretch()
-            v.addLayout(row)
 
         elif ctype == "check":
             self.control = ToggleSwitch()
@@ -193,7 +205,12 @@ class ParamRow(QFrame):
                             else value)
 
         self.control.blockSignals(True)
-        if self._spec["type"] == "slider":
+        # ⚠ Параметры с slider_to_choices рисуются как выпадающий
+        # список, а не ползунок. Здесь нужно проверять наличие
+        # контрола, а не тип из спецификации — иначе падает
+        # self.slider у тех, у кого уже QComboBox.
+        if self._spec["type"] == "slider" and \
+                not self._spec.get("slider_to_choices"):
             v = self._spec["default"] if value is None else value
             if self._spec["max"] > 10000:
                 pos = 0
@@ -204,7 +221,7 @@ class ParamRow(QFrame):
             else:
                 self.slider.setValue(int(v))
             self._update_label(v)
-        elif self._spec["type"] == "choice":
+        elif hasattr(self, "combo"):
             v = self._spec["default"] if value is None else int(value)
             idx = self.combo.findData(int(v))
             self.combo.setCurrentIndex(idx if idx >= 0 else 0)
@@ -217,14 +234,16 @@ class ParamRow(QFrame):
         self._apply_state_style()
 
     def get_value(self):
-        if self._spec["type"] == "slider":
-            return self.current_value()
-        if self._spec["type"] == "choice":
+        # ⚠ Параметры со slider_to_choices — это списки, не ползунки.
+        # Проверяем наличие combo, а не тип из спецификации.
+        if hasattr(self, "combo"):
             return self.combo.currentData()
+        if hasattr(self, "slider"):
+            return self.current_value()
         return self.chk.isChecked()
 
     def current_value(self) -> int:
-        """Реальное значение для слайдера с нелинейной шкалой."""
+        """Реальное значение для ползунка с нелинейной шкалой."""
         if self._spec["max"] > 10000:
             idx = self.slider.value()
             if idx < len(self._slider_vals):
@@ -240,27 +259,29 @@ class ParamRow(QFrame):
             «по умолчанию»     — если мы ничего не меняли
             «значение»         — если значение выставлено
 
-        Без слов «карта сама», «мы поставили» и прочих — они только
-        путали. Человеку нужно знать одно: стоит ли тут значение или
-        нет, и какое именно.
+        ⚠ Для параметров со списком показываем выбранный текст
+        («16x — максимум»), а не голое число: так сразу видно смысл.
         """
         if getattr(self, "_is_default", False) and \
                 not getattr(self, "_touched", False):
             self.lbl_value.setText("по умолчанию")
             return
 
-        t = self._spec["type"]
-        if t == "slider":
-            if self._spec["max"] > 10000:
-                gb = value / (1024 ** 3)
-                self.lbl_value.setText(f"{gb:.1f} ГБ" if gb >= 1 else f"{value}")
-            else:
-                self.lbl_value.setText(str(value))
-        elif t == "choice":
-            idx = self.combo.findData(int(value))
-            self.lbl_value.setText(self.combo.itemText(idx) if idx >= 0 else "")
-        elif t == "check":
+        if hasattr(self, "combo"):
+            idx = self.combo.currentIndex()
+            self.lbl_value.setText(self.combo.itemText(idx)
+                                   if idx >= 0 else "")
+            return
+
+        if hasattr(self, "chk"):
             self.lbl_value.setText("вкл" if self.chk.isChecked() else "выкл")
+            return
+
+        if self._spec["max"] > 10000:
+            gb = value / (1024 ** 3)
+            self.lbl_value.setText(f"{gb:.1f} ГБ" if gb >= 1 else f"{value}")
+        else:
+            self.lbl_value.setText(str(value))
 
     def _apply_state_style(self):
         """
