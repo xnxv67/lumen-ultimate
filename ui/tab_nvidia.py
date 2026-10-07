@@ -765,7 +765,17 @@ class NvidiaTab(QWidget):
         failed = []
         for name, row in self._rows.items():
             try:
-                if np.apply_parameter(self._card["key"], name, row.get_value()):
+                # ⚠ Раньше все параметры шли в apply_parameter, который
+                # пишет в ветку карты. Но HAGS, TdrDelay и телеметрия
+                # — системные настройки, им нужен apply_global, иначе
+                # они молча уходили не туда и не применялись.
+                if name in np.GLOBAL_PARAMS:
+                    good = np.apply_global(name, row.get_value())
+                else:
+                    good = np.apply_parameter(
+                        self._card["key"], name, row.get_value())
+
+                if good:
                     ok += 1
                 else:
                     failed.append(name)

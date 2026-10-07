@@ -476,21 +476,6 @@ PARAMETERS = {
         "default": 0,
         "risk": "none",
     },
-    "3D_ShaderCache2": {
-        "fps": "up",
-        "group": "Производительность",
-        "label": "Кэш шейдеров (тот же, что сверху)",
-        "type": "slider", "min": 100, "max": 4294967295, "step": 1,
-        "slider_to_choices": [
-            (1073741824, "1 ГБ — хватит"),
-            (2147483648, "2 ГБ"),
-            (4294967295, "Без ограничения — драйвер сам"),
-        ],
-        "desc": "Дубликат параметра «Размер кэша шейдеров» — в NVIDIA он "
-                "тоже есть. Оставь максимум.",
-        "default": 1073741824,
-        "risk": "none",
-    },
 }
 
 
@@ -534,12 +519,46 @@ def _card_path(card_key: str) -> str:
 
 
 def _read_all(card_key: str) -> dict:
-    """Текущие значения параметров для карты."""
+    """
+    Текущие значения параметров.
+
+    ⚠ Раньше все параметры читались из ветки карты. Но HwSchMode
+    (HAGS), TdrDelay и DisableTelemetry — системные настройки, они
+    лежат в других ветках, и apply_global() пишет их именно туда.
+    Из-за этого вкладка показывала «по умолчанию» навсегда, даже
+    после успешного применения: значение записывалось в одно место,
+    а читалось из другого.
+
+    Теперь глобальные параметры читаются из своих веток.
+    """
     path = _card_path(card_key)
     values = {}
     for name in PARAMETERS:
-        values[name] = reg.get_value(path, name, None)
+        if name in GLOBAL_PARAMS:
+            values[name] = _read_global(name)
+        else:
+            values[name] = reg.get_value(path, name, None)
     return values
+
+
+def _read_global(param: str):
+    """Читает глобальный параметр из его ветки."""
+    try:
+        if param == "DisableTelemetry":
+            return reg.get_value(
+                r"HKLM:SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
+                "DisableTelemetry", None)
+        if param == "TdrDelay":
+            return reg.get_value(
+                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+                "TdrDelay", None)
+        if param == "HwSchMode":
+            return reg.get_value(
+                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+                "HwSchMode", None)
+    except Exception:
+        return None
+    return None
 
 
 def read_global() -> dict:

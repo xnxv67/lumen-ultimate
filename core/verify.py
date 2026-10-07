@@ -110,6 +110,118 @@ def _laptop(hw_):
 
 
 # ============================================================
+# ПРАВИЛА: ПАРАМЕТРЫ NVIDIA БЕЗ ПРОВЕРКИ
+# ============================================================
+# Аудит покрытия показал 11 параметров NVIDIA без правила — они
+# попадали в список, но вердикт по ним не вычислялся, и интерфейс
+# показывал «не проверено» вместо честного ответа.
+#
+# Общий вывод для всех них: на FPS они не влияют. Это не отговорка,
+# а результат: такие параметры либо устарели, либо управляют тем,
+# что и так решает игра. Ставить их вручную незачем.
+
+
+@rule("3D_UseHardwareAA")
+def _r_hw_aa(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Обычно игра сама выбирает сглаживание. Вручную менять "
+            "незачем.", "")
+
+
+@rule("3D_MultiGPURendering")
+def _r_multi_gpu(hw_, spec):
+    if hw_["gpu"].get("count", 1) < 2:
+        return ("none",
+                "У тебя одна видеокарта — использовать все видеокарты "
+                "не из чего.", "")
+    return ("limited",
+            "С двумя картами можно включить, но FPS не вырастет: "
+            "игра сама распределяет нагрузку.", "визуально ровнее")
+
+
+@rule("3D_Deep3D")
+def _r_deep3d(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Технология устарела. На картах последних лет бесполезна "
+            "и может снижать FPS.", "")
+
+
+@rule("3D_MotionBlueReduction")
+def _r_mbr(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Размывает движение, чтобы оно выглядело плавнее. "
+            "Картинка становится хуже, FPS не меняется.", "")
+
+
+@rule("3D_PreferAniso")
+def _r_prefer_aniso(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Позволяет игре решать самой. Обычно правильнее "
+            "настройки анизотропной фильтрации выше.", "")
+
+
+@rule("3D_TextureFilteringQuality")
+def _r_tex_filter(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "«Низкое» ускоряет сцены, но мылит текстуры. В играх "
+            "разница незаметна.", "")
+
+
+@rule("3D_LodLevel")
+def _r_lod(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Влияет только на вид поверхностей сбоку. На FPS "
+            "не влияет.", "")
+
+
+@rule("3D_VertexCacheLevel")
+def _r_vertex_cache(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Параметр из 2000-х. Современным играм не нужен.", "")
+
+
+@rule("3D_NonPowerOfTwoTextures")
+def _r_npot(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Влияет на качество текстур нестандартного размера. "
+            "На FPS не влияет.", "")
+
+
+@rule("TdrLevel")
+def _r_tdr_level(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Помогает только против зависаний видеокарты. "
+            "Сам FPS не добавляет.", "")
+
+
+# ============================================================
 # ПРАВИЛА: НАСТРОЙКИ ПРОСТЫХ (tab_easy)
 # ============================================================
 @rule("power_max")
