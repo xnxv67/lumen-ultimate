@@ -145,29 +145,40 @@ class ParamRow(QFrame):
 
     # --- значение -> контрол ---
     def set_from(self, value):
+        """
+        Показывает текущее значение параметра.
+
+        ⚠ None означает «драйвер решает сам» — это НЕ то же самое,
+        что 0. Подставлять значение по умолчанию молча нельзя:
+        неотронутый параметр выглядел бы как изменённый, и
+        непонятно было бы, что вообще настроено. Поэтому такая
+        строка помечается отдельно — словом «штатно».
+        """
+        self._is_default = value is None
+
         self.control.blockSignals(True)
         if self._spec["type"] == "slider":
-            if value is None:
-                value = self._spec["default"]
+            v = self._spec["default"] if value is None else value
             if self._spec["max"] > 10000:
                 pos = 0
                 for i, val in enumerate(self._slider_vals):
-                    if val <= value:
+                    if val <= v:
                         pos = i
                 self.slider.setValue(pos)
             else:
-                self.slider.setValue(int(value))
-            self._update_label(int(value))
+                self.slider.setValue(int(v))
+            self._update_label(v)
         elif self._spec["type"] == "choice":
-            if value is None:
-                value = self._spec["default"]
-            idx = self.combo.findData(int(value))
+            v = self._spec["default"] if value is None else int(value)
+            idx = self.combo.findData(int(v))
             self.combo.setCurrentIndex(idx if idx >= 0 else 0)
-            self._update_label(int(value))
+            self._update_label(int(v))
         elif self._spec["type"] == "check":
             self.chk.setChecked(bool(value) if value is not None
                                 else bool(self._spec["default"]))
         self.control.blockSignals(False)
+
+        self._apply_state_style()
 
     def get_value(self):
         if self._spec["type"] == "slider":
