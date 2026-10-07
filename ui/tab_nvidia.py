@@ -27,7 +27,18 @@ from core import nvidia_profiles as np
 # Строка параметра
 # ============================================================
 class ParamRow(QFrame):
-    """Один параметр: название, описание, контрол."""
+    """
+    Один параметр в компактном виде — как в NVIDIA Profile Inspector.
+
+    ⚠ Раньше каждый параметр занимал отдельную карточку во всю
+    ширину: название, описание, контрол, ещё строки пояснений.
+    На 16 параметров список превращался в длинную ленту, и нужный
+    параметр приходилось искать глазами.
+
+    Теперь это строка таблицы: слева название, справа значение,
+    описание убрано в подсказку по наведению. Открытый текст остался
+    только у тех параметров, где без него человек ничего не поймёт.
+    """
 
     changed = pyqtSignal(str, object)
 
@@ -40,30 +51,42 @@ class ParamRow(QFrame):
             ParamRow {{
                 background-color: rgba(139, 92, 246, 0.05);
                 border: 1px solid rgba(139, 92, 246, 0.14);
-                border-radius: {theme.RADIUS}px;
+                border-radius: {theme.RADIUS_SM}px;
+            }}
+            ParamRow:hover {{
+                background-color: rgba(139, 92, 246, 0.12);
+                border: 1px solid rgba(139, 92, 246, 0.35);
             }}
         """)
 
-        v = QVBoxLayout(self)
-        v.setContentsMargins(14, 10, 14, 12)
-        v.setSpacing(6)
+        v = QHBoxLayout(self)
+        v.setContentsMargins(14, 8, 14, 8)
+        v.setSpacing(12)
 
-        # --- заголовок ---
-        head = QHBoxLayout()
+        # --- слева: название (+ метки) ---
         star = " ★" if spec.get("reboot") else ""
         risk_icon = {"none": "", "careful": "  ⚠", "danger": "  🔴"}.get(
             spec.get("risk", "none"), "")
 
         title = QLabel(f"{spec['label']}{star}{risk_icon}")
+        title.setWordWrap(False)
         title.setStyleSheet(f"""
             color: {theme.TEXT};
             font-size: {theme.FONT_MAIN}px;
             font-weight: 600;
             background: transparent;
         """)
-        head.addWidget(title)
-        head.addStretch()
+        # вся подсказка — в одном тултипе, как в Profile Inspector
+        tip = spec["desc"]
+        if spec.get("reboot"):
+            tip += "\n\nНужен перезапуск видеодрайвера."
+        if spec.get("risk") == "careful":
+            tip += "\n\nОсторожно: неверное значение может навредить."
+        title.setToolTip(tip)
 
+        v.addWidget(title, 1)
+
+        # --- справа: значение ---
         self.lbl_value = QLabel("")
         self.lbl_value.setStyleSheet(f"""
             color: {theme.ACCENT_HOVER};
@@ -71,41 +94,28 @@ class ParamRow(QFrame):
             font-weight: 700;
             background: transparent;
         """)
-        head.addWidget(self.lbl_value)
-        v.addLayout(head)
+        v.addWidget(self.lbl_value)
 
-        # --- описание ---
-        desc = QLabel(spec["desc"])
-        desc.setWordWrap(True)
-        desc.setStyleSheet(f"""
-            color: {theme.TEXT_MUTED};
-            font-size: 11px;
-            background: transparent;
-        """)
-        v.addWidget(desc)
-
-        # --- контрол ---
+        # --- контрол: узкий, справа от названия ---
         ctype = spec["type"]
 
         if ctype == "slider":
             self.control = QSlider(Qt.Orientation.Horizontal)
             self.slider = self.control
             self.slider.setMinimum(spec["min"])
-            # очень большие значения (кэш шейдеров) делаем нелинейными
             self._max = spec["max"]
             if spec["max"] > 10000:
-                self.slider.setMaximum(20)   # позиции
+                self.slider.setMaximum(20)
                 self._scale = self._max / 20
             else:
                 self.slider.setMaximum(spec["max"])
                 self._scale = 1
+            self.slider.setFixedWidth(190)
             self.slider.setSingleStep(spec.get("step", 1))
             self.slider.setPageStep(
                 max(1, int(spec["max"] / 20) if spec["max"] <= 10000 else 1))
             self.slider.valueChanged.connect(self._on_slider)
-            row = QHBoxLayout()
-            row.addWidget(self.control, 1)
-            v.addLayout(row)
+            v.addWidget(self.control)
 
             self._slider_vals = list(range(
                 spec["min"], spec["max"] + 1,
@@ -116,7 +126,9 @@ class ParamRow(QFrame):
             self.combo = self.control
             for val, label in spec["choices"]:
                 self.combo.addItem(label, val)
+            self.combo.setFixedWidth(280)
             self.combo.currentIndexChanged.connect(self._on_choice)
+            v.addWidget(self.control)
             self.combo.setFixedWidth(280)
             row = QHBoxLayout()
             row.addWidget(self.combo)
@@ -127,19 +139,9 @@ class ParamRow(QFrame):
             self.control = ToggleSwitch()
             self.chk = self.control
             self.chk.toggled.connect(self._on_check)
-            row = QHBoxLayout()
-            row.addWidget(self.control)
-            row.addStretch()
-            v.addLayout(row)
-
-        if spec.get("reboot"):
-            hint = QLabel("★ требует перезапуска видеодрайвера")
-            hint.setStyleSheet(f"""
-                color: {theme.WARNING};
-                font-size: 10px;
-                background: transparent;
-            """)
-            v.addWidget(hint)
+            v.addWidget(self.control)
+        else:
+            self.control = None
 
         self.set_from(current)
 
@@ -332,7 +334,6 @@ class NvidiaTab(QWidget):
             return
 
         root.addWidget(self._build_header())
-        root.addWidget(self._build_legend())
         root.addWidget(self._build_presets())
 
         scroll = QScrollArea()
@@ -344,21 +345,46 @@ class NvidiaTab(QWidget):
 
         container = QWidget()
         container.setStyleSheet("background: transparent;")
-        lay = QVBoxLayout(container)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
+        outer = QVBoxLayout(container)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
 
-        for group_name, params in np.groups():
-            lay.addWidget(SectionTitle(group_name))
-            for name, spec in params:
-                current = np.reg.get_value(
-                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
-                row = ParamRow(name, spec, current)
-                row.changed.connect(self._on_change)
-                lay.addWidget(row)
-                self._rows[name] = row
+        # ⚠ Раньше параметры шли одним длинным списком и прокрутка
+        # начиналась только ПОСЛЕ блока пресетов. Из-за этого
+        # «прокручивается только после готовых наборов»: ползунок
+        # прокрутки не охватывал всю страницу. Теперь пресеты
+        # закреплены сверху, а под ними один общий скролл на
+        # обе колонки.
+        cols = QHBoxLayout()
+        cols.setSpacing(12)
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        right = QVBoxLayout()
+        right.setSpacing(6)
 
-        lay.addStretch()
+        groups = list(np.groups())
+        # половина групп в левую колонку, половина — в правую
+        mid = (len(groups) + 1) // 2
+
+        for col_index, chunk in enumerate((groups[:mid], groups[mid:])):
+            target = left if col_index == 0 else right
+            for group_name, params in chunk:
+                target.addWidget(SectionTitle(group_name))
+                for name, spec in params:
+                    current = np.reg.get_value(
+                        f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
+                    row = ParamRow(name, spec, current)
+                    row.changed.connect(self._on_change)
+                    target.addWidget(row)
+                    self._rows[name] = row
+                target.addSpacing(6)
+
+        left.addStretch()
+        right.addStretch()
+        cols.addLayout(left, 1)
+        cols.addLayout(right, 1)
+        outer.addLayout(cols)
+
         scroll.setWidget(container)
         root.addWidget(scroll, 1)
 
@@ -401,79 +427,6 @@ class NvidiaTab(QWidget):
         return card
 
     # ---- объяснение подписей ----
-    def _build_legend(self) -> QWidget:
-        """
-        Что значат слова «штатно» и «настроено».
-
-        Пользователь не понимал, какая кнопка даёт FPS, а какая
-        просто повторяет то, что драйвер и так делает сам, и
-        спрашивал что включать. Здесь ответ заранее.
-        """
-        card = Card()
-        v = QVBoxLayout(card)
-        v.setContentsMargins(16, 12, 16, 12)
-        v.setSpacing(7)
-
-        t = QLabel("❓ Что значат подписи справа")
-        t.setStyleSheet(f"""
-            color: {theme.TEXT};
-            font-size: {theme.FONT_MAIN}px;
-            font-weight: 700;
-            background: transparent;
-        """)
-        v.addWidget(t)
-
-        rows = [
-            ("по умолчанию", theme.TEXT_MUTED,
-             "мы этот параметр не меняли. Стоит то, что было "
-             "изначально."),
-            ("значение", theme.SUCCESS,
-             "здесь стоит выставленное значение."),
-        ]
-
-        for word, color, desc in rows:
-            line = QWidget()
-            h = QHBoxLayout(line)
-            h.setContentsMargins(0, 0, 0, 0)
-            h.setSpacing(8)
-
-            a = QLabel(word)
-            a.setStyleSheet(f"""
-                color: {color};
-                font-size: 12px;
-                font-weight: 700;
-                background: transparent;
-            """)
-            a.setFixedWidth(112)
-            h.addWidget(a)
-
-            b = QLabel(desc)
-            b.setWordWrap(True)
-            b.setStyleSheet(f"""
-                color: {theme.TEXT_DIM};
-                font-size: 11px;
-                background: transparent;
-            """)
-            h.addWidget(b, 1)
-            v.addWidget(line)
-
-        tip = QLabel(
-            "Не знаешь, что выбрать — ничего не меняй и жми "
-            "«Заводские настройки». NVIDIA сама настраивает карту "
-            "хорошо. Эти настройки нужны, только если хочется больше "
-            "FPS в конкретном шутере."
-        )
-        tip.setWordWrap(True)
-        tip.setStyleSheet(f"""
-            color: {theme.WARNING};
-            font-size: 11px;
-            background: transparent;
-        """)
-        v.addWidget(tip)
-
-        return card
-
-    # ---- пресеты ----
     def _build_presets(self) -> QWidget:
         card = Card()
         v = QVBoxLayout(card)

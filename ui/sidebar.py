@@ -64,7 +64,11 @@ class SidebarGroup(QFrame):
         self._refresh_header_text()
 
     def _refresh_header_text(self):
-        arrow = "▾" if self._expanded else "▸"
+        # ⚠ Раньше стояли тонкие ▸ / ▾ (U+25B8 / U+25BE). На тёмной
+        # теме они почти не видны, и группа выглядела как обычная
+        # строка — было непонятно, что она раскрывается. Взяты
+        # закрашенные треугольники, которые читаются на любом фоне.
+        arrow = "▼" if self._expanded else "▶"
         self.header.setText(f"  {self._emoji}   {self._title}    {arrow}")
 
     def _update_header_style(self, active: bool):
