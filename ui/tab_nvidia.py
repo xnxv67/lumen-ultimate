@@ -554,14 +554,20 @@ class NvidiaTab(QWidget):
 
         for g, params in np.groups():
             n_up = sum(1 for _, s in params if s.get("fps") == "up")
-            mark = f"  ·  {n_up}" if n_up else ""
-            b = self._tree_button(f"{g}{mark}")
+            # ⚠ Категории, где нет ни одного полезного параметра,
+            # убраны из дерева. Пользователь прямо попросил убрать
+            # бесполезные настройки: «Редко нужно», «Качество текстур»
+            # и прочие только занимали место и мешали найти нужное.
+            if n_up == 0:
+                continue
+            b = self._tree_button(f"{g}  ·  {n_up}")
             b.clicked.connect(lambda _, k=g: self._pick(k))
             self._tree_buttons[g] = b
             v.addWidget(b)
 
         v.addStretch()
-        self._pick("all")
+        # По умолчанию открыт список полезных, а не все 28 параметров.
+        self._pick("use")
         return box
 
     def _tree_button(self, text: str) -> "LineButton":

@@ -4,7 +4,7 @@ ui/sidebar.py
 """
 
 from PyQt6.QtWidgets import (
-    QFrame, QVBoxLayout, QLabel, QPushButton,
+    QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QWidget, QSizePolicy
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QPropertyAnimation, QEasingCurve
@@ -35,7 +35,36 @@ class SidebarGroup(QFrame):
         self.header.setFixedHeight(34)
         self.header.clicked.connect(self.toggle)
         self._update_header_style(active=False)
-        root.addWidget(self.header)
+
+        # ⚠ Стрелка раньше была частью текста кнопки. Но текст
+        # не влезает в ширину сайдбара (для «Быстрые настройки»
+        # нужно 378 пикселей при ширине 229), и Qt просто обрезал
+        # конец строки вместе со стрелкой. Из-за этого у части групп
+        # стрелки не было видно вообще.
+        #
+        # Теперь стрелка — отдельная метка справа, она не обрезается
+        # никогда.
+        self.header_row = QWidget()
+        self.header_row.setFixedHeight(34)
+        self.header_row.setStyleSheet("background: transparent;")
+
+        hl = QHBoxLayout(self.header_row)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(0)
+        hl.addWidget(self.header, 1)
+
+        self.arrow = QLabel("▶")
+        self.arrow.setFixedWidth(22)
+        self.arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.arrow.setStyleSheet(f"""
+            color: {theme.TEXT_DIM};
+            font-size: 11px;
+            background: transparent;
+        """)
+        hl.addWidget(self.arrow)
+
+        self.header_row.mousePressEvent = self._on_row_press
+        root.addWidget(self.header_row)
 
         self.items_widget = QWidget()
         self.items_widget.setStyleSheet("background: transparent;")
@@ -64,12 +93,14 @@ class SidebarGroup(QFrame):
         self._refresh_header_text()
 
     def _refresh_header_text(self):
-        # ⚠ Раньше стояли тонкие ▸ / ▾ (U+25B8 / U+25BE). На тёмной
-        # теме они почти не видны, и группа выглядела как обычная
-        # строка — было непонятно, что она раскрывается. Взяты
-        # закрашенные треугольники, которые читаются на любом фоне.
-        arrow = "▼" if self._expanded else "▶"
-        self.header.setText(f"  {self._emoji}   {self._title}    {arrow}")
+        # Текст без стрелки — она живёт в отдельной метке справа,
+        # иначе обрезается по ширине сайдбара.
+        self.header.setText(f"  {self._emoji}   {self._title}")
+        self.arrow.setText("▼" if self._expanded else "▶")
+
+    def _on_row_press(self, event):
+        """Клик по самой стрелке тоже раскрывает группу."""
+        self.toggle()
 
     def _update_header_style(self, active: bool):
         if active or self._expanded:
