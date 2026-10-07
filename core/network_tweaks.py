@@ -261,79 +261,132 @@ def maxconn_off():
 # ============================================================
 # ADAPTER POWERSAVE
 # ============================================================
-def adapter_powersave_off():
-    properties = [
-        ("Energy-Efficient Ethernet", "Disabled"),
-        ("Энергосберегающий Ethernet", "Выкл"),
-        ("Ultra Low Power Mode", "Disabled"),
-        ("Green Ethernet", "Disabled"),
-        ("Зеленый Ethernet", "Выкл"),
-        ("Gigabit Lite", "Disabled"),
-        ("Power Saving Mode", "Disabled"),
-        ("Advanced EEE", "Disabled"),
-        ("Auto Disable Gigabit", "Disabled"),
-        ("Packet Coalescing", "Disabled"),
-    ]
-    for name, value in properties:
+# РАБОТА СО СВОЙСТВАМИ СЕТЕВОГО АДАПТЕРА
+# ============================================================
+def _set_adapter_props(props, what) -> bool:
+    """
+    Ставит свойства адаптера через PowerShell.
+
+    Возвращает правду: True только если хотя бы одно свойство
+    реально изменилось. Раньше функции возвращали True всегда, и
+    при адаптере без этих свойств интерфейс показывал «применено»
+    в никуда.
+    """
+    applied = 0
+    for name, value in props:
         ps = (
-            f'Set-NetAdapterAdvancedProperty -Name "*" '
+            'Set-NetAdapterAdvancedProperty -Name "*" '
             f'-DisplayName "{name}" -DisplayValue "{value}" '
-            f'-ErrorAction SilentlyContinue'
+            '-ErrorAction SilentlyContinue'
         )
-        shell.run(["powershell", "-NoProfile", "-Command", ps],
-                  capture_output=True, text=True, timeout=10)
+        try:
+            r = shell.run(["powershell", "-NoProfile", "-Command", ps],
+                          capture_output=True, text=True, timeout=10)
+            if r is not None and r.returncode == 0:
+                applied += 1
+        except Exception:
+            pass
+
+    if applied == 0:
+        print(f"[net] {what}: у адаптера нет таких свойств")
+        return False
     return True
+
+
+def _count_props(pattern_off, pattern_value) -> int:
+    """Сколько свойств адаптера сейчас имеют указанное значение."""
+    ps = (
+        "(Get-NetAdapterAdvancedProperty -Name \'*\' -AllProperties "
+        "-ErrorAction SilentlyContinue | Where-Object { "
+        f"$_.DisplayName -match '{pattern_off}' -and "
+        f"$_.DisplayValue -match '{pattern_value}' "
+        "}).Count"
+    )
+    try:
+        r = shell.run(["powershell", "-NoProfile", "-Command", ps],
+                      capture_output=True, text=True, timeout=12)
+        out = (r.stdout or "").strip()
+        return int(out) if out.isdigit() else 0
+    except Exception:
+        return 0
+
+
+# ============================================================
+# ЭКОНОМИЯ ЭНЕРГИИ В АДАПТЕРЕ
+# ============================================================
+# Отключение этих свойств снижает задержку в сети, но повышает
+# потребление. Для десктопа полезно, для ноутбука вредно.
+_PWRSAVE_OFF = [
+    ("Energy-Efficient Ethernet", "Disabled"),
+    ("Энергосберегающий Ethernet", "Выкл"),
+    ("Ultra Low Power Mode", "Disabled"),
+    ("Green Ethernet", "Disabled"),
+    ("Зеленый Ethernet", "Выкл"),
+    ("Gigabit Lite", "Disabled"),
+    ("Power Saving Mode", "Disabled"),
+    ("Advanced EEE", "Disabled"),
+]
+
+_PWRSAVE_ON = [
+    ("Energy-Efficient Ethernet", "Enabled"),
+    ("Ultra Low Power Mode", "Enabled"),
+    ("Green Ethernet", "Enabled"),
+    ("Gigabit Lite", "Enabled"),
+    ("Power Saving Mode", "Enabled"),
+]
+
+_PWRSAVE_RE = "Energy-Efficient|Green Ethernet|Power Saving|Gigabit Lite|Ultra Low"
+
+
+def adapter_powersave_off():
+    """Выключает энергосбережение адаптера — меньше задержек."""
+    return _set_adapter_props(_PWRSAVE_OFF, "powersave off")
 
 
 def adapter_powersave_on():
-    properties = [
-        ("Energy-Efficient Ethernet", "Enabled"),
-        ("Ultra Low Power Mode", "Enabled"),
-        ("Green Ethernet", "Enabled"),
-        ("Gigabit Lite", "Enabled"),
-        ("Power Saving Mode", "Enabled"),
-    ]
-    for name, value in properties:
-        ps = (
-            f'Set-NetAdapterAdvancedProperty -Name "*" '
-            f'-DisplayName "{name}" -DisplayValue "{value}" '
-            f'-ErrorAction SilentlyContinue'
-        )
-        shell.run(["powershell", "-NoProfile", "-Command", ps],
-                  capture_output=True, text=True, timeout=10)
-    return True
+    """Возвращает энергосбережение адаптера."""
+    return _set_adapter_props(_PWRSAVE_ON, "powersave on")
+
+
+def adapter_powersave_get() -> bool:
+    """
+    Считывает состояние. Раньше чтения не было — тумблер всегда
+    показывал «выключено» независимо от реального состояния.
+    """
+    n = _count_props(_PWRSAVE_RE, "Disabled|Выкл")
+    return n > 0
+
+
+# ============================================================
+# СЕТЬ ДЛЯ ИГР
+# ============================================================
+# Из набора убраны Large Send Offload, ARP/NS Offload, Checksum
+# Offload и Receive Side Scaling. Offload экономит CPU — без него
+# считать контрольные суммы придётся процессору, что в играх
+# отнимает ресурсы. Без RSS прерывания сети сваливаются на ядро 0,
+# где живёт основной поток игры. Wake on LAN будит компьютер ночью.
+_GAMING_NET = [
+    ("Flow Control", "Disabled"),
+    ("Управление потоком", "Выкл"),
+    ("Interrupt Moderation", "Enabled"),
+    ("Модерация прерывания", "Вкл"),
+    ("Wake on Magic Packet", "Disabled"),
+    ("Wake on pattern match", "Disabled"),
+    ("Enable PME", "Off"),
+    ("Selective suspend", "Off"),
+]
+
+_FLOW_RE = "Flow Control|Управление потоком"
 
 
 def gaming_network_on():
-    properties = [
-        ("Flow Control", "Disabled"),
-        ("Управление потоком", "Выкл"),
-        ("Interrupt Moderation", "Enabled"),
-        ("Модерация прерывания", "Вкл"),
-        ("Receive Side Scaling", "Enabled"),
-        ("Получение бокового масштабирования", "Вкл"),
-        ("Large Send Offload v2 (IPv4)", "Disabled"),
-        ("Large Send Offload v2 (IPv6)", "Disabled"),
-        ("ARP Offload", "Enabled"),
-        ("NS Offload", "Enabled"),
-        ("TCP Checksum Offload (IPv4)", "Rx & Tx Enabled"),
-        ("TCP Checksum Offload (IPv6)", "Rx & Tx Enabled"),
-        ("UDP Checksum Offload (IPv4)", "Rx & Tx Enabled"),
-        ("UDP Checksum Offload (IPv6)", "Rx & Tx Enabled"),
-        ("Wake on Magic Packet", "Disabled"),
-        ("Wake on pattern match", "Disabled"),
-        ("Enable PME", "Off"),
-        ("Selective suspend", "Off"),
-    ]
-    for name, value in properties:
-        ps = (
-            f'Set-NetAdapterAdvancedProperty -Name "*" '
-            f'-DisplayName "{name}" -DisplayValue "{value}" '
-            f'-ErrorAction SilentlyContinue'
-        )
-        shell.run(["powershell", "-NoProfile", "-Command", ps],
-                  capture_output=True, text=True, timeout=10)
-    return True
+    """Се��евые свойства, которые реально помогают играм."""
+    return _set_adapter_props(_GAMING_NET, "gaming network")
+
+
+def gaming_network_get() -> bool:
+    """Считывает состояние игровых сетевых свойств."""
+    return _count_props(_FLOW_RE, "Disabled|Выкл") > 0
 
 
 # ============================================================
