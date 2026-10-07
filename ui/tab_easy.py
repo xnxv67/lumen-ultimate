@@ -76,6 +76,27 @@ SIMPLE = {
         "safe": True,
         "reboot": True,
     },
+    # ⚠ Добавлено по просьбе: что ещё добавить, чтобы подняло FPS
+    # без риска. Парковка ядер — единственное из системных настроек,
+    # что реально даёт прирост: Windows не даёт ядрам уйти в спящий
+    # режим между кадрами. На Ryzen 5 7500F заметно.
+    #
+    # На ноутбуке сокращает батарею — проверка совместимости сама
+    # помечает такую машину как risky, и настройка гаснет.
+    "core_parking": {
+        "emoji": "⚙️",
+        "title": "Ядра не засыпают (парковка)",
+        "sub": "Процессор не уводит ядра в спящий режим между кадрами",
+        "gain": "+3–8% FPS в играх",
+        "gain_kind": "fps",
+        "kind": "perf",
+        "fn_on": "core_parking_off",
+        "fn_off": "core_parking_on",
+        "fn_check": "core_parking_get",
+        "safe": True,
+        "reboot": False,
+        "note": "На ноутбуке сильно сократит работу от батареи.",
+    },
     "tdr": {
         "emoji": "🛡",
         "title": "Не вылетать из игр",
@@ -180,6 +201,19 @@ def _read(spec: dict):
             return reg.get_value(GFX, "TdrDelay", None)
         return None
 
+    # ⚠ Настройки, которые живут не в реестре, а вызывают системные
+    # команды: парковка ядер, VRR, оконный режим. У них нет одного
+    # параметра в реестре — состояние спрашивается у модуля.
+    if kind == "perf":
+        try:
+            from core import performance_tweaks as _pt
+            fn = getattr(_pt, spec["fn_check"], None)
+            if fn is None:
+                return None
+            return bool(fn())
+        except Exception:
+            return None
+
     return None
 
 
@@ -198,6 +232,19 @@ def _write(spec: dict, value):
             return reg.set_value(GFX, "HwSchMode", int(value), "DWord")
         if spec["param"] == "TdrDelay":
             return reg.set_value(GFX, "TdrDelay", int(value), "DWord")
+        return False
+
+    # Системные команды вместо записи в реестр
+    if kind == "perf":
+        try:
+            from core import performance_tweaks as _pt
+            fn = getattr(_pt, spec["fn_on"] if value else spec["fn_off"], None)
+            if fn is None:
+                return False
+            return bool(fn())
+        except Exception as e:
+            print(f"[easy] {spec.get('title','')}: {e}")
+            return False
 
     return False
 
@@ -212,6 +259,17 @@ def _delete(spec: dict):
                                 spec["param"])
     if kind == "global":
         return reg.delete_value(GFX, spec["param"])
+
+    # У системных настроек «удаления» нет: откат — это отдельная
+    # команда (fn_off), которую вызывает _write со значением False.
+    if kind == "perf":
+        try:
+            from core import performance_tweaks as _pt
+            fn = getattr(_pt, spec["fn_off"], None)
+            return bool(fn()) if fn else False
+        except Exception:
+            return False
+
     return False
 
 
@@ -219,6 +277,14 @@ def _is_on(spec: dict) -> bool:
     v = _read(spec)
     if v is None:
         return False
+
+    # ⚠ У настроек типа perf состояние уже логическое (True/False) —
+    # сравнивать с числом нельзя. Раньше здесь стояло
+    # int(v) == int(spec["value"]), и любая такая настройка падала
+    # с KeyError на отсутствующем ключе 'value'.
+    if spec["kind"] == "perf":
+        return bool(v)
+
     try:
         return int(v) == int(spec["value"])
     except (TypeError, ValueError):
@@ -579,6 +645,12 @@ class EasyTab(QWidget):
         for key in ("power_max", "low_latency", "hags", "tdr"):
             lay.addWidget(self._add_row(lay, key))
 
+        # ⚠ Добавлено: парковка ядер — единственное, что реально
+        # поднимает FPS со стороны процессора. Раньше его можно было
+        # включить только вручную через консоль.
+        lay.addWidget(SectionTitle("Процессор — не даём ядрам засыпать"))
+        lay.addWidget(self._add_row(lay, "core_parking"))
+
         lay.addWidget(SectionTitle("Плавность"))
         for key in ("no_lag", "vsync_off"):
             lay.addWidget(self._add_row(lay, key))
@@ -771,6 +843,12 @@ class EasyTab(QWidget):
         for key in ("power_max", "low_latency", "hags", "tdr",
                     "no_lag", "textures"):
             spec = SIMPLE[key]
+            if key == "core_parking":
+                if _write(spec, True):
+                    done.append(spec["title"])
+                else:
+                    failed.append(spec["title"])
+                continue
             if _write(spec, spec["value"]):
                 done.append(spec["title"])
             else:
