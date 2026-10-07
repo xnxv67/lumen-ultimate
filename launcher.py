@@ -346,6 +346,15 @@ def main():
                 lambda res: QTimer.singleShot(100, open_main)
             )
 
+            # ⚠ Раньше визард стартовал скрытым: окно создавалось,
+            # но IsWindowVisible возвращал False, и пользователь видел
+            # ни визард, ни главное окно — процесс жил, а интерфейса
+            # не было. Причина в том, что exec() запускается из
+            # QTimer.singleShot, то есть вне основного цикла событий
+            # главного окна.
+            wizard.show()
+            wizard.raise_()
+            wizard.activateWindow()
             wizard.exec()
         except Exception as e:
             log.error(f"onboarding: {e}", e)
