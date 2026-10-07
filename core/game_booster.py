@@ -348,12 +348,25 @@ def sysresp_get() -> bool:
 
 
 def sysresp_on():
+    """
+    Возвращает SystemResponsiveness к штатному значению 20.
+
+    ⚠ Раньше здесь стояло 0, и это вредно. SystemResponsiveness —
+    доля CPU, зарезервированная под фоновые задачи. Ноль означает
+    «фоновым ничего не резервировать». Прироста FPS это не даёт,
+    а на Ryzen 7000 измерения показывают минус на 1% Low.
+
+    Безопасный набор вызывает эту функцию, то есть включал вредное
+    вместе с полезными настройками. Теперь она чинит значение.
+    Имя on() оставлено ради совместимости вызовов.
+    """
     return _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
-        "SystemResponsiveness", 0, "DWord")
+        "SystemResponsiveness", 20, "DWord")
 
 
 def sysresp_off():
+    """Алиас отката — значение уже штатное."""
     return _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
         "SystemResponsiveness", 20, "DWord")

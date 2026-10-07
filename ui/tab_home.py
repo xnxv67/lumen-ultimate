@@ -253,27 +253,82 @@ class HomeTab(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
+        # ⚠ Без прав администратора запись в HKLM невозможна.
+        # Раньше код пытался, молча получал отказ и показывал
+        # «Готово. Отключено: очередь прерываний». На самом деле
+        # ничего не изменилось — пользователь жал кнопку и снова.
+        if not safe_master.is_admin():
+            QMessageBox.warning(
+                self, "Нужны права администратора",
+                "Эти настройки живут в реестре Windows (HKLM), "
+                "а права на запись нет.\n\n"
+                "Поэтому отключить их из этого окна не получится — "
+                "Windows просто не даст.\n\n"
+                "Закрой Lumen и запусти от имени администратора:\n"
+                "правый клик по LumenUltimate.exe → "
+                "«Запуск от имени администратора».")
+            return
+
         fixed = []
+        failed = []
         try:
             from core import power_tweaks as pt
+
             if pt.dpc_get():
-                pt.dpc_on()
-                fixed.append("очередь прерываний")
+                if pt.dpc_on():
+                    # перечитываем: убеждаемся, что ключи реально ушли
+                    if not pt.dpc_get():
+                        fixed.append("очередь прерываний")
+                    else:
+                        failed.append("очередь прерываний")
+                else:
+                    failed.append("очередь прерываний")
+
             if pt.mmcss_get():
-                pt.mmcss_on()
-                fixed.append("приоритет потоков")
+                if pt.mmcss_on():
+                    if not pt.mmcss_get():
+                        fixed.append("приоритет потоков")
+                    else:
+                        failed.append("приоритет потоков")
+                else:
+                    failed.append("приоритет потоков")
+
+            # SystemResponsiveness = 0 — второй известный вредитель
+            from core import game_booster as gbf
+            if gbf.sysresp_get():
+                if gbf.sysresp_on():
+                    if not gbf.sysresp_get():
+                        fixed.append("системный приоритет")
+                    else:
+                        failed.append("системный приоритет")
+                else:
+                    failed.append("системный приоритет")
+
         except Exception as e:
             QMessageBox.warning(self, "Ошибка", str(e))
             return
 
         self._fill_dashboard()
 
-        if fixed:
+        if fixed and not failed:
             QMessageBox.information(
                 self, "Готово",
                 "Отключено: " + ", ".join(fixed) + "\n\n"
-                "Обычно нужно перезагрузить компьютер, чтобы "
-                "Windows перечитала настройки.")
+                "Нужна перезагрузка компьютера, чтобы Windows "
+                "перечитала настройки.")
+        elif fixed and failed:
+            QMessageBox.warning(
+                self, "Частично",
+                "Отключено: " + ", ".join(fixed) + "\n"
+                "Не удалось: " + ", ".join(failed) + "\n\n"
+                "Панель останется, пока эти настройки включены.")
+        elif failed:
+            QMessageBox.warning(
+                self, "Не получилось",
+                "Windows не дала изменить:\n"
+                + "\n".join(f"• {f}" for f in failed)
+                + "\n\nПопробуй запустить Lumen от имени "
+                  "администратора.")
         else:
             QMessageBox.information(
                 self, "Готово", "Вредных настроек не найдено.")

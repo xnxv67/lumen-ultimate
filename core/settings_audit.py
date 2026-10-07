@@ -56,6 +56,8 @@ WINDOWS_CHECKS = [
      lambda: power_tweaks.power_plan_get() == "ultimate", "want"),
     ("Очередь прерываний в порядке",
      lambda: not power_tweaks.dpc_get(), "fix"),
+    ("Системный приоритет в норме",
+     lambda: not game_booster.sysresp_get(), "fix"),
     ("Приоритет игровых потоков",
      lambda: power_tweaks.mmcss_get(), "want"),
     ("Убрано троттлинг фоновой сети",
@@ -80,6 +82,8 @@ WINDOWS_CHECKS = [
 NEEDS_FIX = {
     "Очередь прерываний в порядке": (
         "включён вредный твик DPC — он режет FPS на Ryzen"),
+    "Системный приоритет в норме": (
+        "SystemResponsiveness = 0 — отнимает ресурсы у игры"),
 }
 
 
