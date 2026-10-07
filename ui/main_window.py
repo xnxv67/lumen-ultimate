@@ -17,6 +17,7 @@ from core import config
 
 from .tab_launch import LaunchTab
 from .tab_processes import ProcessesTab
+from .tab_tweaks import TweaksTab
 from .tab_fps import FpsTab
 from .tab_ping import PingTab
 from .tab_interrupts import TabInterrupts
@@ -104,7 +105,15 @@ class MainWindow(QMainWindow):
         self.tabs.addWidget(self.home_tab)
         self.tabs.addWidget(LaunchTab())         # 1
         self.tabs.addWidget(ProcessesTab())      # 1
-        self.tabs.addWidget(FpsTab())            # 2
+        # ⚠ Новая вкладка твиков вместо простыни FpsTab.
+        # 96 настроек разложены по 6 группам с честным ответом,
+        # а не вывалены одним списком.
+        #
+        # Старая FpsTab остаётся в проекте: новая вкладка берёт
+        # оттуда метаданные (SECTIONS) и функции применения
+        # (APPLY_FUNC). Сам FpsTab в список вкладок не добавляется.
+        self.tweaks_tab = TweaksTab()
+        self.tabs.addWidget(self.tweaks_tab)   # 2
         self.tabs.addWidget(PingTab())           # 3
         self.tabs.addWidget(TabInterrupts())     # 4
         self.tabs.addWidget(SysInfoTab())        # 5
