@@ -50,7 +50,6 @@ GAMES = {
             "low_latency": True,
             "tdr_10s": True,
             "power_ultimate": True,
-            "dpc_off": True,
             "network_boost": True,
         },
     },
@@ -64,7 +63,6 @@ GAMES = {
             "low_latency": True,
             "tdr_10s": True,
             "power_ultimate": True,
-            "dpc_off": True,
             "network_boost": True,
         },
     },
@@ -125,7 +123,6 @@ GAMES = {
         "settings": {
             "gpu_p0": True,
             "power_ultimate": True,
-            "dpc_off": True,
         },
     },
     "fortnite": {
@@ -159,7 +156,6 @@ GAMES = {
             "gpu_p0": True,
             "low_latency": True,
             "power_ultimate": True,
-            "dpc_off": True,
         },
     },
 }
