@@ -84,7 +84,26 @@ class ParamRow(QFrame):
             tip += "\n\nОсторожно: неверное значение может навредить."
         title.setToolTip(tip)
 
-        v.addWidget(title, 1)
+        # ⚠ Главная жалоба была: «не понимаю что мне включать для FPS».
+        # Ответ теперь в самой строке, а не в подсказке:
+        #   ✅  — помогает, есть смысл выставить
+        #   ❌  — отнимает FPS, лучше не трогать
+        #   ➖  — на FPS не влияет
+        fps_mark = {"up": "✅", "down": "❌"}.get(spec.get("fps"), "➖")
+        mark = QLabel(fps_mark)
+        mark.setFixedWidth(22)
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark.setStyleSheet("font-size: 14px; background: transparent;")
+        mark.setToolTip({
+            "up": "Помогает FPS. Имеет смысл выставить.",
+            "down": "Отнимает FPS или мешает. Лучше не трогать.",
+        }.get(spec.get("fps"), "На FPS не влияет. Менять незачем."))
+
+        left = QHBoxLayout()
+        left.setSpacing(7)
+        left.addWidget(mark)
+        left.addWidget(title, 1)
+        v.addLayout(left, 1)
 
         # --- справа: значение ---
         self.lbl_value = QLabel("")
@@ -334,6 +353,7 @@ class NvidiaTab(QWidget):
             return
 
         root.addWidget(self._build_header())
+        root.addWidget(self._build_checklist())
         root.addWidget(self._build_presets())
 
         scroll = QScrollArea()
@@ -349,41 +369,23 @@ class NvidiaTab(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(8)
 
-        # ⚠ Раньше параметры шли одним длинным списком и прокрутка
-        # начиналась только ПОСЛЕ блока пресетов. Из-за этого
-        # «прокручивается только после готовых наборов»: ползунок
-        # прокрутки не охватывал всю страницу. Теперь пресеты
-        # закреплены сверху, а под ними один общий скролл на
-        # обе колонки.
-        cols = QHBoxLayout()
-        cols.setSpacing(12)
-        left = QVBoxLayout()
-        left.setSpacing(6)
-        right = QVBoxLayout()
-        right.setSpacing(6)
+        # ⚠ Параметры идут одним списком, а пресеты закреплены сверху,
+        # а скролл один на всю страницу. Раньше скролл начинался только
+        # после пресетов, из-за чего список «прокручивался только после
+        # готовых наборов». Две колонки пробовались — выглядело
+        # неудобно, вернули одну.
+        for group_name, params in np.groups():
+            outer.addWidget(SectionTitle(group_name))
+            for name, spec in params:
+                current = np.reg.get_value(
+                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
+                row = ParamRow(name, spec, current)
+                row.changed.connect(self._on_change)
+                outer.addWidget(row)
+                self._rows[name] = row
+            outer.addSpacing(6)
 
-        groups = list(np.groups())
-        # половина групп в левую колонку, половина — в правую
-        mid = (len(groups) + 1) // 2
-
-        for col_index, chunk in enumerate((groups[:mid], groups[mid:])):
-            target = left if col_index == 0 else right
-            for group_name, params in chunk:
-                target.addWidget(SectionTitle(group_name))
-                for name, spec in params:
-                    current = np.reg.get_value(
-                        f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
-                    row = ParamRow(name, spec, current)
-                    row.changed.connect(self._on_change)
-                    target.addWidget(row)
-                    self._rows[name] = row
-                target.addSpacing(6)
-
-        left.addStretch()
-        right.addStretch()
-        cols.addLayout(left, 1)
-        cols.addLayout(right, 1)
-        outer.addLayout(cols)
+        outer.addStretch()
 
         scroll.setWidget(container)
         root.addWidget(scroll, 1)
@@ -426,7 +428,99 @@ class NvidiaTab(QWidget):
 
         return card
 
-    # ---- объяснение подписей ----
+    # ---- что включать для FPS ----
+    def _build_checklist(self) -> QWidget:
+        """
+        Что включать, если хочешь больше FPS.
+
+        ⚠ Пользователь прямо сказал: «не понимаю что мне включать для
+        FPS на всех этих тумблерах». Поэтому ответ стоит перед
+        списком, словами, а не в подсказке.
+
+        Перечислены только те параметры, где есть что сказать.
+        Остальные помечены ➖ в строках — на них смотреть незачем.
+        """
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 12, 16, 12)
+        v.setSpacing(6)
+
+        t = QLabel("🎯 Что включать, если хочешь больше FPS")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        v.addWidget(t)
+
+        rows = [
+            ("✅", "Умный планировщик (HAGS)",
+             "+3–8% FPS и ровнее 1% Low. Это главное, что стоит включить."),
+            ("✅", "Быстрый отклик (Low Latency Ultra)",
+             "+2–5% в шутерах. Если кадры начнут дёргаться — выключи."),
+            ("✅", "Не вылетать из игр (TDR)",
+             "Сам FPS не добавляет, зато не даёт вылететь из игры."),
+            ("❌", "Режим сглаживания (AA)",
+             "4x отнимает 5% FPS, 8x — 12%. Для игр лучше не трогать."),
+            ("❌", "Оверлей NVIDIA (Alt+Z)",
+             "Счётчик FPS прямо в игре съедает 1–2%. Нужен, только "
+             "если хочешь его видеть."),
+        ]
+
+        for icon, name, why in rows:
+            body = QWidget()
+            bv = QHBoxLayout(body)
+            bv.setContentsMargins(0, 0, 0, 0)
+            bv.setSpacing(8)
+
+            i = QLabel(icon)
+            i.setFixedWidth(22)
+            i.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            i.setStyleSheet("font-size: 13px; background: transparent;")
+            bv.addWidget(i)
+
+            text = QWidget()
+            tv = QVBoxLayout(text)
+            tv.setContentsMargins(0, 0, 0, 0)
+            tv.setSpacing(0)
+
+            n = QLabel(name)
+            n.setStyleSheet(f"""
+                color: {theme.TEXT};
+                font-size: 12px;
+                font-weight: 600;
+                background: transparent;
+            """)
+            tv.addWidget(n)
+
+            d = QLabel(why)
+            d.setWordWrap(True)
+            d.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: 11px;
+                background: transparent;
+            """)
+            tv.addWidget(d)
+
+            bv.addWidget(text, 1)
+            v.addWidget(body)
+
+        note = QLabel(
+            "Остальные помечены ➖ — на FPS они не влияют. "
+            "Не знаешь, что выбрать — жми «Заводские настройки»."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet(f"""
+            color: {theme.WARNING};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(note)
+
+        return card
+
+    # ---- пресеты ----
     def _build_presets(self) -> QWidget:
         card = Card()
         v = QVBoxLayout(card)

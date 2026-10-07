@@ -90,6 +90,7 @@ PARAMETERS = {
 
     # ---------- ОБЩИЕ ПАРАМЕТРЫ ПРОФИЛЯ ----------
     "3D_AnisotropicFiltering": {
+        "fps": "up",
         "group": "Качество текстур",
         "label": "Анизотропная фильтрация",
         "type": "slider", "min": 0, "max": 16, "step": 1,
@@ -98,6 +99,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "3D_AntiAliasing": {
+        "fps": "down",
         "group": "Сглаживание",
         "label": "Режим сглаживания (AA)",
         "type": "choice",
@@ -122,6 +124,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "3D_MaxFPS": {
+        "fps": "none",
         "group": "Частота кадров",
         "label": "Потолок FPS",
         "type": "slider", "min": 0, "max": 999, "step": 1,
@@ -136,6 +139,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "3D_VSync": {
+        "fps": "none",
         "group": "Частота кадров",
         "label": "Вертикальная синхронизация",
         "type": "choice",
@@ -153,6 +157,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "3D_ThreadedOptimization": {
+        "fps": "up",
         "group": "Производительность",
         "label": "Threaded Optimization",
         "type": "choice",
@@ -167,6 +172,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "3D_ShaderCache": {
+        "fps": "up",
         "group": "Производительность",
         "label": "Размер кэша шейдеров",
         "type": "slider", "min": 100, "max": 4294967295, "step": 1,
@@ -179,6 +185,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "3D_OpenGLRendering": {
+        "fps": "none",
         "group": "Редко нужно",
         "label": "Какой процессор рисует картинку",
         "type": "choice",
@@ -194,6 +201,7 @@ PARAMETERS = {
         "risk": "careful",
     },
     "3D_Overlay": {
+        "fps": "down",
         "group": "Редко нужно",
         "label": "Оверлей NVIDIA (Alt+Z)",
         "type": "check",
@@ -204,6 +212,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "3D_FrameRateLimiter": {
+        "fps": "none",
         "group": "Частота кадров",
         "label": "Ограничение кадров (в панели NVIDIA)",
         "type": "choice",
@@ -225,6 +234,7 @@ PARAMETERS = {
     # означает снижение частот, то есть минус FPS. Переименовано так, чтобы
     # смысл был виден прямо в слове.
     "PowerMgt": {
+        "fps": "up",
         "group": "Производительность карты",
         "label": "Что делает карта со своей скоростью",
         "type": "choice",
@@ -242,6 +252,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "PState": {
+        "fps": "up",
         "group": "Производительность карты",
         "label": "Принудительная скорость (P-State)",
         "type": "choice",
@@ -258,6 +269,7 @@ PARAMETERS = {
         "reboot": True,
     },
     "PowerMgt2": {
+        "fps": "up",
         "group": "Производительность карты",
         "label": "Дополнительный переключатель",
         "type": "choice",
@@ -271,6 +283,7 @@ PARAMETERS = {
         "risk": "none",
     },
     "EnablePreemption": {
+        "fps": "none",
         "group": "Редко нужно",
         "label": "Планирование GPU (Preemption)",
         "type": "check",
@@ -282,6 +295,7 @@ PARAMETERS = {
 
     # ---------- НИЗКАЯ ЗАДЕРЖКА ----------
     "LowLatencyMode": {
+        "fps": "up",
         "group": "Задержка ввода",
         "label": "Low Latency Ultra",
         "type": "choice",
@@ -293,6 +307,7 @@ PARAMETERS = {
         "reboot": True,
     },
     "HwSchMode": {
+        "fps": "up",
         "group": "Задержка ввода",
         "label": "Аппаратное ускорение планирования (HAGS)",
         "type": "choice",
@@ -304,6 +319,7 @@ PARAMETERS = {
         "reboot": True,
     },
     "TdrDelay": {
+        "fps": "none",
         "group": "Надёжность",
         "label": "Задержка сброса драйвера (TDR)",
         "type": "slider", "min": 2, "max": 30, "step": 1,
