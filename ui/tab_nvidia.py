@@ -374,9 +374,32 @@ class NvidiaTab(QWidget):
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
         rv.setSpacing(8)
-        rv.addWidget(self._build_search())
-        rv.addWidget(self._build_presets(), 0)
-        rv.addWidget(self._build_list(), 1)
+        # ⚠ Раньше поиск, пресеты и список стояли каждый в своём
+        # месте: скролл был только у списка. Из-за этого колесо мыши
+        # двигало одну нижнюю часть, а верх оставался на месте —
+        # прокрутка шла кусками.
+        #
+        # Теперь всё правое поле — один скролл. Прокручивается
+        # вся вкладка целиком: и поиск, и пресеты, и параметры.
+        page = QWidget()
+        pv = QVBoxLayout(page)
+        pv.setContentsMargins(0, 0, 4, 0)
+        pv.setSpacing(8)
+        pv.addWidget(self._build_search())
+        pv.addWidget(self._build_presets(), 0)
+        pv.addWidget(self._build_list(), 0)
+        pv.addStretch()
+
+        scroll_all = QScrollArea()
+        scroll_all.setWidgetResizable(True)
+        scroll_all.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_all.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollArea > QWidget > QWidget { background: transparent; }
+        """)
+        scroll_all.setWidget(page)
+
+        rv.addWidget(scroll_all)
 
         body.addWidget(self._build_tree(), 1)
         body.addWidget(right, 3)
@@ -544,20 +567,12 @@ class NvidiaTab(QWidget):
         # кадров, TDR) по просьбе пользователя из списка выкинуты.
         # Они остаются в nvidia_profiles.py — их используют пресеты,
         # и их можно найти поиском по названию.
-        for text, key in (("✅  Полезные для FPS", "use"),):
-            b = self._tree_button(text)
-            b.clicked.connect(lambda _, k=key: self._pick(k))
-            self._tree_buttons[key] = b
-            v.addWidget(b)
+        # ⚠ Пункт «Полезные для FPS» убран — он был единственным фильтром
+        # и просто занимал место. Список и так содержит только
+        # полезные параметры, поэтому заголовок вводил в заблуждение.
+        groups = list(np.groups())
 
-        sep = QFrame()
-        sep.setFixedHeight(1)
-        sep.setStyleSheet("background-color: rgba(139, 92, 246, 0.2);")
-        v.addSpacing(6)
-        v.addWidget(sep)
-        v.addSpacing(4)
-
-        for g, params in np.groups():
+        for g, params in groups:
             n_up = sum(1 for _, s in params if s.get("fps") == "up")
             # ⚠ Категории, где нет ни одного полезного параметра,
             # убраны из дерева. Пользователь прямо попросил убрать
@@ -633,22 +648,21 @@ class NvidiaTab(QWidget):
 
     # ---- список параметров ----
     def _build_list(self) -> QWidget:
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("""
-            QScrollArea { background: transparent; border: none; }
-            QScrollArea > QWidget > QWidget { background: transparent; }
-        """)
+        """
+        Просто контейнер с параметрами — без своей прокрутки.
 
+        ⚠ Раньше здесь был QScrollArea, и колесо мыши прокручивало
+        только список, а поиск и пресеты оставались на месте. Теперь
+        прокрутка одна на всю правую часть вкладки.
+        """
         container = QWidget()
         container.setStyleSheet("background: transparent;")
         self._list_lay = QVBoxLayout(container)
         self._list_lay.setContentsMargins(0, 0, 4, 0)
         self._list_lay.setSpacing(5)
 
-        scroll.setWidget(container)
         self._rebuild_list()
-        return scroll
+        return container
 
     def _rebuild_list(self):
         """
