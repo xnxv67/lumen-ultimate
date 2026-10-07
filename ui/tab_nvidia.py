@@ -210,17 +210,52 @@ class ParamRow(QFrame):
         elif t == "check":
             self.lbl_value.setText("вкл" if self.chk.isChecked() else "выкл")
 
+    def _apply_state_style(self):
+        """
+        Показывает, изменён параметр или остался штатным.
+
+        Серая «штатно» = мы этот параметр не трогали, драйвер сам
+        решает значение. Зелёная «настроено» = выставили сами.
+
+        Смысл: раньше значение None молча подменялось на 0, и
+        неотронутый параметр выглядел как изменённый. Пользователь
+        не мог понять, что вообще настроено, и спрашивал.
+        """
+        is_def = getattr(self, "_is_default", False)
+        label = getattr(self, "lbl_value", None)
+        if label is None:
+            return
+
+        word = "штатно" if is_def else "настроено"
+        color = theme.TEXT_MUTED if is_def else theme.SUCCESS
+
+        # убираем прежнюю пометку, чтобы не задваивалась
+        base = label.text().split("  ·  ")[0]
+        label.setText(f"{base}  ·  {word}")
+        label.setStyleSheet(f"""
+            color: {color};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+
     # --- контрол -> событие ---
     def _on_slider(self, _pos):
         self._update_label(self.current_value())
+        self._is_default = False
+        self._apply_state_style()
         self.changed.emit(self._name, self.get_value())
 
     def _on_choice(self, _idx):
         self._update_label(self.combo.currentData())
+        self._is_default = False
+        self._apply_state_style()
         self.changed.emit(self._name, self.get_value())
 
     def _on_check(self, state):
         self._update_label(state)
+        self._is_default = False
+        self._apply_state_style()
         self.changed.emit(self._name, self.get_value())
 
 
@@ -257,6 +292,7 @@ class NvidiaTab(QWidget):
             return
 
         root.addWidget(self._build_header())
+        root.addWidget(self._build_legend())
         root.addWidget(self._build_presets())
 
         scroll = QScrollArea()
@@ -321,6 +357,79 @@ class NvidiaTab(QWidget):
             background: transparent;
         """)
         v.addWidget(self.lbl_status)
+
+        return card
+
+    # ---- объяснение подписей ----
+    def _build_legend(self) -> QWidget:
+        """
+        Что значат слова «штатно» и «настроено».
+
+        Пользователь не понимал, какая кнопка даёт FPS, а какая
+        просто повторяет то, что драйвер и так делает сам, и
+        спрашивал что включать. Здесь ответ заранее.
+        """
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 12, 16, 12)
+        v.setSpacing(7)
+
+        t = QLabel("❓ Что значат подписи справа")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        v.addWidget(t)
+
+        rows = [
+            ("· штатно", theme.TEXT_MUTED,
+             "мы этот параметр НЕ трогали — драйвер сам выбирает "
+             "значение. Чаще всего это и нужно."),
+            ("· настроено", theme.SUCCESS,
+             "мы сами выставили значение. Оно работает всегда."),
+        ]
+
+        for word, color, desc in rows:
+            line = QWidget()
+            h = QHBoxLayout(line)
+            h.setContentsMargins(0, 0, 0, 0)
+            h.setSpacing(8)
+
+            a = QLabel(word)
+            a.setStyleSheet(f"""
+                color: {color};
+                font-size: 12px;
+                font-weight: 700;
+                background: transparent;
+            """)
+            a.setFixedWidth(112)
+            h.addWidget(a)
+
+            b = QLabel(desc)
+            b.setWordWrap(True)
+            b.setStyleSheet(f"""
+                color: {theme.TEXT_DIM};
+                font-size: 11px;
+                background: transparent;
+            """)
+            h.addWidget(b, 1)
+            v.addWidget(line)
+
+        tip = QLabel(
+            "Не знаешь, что выбрать — ничего не меняй и жми "
+            "«Заводские настройки». NVIDIA сама настраивает карту "
+            "хорошо. Эти настройки нужны, только если хочется больше "
+            "FPS в конкретном шутере."
+        )
+        tip.setWordWrap(True)
+        tip.setStyleSheet(f"""
+            color: {theme.WARNING};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(tip)
 
         return card
 
