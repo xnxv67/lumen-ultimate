@@ -548,6 +548,7 @@ PRESETS = {
         "values": {},
         "clear": True,
     },
+
     "max": {
         "label": "⚡ Максимум FPS",
         "desc": "Для игр. Убирает то, что мешает кадрам. "
@@ -564,6 +565,7 @@ PRESETS = {
             "3D_Overlay": 0,
         },
     },
+
     "balanced": {
         "label": "⚖️  Баланс",
         "desc": "Игры без перегрева. Карта снижает частоты в простое, "
@@ -576,54 +578,6 @@ PRESETS = {
             "PowerMgt2": 0,
             "LowLatencyMode": 1,
             "TdrDelay": 10,
-        },
-    },
-    "competitive": {
-        "label": "🔫 Competitive / шутер",
-        "desc": "То же, что «Максимум FPS», но акцент на отклик.",
-        "values": {
-            "3D_AntiAliasing": 0,
-            "3D_ThreadedOptimization": 3,
-            "3D_ShaderCache": 4294967295,
-            "PState": 2,
-            "PowerMgt2": 0,
-            "LowLatencyMode": 2,
-            "HwSchMode": 2,
-            "TdrDelay": 10,
-            "3D_Overlay": 0,
-        },
-    },
-    "quality": {
-        "label": "🎨 Качество / одиночные игры",
-        "desc": "Красиво и плавно. VSync и сглаживание — как в игре.",
-        "values": {
-            "3D_AntiAliasing": 8,
-            "3D_ThreadedOptimization": 3,
-            "3D_ShaderCache": 4294967295,
-            "PState": 2,
-            "PowerMgt2": 0,
-            "LowLatencyMode": 0,
-            "3D_Overlay": 1,
-        },
-    },
-    "battery": {
-        "label": "🔋 Экономия энергии",
-        "desc": "Для ноутбука. Карта не жрёт электричество в простое.",
-        "values": {
-            "PState": 3,
-            "PowerMgt2": 2,
-            "3D_ThreadedOptimization": 1,
-            "3D_Overlay": 0,
-        },
-    },
-    "streaming": {
-        "label": "🎥 Стриминг / запись",
-        "desc": "Для OBS. Не мешает захвату экрана.",
-        "values": {
-            "3D_ThreadedOptimization": 3,
-            "3D_ShaderCache": 4294967295,
-            "LowLatencyMode": 1,
-            "3D_Overlay": 0,
         },
     },
 }

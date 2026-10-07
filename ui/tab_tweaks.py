@@ -261,7 +261,13 @@ class TweaksTab(QWidget):
         head = QHBoxLayout()
         head.setSpacing(8)
 
-        self.arrow = {}
+        # ⚠ Раньше здесь стояло self.arrow = {} — прямо в цикле
+        # построения групп. Словарь обнулялся на каждой итерации,
+        # поэтому в нём оставалась только последняя группа, а
+        # сворачивание остальных падало с KeyError.
+        if not hasattr(self, "arrow"):
+            self.arrow = {}
+
         ar = QLabel("▼")
         ar.setStyleSheet(f"""
             color: {theme.TEXT_MUTED};
@@ -337,9 +343,26 @@ class TweaksTab(QWidget):
     # ---------------- логика ----------------
     def _toggle_group(self, key):
         box = self._group_boxes[key]
-        visible = not box.isVisible()
+
+        # ⚠ Раньше использовалось isVisible(). Оно учитывает и
+        # скрытие родителя: пока вкладка не показана, isVisible()
+        # всегда False, и группа не разворачивалась обратно —
+        # переключение «туда-обратно» ломало состояние.
+        # isHidden() отвечает на вопрос «скрыт ли сам виджет».
+        visible = box.isHidden()
         box.setVisible(visible)
-        self.arrow[key].setText("▼" if visible else "▶")
+
+        # запоминаем: refresh() пересоздаёт виджеты и без этого
+        # группа разворачивалась сама при уходе и возврате
+        if not hasattr(self, "_collapsed"):
+            self._collapsed = set()
+        if visible:
+            self._collapsed.discard(key)
+        else:
+            self._collapsed.add(key)
+
+        if key in self.arrow:
+            self.arrow[key].setText("▼" if visible else "▶")
 
     def _tweaks_of(self, key):
         """
@@ -379,6 +402,16 @@ class TweaksTab(QWidget):
     def _load_status(self):
         """Заполняет группы твиками и их текущим состоянием."""
         from ui.tab_fps import TweakRow, SECTIONS
+
+        # ⚠ Раньше каждая перезагрузка пересоздавала виджеты и
+        # показывала все группы заново. Поскольку refresh() вызывается
+        # при каждом переключении на вкладку, свёрнутая группа
+        # разворачивалась сама — переключился туда-обратно и всё
+        # распалось.
+        # Состояние сворачивания теперь живёт отдельно от виджетов.
+        collapsed = getattr(self, "_collapsed", None)
+        if collapsed is None:
+            collapsed = self._collapsed = set()
 
         # Метаданные берём оттуда же, откуда их брала старая вкладка:
         # там уже расписаны эмодзи, названия и короткие описания.
@@ -423,6 +456,12 @@ class TweaksTab(QWidget):
                     vf.verify(tid).get("reason", ""),
                 )
                 lay.addWidget(row)
+
+            # восстанавливаем свёрнутое состояние
+            is_hidden = key in collapsed
+            box.setVisible(not is_hidden)
+            if key in self.arrow:
+                self.arrow[key].setText("▶" if is_hidden else "▼")
 
         # итог
         up = len(self._tweaks_of("ok"))

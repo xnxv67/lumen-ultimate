@@ -309,6 +309,19 @@ def main():
             log.info("Открываю главное окно...")
             window = MainWindow()
             window.show()
+
+            # ⚠ Раньше было только show(). Окно создавалось, процесс
+            # жил, лог писал «окно открыто» — но пользователь ничего
+            # не видел: окно оставалось за другими или на фоне.
+            # Добавил явный показ, подъём на передний план и
+            # активацию, плюс нормализацию состояния окна.
+            window.setWindowState(
+                window.windowState() & ~window.windowState().WindowMinimized
+            )
+            window.raise_()
+            window.activateWindow()
+            window.setFocus()
+
             refs["window"] = window
             log.info("Главное окно открыто")
 
