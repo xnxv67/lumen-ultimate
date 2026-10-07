@@ -358,29 +358,21 @@ class NvidiaTab(QWidget):
         # дерево категорий слева, список параметров справа, поиск сверху.
         # Раньше всё шло одной лентой — с 27 параметрами нужный
         # приходилось искать глазами по всей странице.
+        # ⚠ Дерево категорий убрано по просьбе пользователя: с 10 полезными
+        # параметрами оно занимало треть экрана и ничего не ускоряло.
+        # Список занимает всю ширину, группы работают как заголовки.
+        #
         # ⚠ Порядок важен: сначала строится список (он создаёт
-        # self._list_lay), потом дерево вызывает _pick(), который
-        # уже обращается к этому списку. Раньше дерево строилось
-        # первым — и падало с AttributeError.
+        # self._list_lay), потом _rebuild_list() к нему обращается.
         self._search = None
         self._list_lay = None
-        self._filter = "all"
-        self._tree_buttons = {}
 
-        body = QHBoxLayout()
-        body.setSpacing(12)
-
-        right = QWidget()
-        rv = QVBoxLayout(right)
-        rv.setContentsMargins(0, 0, 0, 0)
-        rv.setSpacing(8)
         # ⚠ Раньше поиск, пресеты и список стояли каждый в своём
         # месте: скролл был только у списка. Из-за этого колесо мыши
         # двигало одну нижнюю часть, а верх оставался на месте —
         # прокрутка шла кусками.
         #
-        # Теперь всё правое поле — один скролл. Прокручивается
-        # вся вкладка целиком: и поиск, и пресеты, и параметры.
+        # Теперь всё — один скролл: и поиск, и пресеты, и параметры.
         page = QWidget()
         pv = QVBoxLayout(page)
         pv.setContentsMargins(0, 0, 4, 0)
@@ -399,12 +391,7 @@ class NvidiaTab(QWidget):
         """)
         scroll_all.setWidget(page)
 
-        rv.addWidget(scroll_all)
-
-        body.addWidget(self._build_tree(), 1)
-        body.addWidget(right, 3)
-
-        root.addLayout(body, 1)
+        root.addWidget(scroll_all, 1)
         root.addWidget(self._build_footer())
 
     # ---- шапка с карточкой ----
@@ -535,95 +522,6 @@ class NvidiaTab(QWidget):
 
         return card
 
-    # ---- дерево категорий ----
-    def _build_tree(self) -> QWidget:
-        """
-        Категории параметров слева — как в NVIDIA Panel Inspector.
-
-        Клик по категории оставляет только её параметры. Есть пункты
-        «Все параметры» и «Только полезные» (те, что помечены ✅),
-        чтобы не листать то, что на FPS не влияет.
-        """
-        box = QFrame()
-        box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        box.setStyleSheet(f"""
-            QFrame {{
-                background-color: rgba(20, 18, 32, 0.6);
-                border: 1px solid rgba(139, 92, 246, 0.18);
-                border-radius: {theme.RADIUS}px;
-            }}
-        """)
-
-        v = QVBoxLayout(box)
-        v.setContentsMargins(8, 8, 8, 8)
-        v.setSpacing(1)
-
-        self._tree_buttons = {}
-        self._filter = "use"
-
-        # ⚠ Пункт «Все параметры» убран: в списке остались только
-        # полезные для FPS, поэтому он показывал бы ровно то же самое.
-        # Бесполезные параметры (сглаживание, оверлей, ограничитель
-        # кадров, TDR) по просьбе пользователя из списка выкинуты.
-        # Они остаются в nvidia_profiles.py — их используют пресеты,
-        # и их можно найти поиском по названию.
-        # ⚠ Пункт «Полезные для FPS» убран — он был единственным фильтром
-        # и просто занимал место. Список и так содержит только
-        # полезные параметры, поэтому заголовок вводил в заблуждение.
-        groups = list(np.groups())
-
-        for g, params in groups:
-            n_up = sum(1 for _, s in params if s.get("fps") == "up")
-            # ⚠ Категории, где нет ни одного полезного параметра,
-            # убраны из дерева. Пользователь прямо попросил убрать
-            # бесполезные настройки: «Редко нужно», «Качество текстур»
-            # и прочие только занимали место и мешали найти нужное.
-            if n_up == 0:
-                continue
-            b = self._tree_button(f"{g}  ·  {n_up}")
-            b.clicked.connect(lambda _, k=g: self._pick(k))
-            self._tree_buttons[g] = b
-            v.addWidget(b)
-
-        v.addStretch()
-        # По умолчанию открыт список полезных, а не все 28 параметров.
-        self._pick("use")
-        return box
-
-    def _tree_button(self, text: str) -> "LineButton":
-        b = LineButton(text)
-        b.setFixedHeight(28)
-        self._tree_style(b, active=False)
-        return b
-
-    def _tree_style(self, b, active: bool):
-        bg = "rgba(139, 92, 246, 0.24)" if active else "transparent"
-        edge = theme.ACCENT_HOVER if active else "transparent"
-        color = theme.TEXT if active else theme.TEXT_DIM
-        weight = "700" if active else "400"
-        b.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {bg};
-                border: none;
-                border-left: 2px solid {edge};
-                color: {color};
-                text-align: left;
-                padding: 3px 8px;
-                font-size: 12px;
-                font-weight: {weight};
-            }}
-            QPushButton:hover {{
-                background-color: rgba(139, 92, 246, 0.14);
-                color: {theme.TEXT};
-            }}
-        """)
-
-    def _pick(self, key: str):
-        for k, b in self._tree_buttons.items():
-            self._tree_style(b, active=(k == key))
-        self._filter = key
-        self._rebuild_list()
-
     # ---- поиск ----
     def _build_search(self) -> QWidget:
         box = QLineEdit()
@@ -703,10 +601,6 @@ class NvidiaTab(QWidget):
 
         shown = 0
         for group_name, params in np.groups():
-            if self._filter not in ("all", "use") and \
-                    self._filter != group_name:
-                continue
-
             picked = []
             for name, spec in params:
                 # ⚠ Пользователь: «ОСТАВЬ ТОЛЬКО ПОЛЕЗНЫЕ ДЛЯ ФПС НАХУЯ
@@ -716,9 +610,8 @@ class NvidiaTab(QWidget):
                 # (пресеты их используют), и найти их можно поиском.
                 useful = spec.get("fps") == "up"
 
-                if self._filter in ("all", "use") and not useful:
-                    if not query:      # поиск всё равно покажет
-                        continue
+                if not useful and not query:
+                    continue
 
                 if query:
                     hay = f"{spec['label']} {spec['desc']} {name}".lower()
