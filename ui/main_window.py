@@ -212,10 +212,60 @@ class MainWindow(QMainWindow):
                 current.refresh()
             except Exception:
                 pass
+        # настройки изменились — обновляем числа в сайдбаре
+        self.refresh_sidebar_counts()
+
+    def showEvent(self, event):
+        """Обновляет числа в сайдбаре при каждом показе окна."""
+        super().showEvent(event)
+        try:
+            self.refresh_sidebar_counts()
+        except Exception:
+            pass
 
     def _switch_tab(self, index: int):
         self.tabs.setCurrentIndex(index)
         self.sidebar.set_active(index)
+
+    def refresh_sidebar_counts(self):
+        """
+        Показывает в сайдбаре, сколько настроек включено в разделах.
+
+        ⚠ Зачем: пользователь не мог понять, применено ли что-нибудь,
+        пока не заходил внутрь каждой вкладки. Теперь на главном
+        экране сразу видно: «Простые настройки · 5», «Профили NVIDIA · 3».
+
+        Считаем по тем ключам, которые реально есть во вкладке —
+        иначе число показывало бы настройки, которых пользователь
+        не видит, и он бы не поверил счётчику.
+        """
+        counts = {}
+
+        try:
+            tab = self.tabs.widget(21)      # Простые настройки
+            if hasattr(tab, "_rows"):
+                n = 0
+                for row in tab._rows:
+                    try:
+                        if row.is_applied():
+                            n += 1
+                    except Exception:
+                        pass
+                counts[21] = n
+        except Exception:
+            pass
+
+        try:
+            tab = self.tabs.widget(20)      # Профили NVIDIA
+            if hasattr(tab, "_rows"):
+                n = sum(1 for k, row in tab._rows.items()
+                        if not getattr(row, "_is_default", True))
+                counts[20] = n
+        except Exception:
+            pass
+
+        for idx, n in counts.items():
+            self.sidebar.set_count(idx, n)
 
     def _show_master_apply(self):
         # Кнопка «Применить ВСЁ» ведёт на БЕЗОПАСНЫЙ мастер.

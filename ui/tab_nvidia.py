@@ -148,13 +148,28 @@ class ParamRow(QFrame):
         """
         Показывает текущее значение параметра.
 
-        ⚠ None означает «драйвер решает сам» — это НЕ то же самое,
-        что 0. Подставлять значение по умолчанию молча нельзя:
-        неотронутый параметр выглядел бы как изменённый, и
-        непонятно было бы, что вообще настроено. Поэтому такая
-        строка помечается отдельно — словом «штатно».
+        ⚠ Разница между «нет значения» и «значение 0» существенна.
+        None означает: в реестре нет записи, решает Windows.
+        0 означает: запись есть, и она равна нулю.
+
+        Баг, который это чинит: если пользователь двигал ползунок и
+        вернул его на 0, в реестре появлялась запись со значением 0 —
+        то есть технически мы это настроили. Но 0 одновременно является
+        и дефолтом, из-за чего подпись скакала между «решает Windows»
+        и «мы поставили» без видимой причины.
+
+        Теперь источник значения отслеживается явно: реестр читается
+        при открытии вкладки, а любое ручное изменение помечается как
+        «мы поставили» до применения.
         """
         self._is_default = value is None
+        self._from_registry = value is not None
+        self._touched = False
+        # значение при открытии — чтобы понимать, вернул ли
+        # пользователь ползунок обратно и нужно ли показывать
+        # «по умолчанию»
+        self._orig_value = (self._spec["default"] if value is None
+                            else value)
 
         self.control.blockSignals(True)
         if self._spec["type"] == "slider":
@@ -198,21 +213,19 @@ class ParamRow(QFrame):
 
     def _update_label(self, value):
         """
-        Обновляет текст значения.
+        Текст значения справа.
 
-        ⚠ Когда записи в реестре нет (value is None), реального
-        значения не существует — показывать число оттуда было
-        враньём. В этом случае пишем «решает Windows», а само поле
-        остаётся на стартовой позиции с подсказкой.
+        Формат простой, как просил пользователь:
+            «по умолчанию»     — если мы ничего не меняли
+            «значение»         — если значение выставлено
+
+        Без слов «карта сама», «мы поставили» и прочих — они только
+        путали. Человеку нужно знать одно: стоит ли тут значение или
+        нет, и какое именно.
         """
-        if getattr(self, "_is_default", False):
-            if self._spec["type"] == "choice":
-                idx = self.combo.currentIndex()
-                self.lbl_value.setText("решает Windows")
-            elif self._spec["type"] == "slider":
-                self.lbl_value.setText("решает Windows")
-            else:
-                self.lbl_value.setText("решает Windows")
+        if getattr(self, "_is_default", False) and \
+                not getattr(self, "_touched", False):
+            self.lbl_value.setText("по умолчанию")
             return
 
         t = self._spec["type"]
@@ -230,39 +243,17 @@ class ParamRow(QFrame):
 
     def _apply_state_style(self):
         """
-        Показывает, как получилось значение в поле слева.
-
-        Формулировка выбрана после уточнения: «карта сама» звучало
-        непонятно — из этого неясно, что показывает само поле.
-        Теперь прямо сказано, что поле пустое, потому что записи
-        в реестре нет, и кто тогда решает.
-
-        Три состояния:
-          «решает Windows» — записи в реестре нет, значение выбирает
-                            сама система, поле показывает пример
-          «мы поставили»   — значение выставлено нами
-          «в реестре»      — значение есть, но поставили не мы
-
-        Слово «карта сама» из первой версии убрано: из него неясно,
-        что именно показывает поле слева.
+        Только цвет: серый — значение не выставлено, зелёный —
+        выставлено. Текст уже готов в _update_label.
         """
-        is_def = getattr(self, "_is_default", False)
         label = getattr(self, "lbl_value", None)
         if label is None:
             return
 
-        if is_def:
-            # текст уже стоит из _update_label, дописываем источник
-            color = theme.TEXT_MUTED
-        elif getattr(self, "_from_registry", False):
-            base = label.text().split("  ·  ")[0]
-            label.setText(f"{base}  ·  в реестре")
-            color = theme.TEXT_MUTED
-        else:
-            base = label.text().split("  ·  ")[0]
-            label.setText(f"{base}  ·  мы поставили")
-            color = theme.SUCCESS
+        is_def = getattr(self, "_is_default", False) and \
+            not getattr(self, "_touched", False)
 
+        color = theme.TEXT_MUTED if is_def else theme.SUCCESS
         label.setStyleSheet(f"""
             color: {color};
             font-size: {theme.FONT_MAIN}px;
@@ -271,21 +262,39 @@ class ParamRow(QFrame):
         """)
 
     # --- контрол -> событие ---
+    def _mark_touched(self):
+        """
+        Пользователь изменил значение вручную.
+
+        ⚠ Раньше здесь стояло `self._is_default = False` навсегда.
+        Из-за этого, вернув ползунок на исходное значение (например
+        на 0 у «Потолка FPS»), строка продолжала показывать
+        «мы поставили», хотя значение совпадало с тем, что было
+        изначально.
+
+        Теперь состояние вычисляется заново: если новое значение
+        совпало с тем, что было при открытии, считаем, что мы ничего
+        не меняли.
+        """
+        val = self.get_value()
+        self._is_default = (val == self._orig_value)
+        self._touched = not self._is_default
+
     def _on_slider(self, _pos):
+        self._mark_touched()
         self._update_label(self.current_value())
-        self._is_default = False
         self._apply_state_style()
         self.changed.emit(self._name, self.get_value())
 
     def _on_choice(self, _idx):
+        self._mark_touched()
         self._update_label(self.combo.currentData())
-        self._is_default = False
         self._apply_state_style()
         self.changed.emit(self._name, self.get_value())
 
     def _on_check(self, state):
+        self._mark_touched()
         self._update_label(state)
-        self._is_default = False
         self._apply_state_style()
         self.changed.emit(self._name, self.get_value())
 
@@ -415,11 +424,11 @@ class NvidiaTab(QWidget):
         v.addWidget(t)
 
         rows = [
-            ("решает Windows", theme.TEXT_MUTED,
-             "мы этот параметр НЕ трогали, и его нет в настройках "
-             "драйвера. Система выбирает сама. Чаще всего это и нужно."),
-            ("мы поставили", theme.SUCCESS,
-             "мы сами выставили значение. Оно работает всегда."),
+            ("по умолчанию", theme.TEXT_MUTED,
+             "мы этот параметр не меняли. Стоит то, что было "
+             "изначально."),
+            ("значение", theme.SUCCESS,
+             "здесь стоит выставленное значение."),
         ]
 
         for word, color, desc in rows:

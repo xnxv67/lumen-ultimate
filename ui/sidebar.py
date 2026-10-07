@@ -133,6 +133,12 @@ class SidebarGroup(QFrame):
         if has_active and not self._expanded:
             self.set_expanded(True)
 
+    def set_count(self, tab_index: int, n: int):
+        """Число на кнопке: сколько настроек в разделе включено."""
+        for btn in self._buttons:
+            if getattr(btn, "_tab_index", -1) == tab_index:
+                btn.set_count(n)
+
 
 class Sidebar(QFrame):
     tab_selected = pyqtSignal(int)
@@ -205,7 +211,7 @@ class Sidebar(QFrame):
 
             # ---------- ULTIMATE ----------
             ("🌟", "Ultimate", [
-                ("🌟", "Ядро, BIOS, Игры", 19),
+                ("🌟", "Ядро и Игры", 19),
             ]),
 
             # ---------- ОПАСНОЕ ----------
@@ -248,3 +254,14 @@ class Sidebar(QFrame):
         for btn in (self.btn_master, self.btn_settings):
             is_active = getattr(btn, "_tab_index", -1) == tab_index
             btn.set_active(is_active)
+
+    def set_count(self, tab_index: int, n: int):
+        """
+        Ставит число на кнопку раздела: сколько настроек включено.
+
+        Пользователь не видел со главного экрана, применено ли
+        что-нибудь, пока не заходил внутрь каждой вкладки. Теперь
+        видно сразу.
+        """
+        for grp in self._groups:
+            grp.set_count(tab_index, n)

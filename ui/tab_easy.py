@@ -465,6 +465,19 @@ class EasyRow(QFrame):
             "quality": "#fbbf24",
         }.get(kind, theme.TEXT_DIM)
 
+    def is_applied(self) -> bool:
+        """
+        Включён ли этот переключатель прямо сейчас.
+
+        Нужен сайдбару: он показывает «сколько настроек включено»,
+        и число должно считаться по тем же переключателям, что
+        видит пользователь, а не по внутреннему списку бустера.
+        """
+        try:
+            return bool(_is_on(self._spec))
+        except Exception:
+            return False
+
     def _refresh(self):
         if getattr(self, "toggle", None) is None:
             return

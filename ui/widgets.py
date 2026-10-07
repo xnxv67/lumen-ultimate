@@ -364,8 +364,19 @@ class SectionTitle(QLabel):
 
 # КНОПКА САЙДБАРА
 class SidebarButton(QPushButton):
+    """
+    Кнопка раздела в сайдбаре.
+
+    ⚠ Показывает количество включённых настроек: пользователь не мог
+    понять, применено что-то или нет, пока не заходил внутрь вкладки.
+    Теперь видно сразу с главного экрана.
+    """
+
     def __init__(self, emoji: str, text: str, parent=None):
-        super().__init__(f"  {emoji}   {text}", parent)
+        self._emoji = emoji
+        self._text = text
+        self._count = None
+        super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(32)
         self.setCheckable(True)
@@ -374,6 +385,17 @@ class SidebarButton(QPushButton):
     def set_active(self, active: bool):
         self._apply_style(active)
         self.setChecked(active)
+
+    def set_count(self, n):
+        """n — сколько настроек включено; None или 0 — ничего."""
+        self._count = n
+        self._refresh_text()
+
+    def _refresh_text(self):
+        if self._count:
+            self.setText(f"  {self._emoji}   {self._text}   ·  {self._count}")
+        else:
+            self.setText(f"  {self._emoji}   {self._text}")
 
     def _apply_style(self, active: bool):
         if active:
@@ -407,6 +429,7 @@ class SidebarButton(QPushButton):
                     color: {theme.TEXT};
                 }}
             """)
+        self._refresh_text()
 
 
 # ANIMATED STACK
