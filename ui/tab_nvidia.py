@@ -197,6 +197,24 @@ class ParamRow(QFrame):
         return int(self.slider.value())
 
     def _update_label(self, value):
+        """
+        Обновляет текст значения.
+
+        ⚠ Когда записи в реестре нет (value is None), реального
+        значения не существует — показывать число оттуда было
+        враньём. В этом случае пишем «решает Windows», а само поле
+        остаётся на стартовой позиции с подсказкой.
+        """
+        if getattr(self, "_is_default", False):
+            if self._spec["type"] == "choice":
+                idx = self.combo.currentIndex()
+                self.lbl_value.setText("решает Windows")
+            elif self._spec["type"] == "slider":
+                self.lbl_value.setText("решает Windows")
+            else:
+                self.lbl_value.setText("решает Windows")
+            return
+
         t = self._spec["type"]
         if t == "slider":
             if self._spec["max"] > 10000:
@@ -212,24 +230,39 @@ class ParamRow(QFrame):
 
     def _apply_state_style(self):
         """
-        Показывает, кто поставил значение: мы или сама карта.
+        Показывает, как получилось значение в поле слева.
 
-        Слово выбрано не «штатно»: оно звучит казённо и не отвечает
-        на вопрос «кто это поставил». Здесь прямо сказано —
-        «карта сама», а про наше — «мы поставили».
+        Формулировка выбрана после уточнения: «карта сама» звучало
+        непонятно — из этого неясно, что показывает само поле.
+        Теперь прямо сказано, что поле пустое, потому что записи
+        в реестре нет, и кто тогда решает.
+
+        Три состояния:
+          «решает Windows» — записи в реестре нет, значение выбирает
+                            сама система, поле показывает пример
+          «мы поставили»   — значение выставлено нами
+          «в реестре»      — значение есть, но поставили не мы
+
+        Слово «карта сама» из первой версии убрано: из него неясно,
+        что именно показывает поле слева.
         """
-
         is_def = getattr(self, "_is_default", False)
         label = getattr(self, "lbl_value", None)
         if label is None:
             return
 
-        word = "карта сама" if is_def else "мы поставили"
-        color = theme.TEXT_MUTED if is_def else theme.SUCCESS
+        if is_def:
+            # текст уже стоит из _update_label, дописываем источник
+            color = theme.TEXT_MUTED
+        elif getattr(self, "_from_registry", False):
+            base = label.text().split("  ·  ")[0]
+            label.setText(f"{base}  ·  в реестре")
+            color = theme.TEXT_MUTED
+        else:
+            base = label.text().split("  ·  ")[0]
+            label.setText(f"{base}  ·  мы поставили")
+            color = theme.SUCCESS
 
-        # убираем прежнюю пометку, чтобы не задваивалась
-        base = label.text().split("  ·  ")[0]
-        label.setText(f"{base}  ·  {word}")
         label.setStyleSheet(f"""
             color: {color};
             font-size: {theme.FONT_MAIN}px;
@@ -382,10 +415,10 @@ class NvidiaTab(QWidget):
         v.addWidget(t)
 
         rows = [
-            ("· карта сама", theme.TEXT_MUTED,
-             "мы этот параметр НЕ трогали — видеокарта сама выбирает "
-             "значение. Чаще всего это и нужно."),
-            ("· мы поставили", theme.SUCCESS,
+            ("решает Windows", theme.TEXT_MUTED,
+             "мы этот параметр НЕ трогали, и его нет в настройках "
+             "драйвера. Система выбирает сама. Чаще всего это и нужно."),
+            ("мы поставили", theme.SUCCESS,
              "мы сами выставили значение. Оно работает всегда."),
         ]
 
