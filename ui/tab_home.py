@@ -13,7 +13,7 @@ ui/tab_home.py  🌟 ULTIMATE
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QMessageBox, QProgressDialog, QApplication
+    QMessageBox, QProgressDialog, QApplication, QGridLayout
 )
 from PyQt6.QtCore import Qt, QThread, QObject, pyqtSignal
 import threading
@@ -68,11 +68,235 @@ class HomeTab(QWidget):
         root.setSpacing(14)
 
         root.addWidget(self._build_title())
+        root.addWidget(self._build_dashboard())
         root.addWidget(self._build_three())
         root.addWidget(self._build_footer_bar())
         root.addWidget(self._build_legend())
         root.addWidget(self._build_health())
         root.addStretch()
+
+    # ---- дашборд: состояние в цифрах ----
+    def _build_dashboard(self) -> QWidget:
+        """
+        Сводка: что с машиной, что настроено, что можно улучшить.
+
+        ⚠ Зачем: раньше главный экран показывал две кнопки и текст.
+        Чтобы понять состояние, надо было открывать несколько вкладок
+        и считать в уме. Здесь всё сразу и без усилий:
+
+          • характеристики железа
+          • частота монитора — если занижена, FPS теряется кадром
+          • сколько настроек реально работает
+          • играет ли сейчас что-то известное
+        """
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(20, 16, 20, 16)
+        v.setSpacing(12)
+
+        head = QHBoxLayout()
+        t = QLabel("📊  Состояние системы")
+        t.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN + 2}px;
+            font-weight: 800;
+            background: transparent;
+        """)
+        head.addWidget(t)
+        head.addStretch()
+
+        self._dash_status = QLabel("")
+        self._dash_status.setStyleSheet(f"""
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 800;
+            background: transparent;
+        """)
+        head.addWidget(self._dash_status)
+        v.addLayout(head)
+
+        # ---- плитки с цифрами ----
+        self._dash_tiles = {}
+        grid = QGridLayout()
+        grid.setSpacing(10)
+
+        tiles = [
+            ("gpu", "Видеокарта", "…"),
+            ("monitor", "Монитор", "…"),
+            ("settings", "Настройки", "…"),
+            ("temp", "Температура", "…"),
+        ]
+
+        for i, (key, title, _) in enumerate(tiles):
+            box = QFrame()
+            box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            box.setStyleSheet(f"""
+                QFrame {{
+                    background-color: rgba(139, 92, 246, 0.08);
+                    border: 1px solid rgba(139, 92, 246, 0.18);
+                    border-radius: {theme.RADIUS}px;
+                }}
+            """)
+            bv = QVBoxLayout(box)
+            bv.setContentsMargins(14, 10, 14, 10)
+            bv.setSpacing(3)
+
+            cap = QLabel(title)
+            cap.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: 11px;
+                background: transparent;
+            """)
+            bv.addWidget(cap)
+
+            val = QLabel("…")
+            val.setWordWrap(True)
+            val.setStyleSheet(f"""
+                color: {theme.TEXT};
+                font-size: {theme.FONT_MAIN + 1}px;
+                font-weight: 800;
+                background: transparent;
+            """)
+            bv.addWidget(val)
+
+            sub = QLabel("")
+            sub.setWordWrap(True)
+            sub.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: 11px;
+                background: transparent;
+            """)
+            bv.addWidget(sub)
+
+            grid.addWidget(box, 0, i)
+            self._dash_tiles[key] = (val, sub)
+
+        v.addLayout(grid)
+
+        # ---- игра, если запущена ----
+        self._dash_game = QLabel("")
+        self._dash_game.setWordWrap(True)
+        self._dash_game.setStyleSheet(f"""
+            color: {theme.ACCENT_HOVER};
+            font-size: 12px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        v.addWidget(self._dash_game)
+
+        self._fill_dashboard()
+        return card
+
+    def _fill_dashboard(self):
+        """Заполняет плитки актуальными данными."""
+        # --- видеокарта ---
+        try:
+            from core import hardware as hw
+            d = hw.fast()
+            g = d.get("gpu", {})
+            vram = g.get("vram_mb", 0)
+            self._dash_tiles["gpu"][0].setText(g.get("name", "не найдена")[:26])
+            self._dash_tiles["gpu"][1].setText(
+                f"{vram // 1024} ГБ" if vram else "")
+        except Exception:
+            pass
+
+        # --- монитор ---
+        try:
+            from core import display
+            info = display.check()
+            if info and info.get("current"):
+                val, sub = self._dash_tiles["monitor"]
+                val.setText(f"{info['current']} Гц")
+                if info["status"] == "ok":
+                    sub.setText(f"{info['resolution']} · максимум")
+                    val.setStyleSheet(f"""
+                        color: {theme.SUCCESS};
+                        font-size: {theme.FONT_MAIN + 1}px;
+                        font-weight: 800;
+                        background: transparent;
+                    """)
+                else:
+                    sub.setText(f"{info['resolution']} · можно "
+                                f"{info['max']} Гц")
+                    val.setStyleSheet(f"""
+                        color: {theme.DANGER};
+                        font-size: {theme.FONT_MAIN + 1}px;
+                        font-weight: 800;
+                        background: transparent;
+                    """)
+        except Exception:
+            pass
+
+        # --- настройки ---
+        try:
+            from core import settings_audit as sa
+            res = sa.run_audit()
+            status, text = sa.verdict(res)
+            val, sub = self._dash_tiles["settings"]
+            val.setText(f"{res['applied']} из {res['total']}")
+            sub.setText(text[:60])
+            color = {"ok": theme.SUCCESS,
+                     "harmful": theme.DANGER,
+                     "partial": theme.WARNING,
+                     "lost": theme.DANGER}.get(status, theme.TEXT_DIM)
+            val.setStyleSheet(f"""
+                color: {color};
+                font-size: {theme.FONT_MAIN + 1}px;
+                font-weight: 800;
+                background: transparent;
+            """)
+
+            # ⚠ Раньше здесь стояло `lbl, _ = self._dash_status` —
+            # это QLabel, а не кортеж, так что статус всегда
+            # оставался пустым.
+            self._dash_status.setText(
+                {"ok": "✅ всё работает",
+                 "harmful": "⚠️ есть вредное",
+                 "partial": "⚠️ часть слетела",
+                 "lost": "❌ слетело всё",
+                 "unknown": "—"}.get(status, "—"))
+            self._dash_status.setStyleSheet(f"""
+                color: {color};
+                font-size: {theme.FONT_MAIN}px;
+                font-weight: 800;
+                background: transparent;
+            """)
+        except Exception:
+            pass
+
+        # --- температура ---
+        try:
+            from core import gpu_health
+            g = gpu_health.read()
+            if g and g.get("temp") is not None:
+                val, sub = self._dash_tiles["temp"]
+                val.setText(f"{g['temp']:.0f}°C")
+                bad = g["temp"] >= 85
+                val.setStyleSheet(f"""
+                    color: {theme.DANGER if bad else theme.SUCCESS};
+                    font-size: {theme.FONT_MAIN + 1}px;
+                    font-weight: 800;
+                    background: transparent;
+                """)
+                sub.setText("горячо" if bad else "норма")
+        except Exception:
+            pass
+
+        # --- запущенная игра ---
+        try:
+            from core import game_tuner as gt
+            running = gt.detect_running()
+            if running:
+                sig = running[0]
+                t = gt.tune(sig)
+                self._dash_game.setText(
+                    f"🎮 Запущена {sig.get('label','')} — "
+                    f"подходит набор: {t['preset']}")
+                self._dash_game.show()
+            else:
+                self._dash_game.hide()
+        except Exception:
+            pass
 
     # ---- заголовок ----
     def _build_title(self) -> QWidget:
@@ -527,3 +751,10 @@ class HomeTab(QWidget):
 
     def refresh(self):
         self._refresh_health()
+        # Дашборд показывает то, что меняется во времени: частоту
+        # монитора, температуру, работающие настройки. Без
+        # обновления он показывал бы данные на момент запуска.
+        try:
+            self._fill_dashboard()
+        except Exception as e:
+            print(f"[home] dashboard: {e}")
