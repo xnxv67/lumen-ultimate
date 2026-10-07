@@ -183,8 +183,100 @@ class HomeTab(QWidget):
         """)
         v.addWidget(self._dash_game)
 
+        # ---- блок вредных настроек с кнопкой отключения ----
+        # ⚠ Раньше дашборд писал «найдена вредная настройка» и
+        # больше ничего: ни что именно, ни как это исправить.
+        # Пользователь не мог ни понять проблему, ни убрать её.
+        self._harm_box = QFrame()
+        self._harm_box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._harm_box.setStyleSheet(f"""
+            QFrame {{
+                background-color: rgba(239, 68, 68, 0.10);
+                border: 1px solid rgba(239, 68, 68, 0.4);
+                border-radius: {theme.RADIUS}px;
+            }}
+        """)
+        hv = QVBoxLayout(self._harm_box)
+        hv.setContentsMargins(14, 12, 14, 12)
+        hv.setSpacing(8)
+
+        self._harm_title = QLabel("")
+        self._harm_title.setWordWrap(True)
+        self._harm_title.setStyleSheet(f"""
+            color: #f87171;
+            font-size: 13px;
+            font-weight: 800;
+            background: transparent;
+        """)
+        hv.addWidget(self._harm_title)
+
+        self._harm_why = QLabel("")
+        self._harm_why.setWordWrap(True)
+        self._harm_why.setStyleSheet(f"""
+            color: {theme.TEXT_DIM};
+            font-size: 12px;
+            background: transparent;
+        """)
+        hv.addWidget(self._harm_why)
+
+        self._harm_btn = PrimaryButton("🔧  Отключить вредное")
+        self._harm_btn.setMinimumHeight(38)
+        self._harm_btn.clicked.connect(self._fix_harmful)
+        hv.addWidget(self._harm_btn)
+
+        v.addWidget(self._harm_box)
+
         self._fill_dashboard()
         return card
+
+    def _fix_harmful(self):
+        """
+        Выключает найденные вредные настройки.
+
+        Только то, что реально вредит FPS: DPC-твик и заниженный
+        SystemResponsiveness. Остальное не трогаем — пользователь
+        мог поставить это осознанно.
+        """
+        from core import settings_audit as sa
+
+        reply = QMessageBox.question(
+            self, "Отключить вредные настройки?",
+            "Будут отключены настройки, которые снижают FPS:\n\n"
+            "• Очередь прерываний (DPC) — урезает обработку до одного "
+            "слота, на Ryzen от этого минус FPS\n"
+            "• Заниженный SystemResponsiveness — отнимает ресурсы "
+            "у игры\n\n"
+            "Остальные настройки не трогаю. Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        fixed = []
+        try:
+            from core import power_tweaks as pt
+            if pt.dpc_get():
+                pt.dpc_on()
+                fixed.append("очередь прерываний")
+            if pt.mmcss_get():
+                pt.mmcss_on()
+                fixed.append("приоритет потоков")
+        except Exception as e:
+            QMessageBox.warning(self, "Ошибка", str(e))
+            return
+
+        self._fill_dashboard()
+
+        if fixed:
+            QMessageBox.information(
+                self, "Готово",
+                "Отключено: " + ", ".join(fixed) + "\n\n"
+                "Обычно нужно перезагрузить компьютер, чтобы "
+                "Windows перечитала настройки.")
+        else:
+            QMessageBox.information(
+                self, "Готово", "Вредных настроек не найдено.")
 
     def _fill_dashboard(self):
         """Заполняет плитки актуальными данными."""
@@ -281,6 +373,37 @@ class HomeTab(QWidget):
                 sub.setText("горячо" if bad else "норма")
         except Exception:
             pass
+
+        # --- что конкретно вредно ---
+        try:
+            from core import settings_audit as sa
+            res2 = sa.run_audit()
+            harmful = res2.get("harmful", [])
+
+            if harmful:
+                self._harm_box.setVisible(True)
+                self._harm_title.setText(
+                    f"⚠️  Найдено вредных настроек: {len(harmful)}")
+
+                why = []
+                for name in harmful:
+                    why.append(f"• {name} — {sa.NEEDS_FIX.get(name, 'мешает FPS')}")
+
+                extra = []
+                if res2["lost"]:
+                    extra.append(
+                        f"Ещё {res2['lost']} настроек не работает — "
+                        f"их ещё не выставляли или слетели.")
+                if extra:
+                    why.append("")
+                    why.extend(extra)
+
+                self._harm_why.setText("\n".join(why))
+            else:
+                self._harm_box.setVisible(False)
+        except Exception as e:
+            print(f"[home] harmful: {e}")
+            self._harm_box.setVisible(False)
 
         # --- запущенная игра ---
         try:

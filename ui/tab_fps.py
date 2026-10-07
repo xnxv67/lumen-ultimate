@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/tab_fps.py
 FPS-твики. Секции с плавным раскрытием/закрытием.
 PING / Сеть — отдельная вкладка (tab_ping.py).
@@ -84,7 +84,19 @@ SECTIONS = [
             {"id": "power_throttling", "emoji": "🔋", "name": "Power Throttling OFF",
              "short": "Отключает энергосбережение CPU"},
             {"id": "dpc", "emoji": "⏱️", "name": "DPC-ISR Latency",
-             "short": "Снижает DPC latency", "restart": True},
+             # ⚠ Вредный твик. Ставит MaximumDpcQueueDepth=1 и
+             # DisableDCPTiming=1 — очередь прерываний урезается
+             # до одного слота, драйверы звука и сети откладывают
+             # обработку. На Ryzen (особенно 5000/7000) это не
+             # даёт прироста, а режет FPS. Помечен harmful, чтобы
+             # вкладка показала предупреждение и не дала включить
+             # без осознанного выбора.
+             "short": "⚠️ ВРЕДНО для Ryzen: режет FPS",
+             "harmful": True,
+             "harmful_why": "Урезает очередь обработки прерываний. "
+                            "На Ryzen 5000/7000 от этого FPS "
+                            "падает, а не растёт.",
+             "restart": True},
             {"id": "mmcss", "emoji": "🎮", "name": "MMCSS Games Profile",
              "short": "Приоритет играм"},
             {"id": "hibernate", "emoji": "💤", "name": "Гибернация OFF",

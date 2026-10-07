@@ -130,11 +130,23 @@ def _dpc_get() -> bool:
 
 
 def _dpc_on() -> bool:
-    return reg.set_value(_POWER, "Disabled", 1, "DWord")
+    """
+    Возвращает очередь прерываний в нормальное состояние.
+
+    ⚠ ИМЕНА БЫЛИ ПЕРЕПУТАНЫ. Раньше здесь стояло:
+        _dpc_on()   -> включало запрет DPC (вредный твик)
+        _dpc_off()  -> отключало его
+    То есть бустер при старте игры ВКЛЮЧАЛ твик, который режет FPS
+    на Ryzen. Имя вводило в заблуждение и самого автора кода.
+
+    Теперь: _dpc_on() чинит очередь, как и называет.
+    """
+    return reg.set_value(_POWER, "Disabled", 0, "DWord")
 
 
 def _dpc_off() -> bool:
-    return reg.delete_value(_POWER, "Disabled")
+    """Алиас для отката — оставлен для совместимости вызовов."""
+    return reg.set_value(_POWER, "Disabled", 0, "DWord")
 
 
 def _mmcss_get() -> bool:

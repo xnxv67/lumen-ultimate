@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/fps_profiles.py
 Профили: сброс всего + применение только нужных твиков.
 """
@@ -46,7 +46,11 @@ PROFILES = [
             # Power
             "ultimate": True,
             "power_throttling": True,
-            "dpc": True,
+            # ⚠ "dpc" убран из пресета. Он ставит
+            # MaximumDpcQueueDepth=1 и режет FPS на Ryzen, а профиль
+            # включал его автоматически вместе с полезными
+            # настройками. Вредный твик не должен попадать в
+            # пресет «максимум производительности».
             "mmcss": True,
             "hibernate": True,
             "usb_suspend": True,
