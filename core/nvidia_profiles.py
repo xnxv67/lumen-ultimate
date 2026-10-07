@@ -89,26 +89,6 @@ def has_nvidia() -> bool:
 PARAMETERS = {
 
     # ---------- ОБЩИЕ ПАРАМЕТРЫ ПРОФИЛЯ ----------
-    "3D_AnisotropicFiltering": {
-        "fps": "up",
-        "group": "Качество текстур",
-        "label": "Анизотропная фильтрация",
-        "type": "slider", "min": 0, "max": 16, "step": 1,
-        "desc": "Качество текстур под углом. 16 — максимум, без потери FPS.",
-        "default": 16,
-        "risk": "none",
-        # ⚠ Ползунок заменён выпадающим списком — как в NVIDIA.
-        # Цифру «16» поставить трудно, а в списке сразу видно,
-        # что это «Выключено / 2 / 4 / 8 / 16».
-        "slider_to_choices": [
-            (0, "Выключено"),
-            (1, "1x — очень мыльно"),
-            (2, "2x"),
-            (4, "4x"),
-            (8, "8x — хороший баланс"),
-            (16, "16x — максимум"),
-        ],
-    },
     "3D_AntiAliasing": {
         "fps": "down",
         "group": "Сглаживание",
@@ -131,51 +111,6 @@ PARAMETERS = {
                 "(4x отнимает 5% FPS и мылит картинку). "
                 "Для одиночных игр — тоже «Не трогать», а в самой игре "
                 "поставь качество сглаживания «Высокие».",
-        "default": 0,
-        "risk": "none",
-    },
-    "3D_MaxFPS": {
-        "fps": "none",
-        "group": "Частота кадров",
-        "label": "Потолок FPS",
-        "type": "slider", "min": 0, "max": 999, "step": 1,
-        # ⚠ Ползунок заменён списком. Ставить «0» вручную неудобно,
-        # а «без ограничения» — самый частый выбор.
-        "slider_to_choices": [
-            (0, "Не ограничивать"),
-            (30, "30 FPS"),
-            (60, "60 FPS"),
-            (120, "120 FPS"),
-            (144, "144 FPS — под 144 Гц"),
-            (165, "165 FPS"),
-            (240, "240 FPS"),
-            (300, "300 FPS"),
-        ],
-        "desc": "0 — НЕ ОГРАНИЧИВАТЬ, это правильный выбор. "
-                "Карта сама выдаёт максимум.\n\n"
-                "Ставить число нужно только в двух случаях: "
-                "1) если карта греется — ограничь на 10–15% ниже "
-                "максимума; 2) если видеокарта питается от "
-                "видеокарты в процессоре (ноутбук) и нужен "
-                "экономичный режим.",
-        "default": 0,
-        "risk": "none",
-    },
-    "3D_VSync": {
-        "fps": "none",
-        "group": "Частота кадров",
-        "label": "Вертикальная синхронизация",
-        "type": "choice",
-        "choices": [
-            (0, "Не трогать — как в игре"),
-            (1, "Включено — без разрывов"),
-            (2, "Адаптивно — плавно и быстро"),
-        ],
-        "desc": "Не знаешь что выбрать — оставь «Не трогать».\n\n"
-                "Если нужна помощь: в шутерах (Valorant, CS2) её "
-                "выключают, иначе появляется задержка ввода. "
-                "В одиночных играх наоборот включают, чтобы не было "
-                "разрывов картинки. Проще выключить прямо в игре.",
         "default": 0,
         "risk": "none",
     },
@@ -261,24 +196,6 @@ PARAMETERS = {
     # экономия». Для игрока это читалось как «медленно»: экономия тут
     # означает снижение частот, то есть минус FPS. Переименовано так, чтобы
     # смысл был виден прямо в слове.
-    "PowerMgt": {
-        "fps": "up",
-        "group": "Производительность карты",
-        "label": "Что делает карта со своей скоростью",
-        "type": "choice",
-        "choices": [
-            (0, "Не снижать — максимум FPS"),
-            (1, "Снижать в простое"),
-            (2, "Снижать почти всегда"),
-        ],
-        "desc": "Не снижать — карта держит полную скорость всегда. "
-                "Это то, что нужно для игр.\n\n"
-                "Не знаешь что выбрать — оставь «Не снижать». "
-                "«Снижать в простое» экономит электричество, "
-                "но в игре карта всё равно разгонится сама.",
-        "default": 0,
-        "risk": "none",
-    },
     "PState": {
         "fps": "up",
         "group": "Производительность карты",
@@ -310,30 +227,8 @@ PARAMETERS = {
         "default": 0,
         "risk": "none",
     },
-    "EnablePreemption": {
-        "fps": "none",
-        "group": "Редко нужно",
-        "label": "Планирование GPU (Preemption)",
-        "type": "check",
-        "desc": "Не трогай. Выключение даёт +1–2% только в старых "
-                "играх, в современных наоборот хуже.",
-        "default": 1,
-        "risk": "careful",
-    },
 
     # ---------- НИЗКАЯ ЗАДЕРЖКА ----------
-    "LowLatencyMode": {
-        "fps": "up",
-        "group": "Задержка ввода",
-        "label": "Low Latency Ultra",
-        "type": "choice",
-        "choices": [(0, "Выключено"), (1, "Low Latency"), (2, "Low Latency Ultra")],
-        "desc": "Ultra снижает задержку ввода, но может давать "
-                "нестабильные кадры в некоторых играх. RTX/GTX 10+.",
-        "default": 0,
-        "risk": "careful",
-        "reboot": True,
-    },
     "HwSchMode": {
         "fps": "up",
         "group": "Задержка ввода",
@@ -508,6 +403,24 @@ GLOBAL_PARAMS = {
         "default": 1,
         "risk": "none",
     },
+    # ⚠ LowLatencyMode тоже системный, а не параметр карты.
+    # Он был в PARAMETERS, поэтому пресеты писали его через
+    # apply_parameter в ветку Class\{4d36...\}, а читать и применять
+    # его нужно из GraphicsDrivers — так делает сам драйвер.
+    # Из-за неправильной ветки настройка просто не работала.
+    "LowLatencyMode": {
+        "group": "Задержка ввода",
+        "label": "Быстрый отклик (Low Latency Ultra)",
+        "type": "choice",
+        "choices": [(0, "Выключено"),
+                    (1, "Low Latency"),
+                    (2, "Low Latency Ultra")],
+        "desc": "Снижает задержку ввода. В некоторых играх кадры "
+                "начинают дёргаться — тогда выключи обратно.",
+        "default": 0,
+        "risk": "careful",
+        "reboot": True,
+    },
 }
 
 
@@ -556,6 +469,10 @@ def _read_global(param: str):
             return reg.get_value(
                 r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
                 "HwSchMode", None)
+        if param == "LowLatencyMode":
+            return reg.get_value(
+                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+                "LowLatencyMode", None)
     except Exception:
         return None
     return None
@@ -569,6 +486,7 @@ def read_global() -> dict:
         "DisableTelemetry": reg.get_value(nvapi, "DisableTelemetry", None),
         "TdrDelay": reg.get_value(gfx, "TdrDelay", None),
         "HwSchMode": reg.get_value(gfx, "HwSchMode", None),
+        "LowLatencyMode": reg.get_value(gfx, "LowLatencyMode", None),
     }
 
 
@@ -602,6 +520,16 @@ def apply_global(param: str, value) -> bool:
         return reg.set_value(
             r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
             "HwSchMode", int(value), "DWord")
+    if param == "LowLatencyMode":
+        ok = reg.set_value(
+            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+            "LowLatencyMode", int(value), "DWord")
+        # HwFlipQueueEnabled — спутник Low Latency, без него
+        # настройка работает вполсилы.
+        ok = reg.set_value(
+            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+            "HwFlipQueueEnabled", 1, "DWord") or ok
+        return ok
     return False
 
 
@@ -616,59 +544,84 @@ def delete_parameter(card_key: str, param: str) -> bool:
 PRESETS = {
     "default": {
         "label": "Заводские настройки",
-        "desc": "Значения по умолчанию, как будто ничего не менялось.",
+        "desc": "Сбрасывает всё: карта работает как из коробки.",
         "values": {},
         "clear": True,
     },
-    "competitive": {
-        "label": "Competitive / шутер",
-        "desc": "Максимум отзывчивости. Минимум задержки ввода.",
+    "max": {
+        "label": "⚡ Максимум FPS",
+        "desc": "Для игр. Убирает то, что мешает кадрам. "
+                "Карта греется сильнее.",
         "values": {
             "3D_AntiAliasing": 0,
-            "3D_MaxFPS": 0,
-            "3D_VSync": 0,
-            "3D_AnisotropicFiltering": 16,
             "3D_ThreadedOptimization": 3,
-            "PowerMgt": 0,
-            # PState намеренно НЕ задан: принудительный максимум
-            # держит карту горячей и шумной, а в игре драйвер и так
-            # разгоняет её сам. Прироста FPS это не даёт.
-            "EnablePreemption": 1,
+            "3D_ShaderCache": 4294967295,
+            "PState": 2,
+            "PowerMgt2": 0,
             "LowLatencyMode": 2,
+            "HwSchMode": 2,
+            "TdrDelay": 10,
+            "3D_Overlay": 0,
+        },
+    },
+    "balanced": {
+        "label": "⚖️  Баланс",
+        "desc": "Игры без перегрева. Карта снижает частоты в простое, "
+                "в игре разгоняется сама.",
+        "values": {
+            "3D_AntiAliasing": 0,
+            "3D_ThreadedOptimization": 3,
+            "3D_ShaderCache": 4294967295,
+            "PState": 2,
+            "PowerMgt2": 0,
+            "LowLatencyMode": 1,
+            "TdrDelay": 10,
+        },
+    },
+    "competitive": {
+        "label": "🔫 Competitive / шутер",
+        "desc": "То же, что «Максимум FPS», но акцент на отклик.",
+        "values": {
+            "3D_AntiAliasing": 0,
+            "3D_ThreadedOptimization": 3,
+            "3D_ShaderCache": 4294967295,
+            "PState": 2,
+            "PowerMgt2": 0,
+            "LowLatencyMode": 2,
+            "HwSchMode": 2,
+            "TdrDelay": 10,
             "3D_Overlay": 0,
         },
     },
     "quality": {
-        "label": "Качество / одиночные игры",
-        "desc": "Красиво и плавно. VSync, ограничение по частоте монитора.",
+        "label": "🎨 Качество / одиночные игры",
+        "desc": "Красиво и плавно. VSync и сглаживание — как в игре.",
         "values": {
             "3D_AntiAliasing": 8,
-            "3D_MaxFPS": 0,
-            "3D_VSync": 1,
-            "3D_AnisotropicFiltering": 16,
             "3D_ThreadedOptimization": 3,
-            "PowerMgt": 0,
-            "EnablePreemption": 1,
+            "3D_ShaderCache": 4294967295,
+            "PState": 2,
+            "PowerMgt2": 0,
             "LowLatencyMode": 0,
             "3D_Overlay": 1,
         },
     },
     "battery": {
-        "label": "Экономия энергии",
-        "desc": "Карта не жрёт электричество в простое.",
+        "label": "🔋 Экономия энергии",
+        "desc": "Для ноутбука. Карта не жрёт электричество в простое.",
         "values": {
-            "PowerMgt": 2,
+            "PState": 3,
             "PowerMgt2": 2,
-            "3D_Overlay": 0,
             "3D_ThreadedOptimization": 1,
+            "3D_Overlay": 0,
         },
     },
     "streaming": {
-        "label": "Стриминг / запись",
-        "desc": "Для OBS и записи видео с игры.",
+        "label": "🎥 Стриминг / запись",
+        "desc": "Для OBS. Не мешает захвату экрана.",
         "values": {
-            "3D_MaxFPS": 0,
-            "3D_VSync": 0,
+            "3D_ThreadedOptimization": 3,
+            "3D_ShaderCache": 4294967295,
             "LowLatencyMode": 1,
             "3D_Overlay": 0,
         },
@@ -695,11 +648,25 @@ def apply_preset(preset_id: str, card_key: str = None) -> dict:
         # сброс: удаляем ключи, чтобы вернулись заводские
         for name in PARAMETERS:
             delete_parameter(card_key, name)
+        for name in GLOBAL_PARAMS:
+            if name in ("DisableTelemetry",):
+                continue
+            reg.delete_value(
+                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers", name)
         return {"ok": True, "msg": "Параметры сброшены к заводским",
-                "cleared": len(PARAMETERS)}
+                "cleared": len(PARAMETERS) + len(GLOBAL_PARAMS)}
 
     for name, value in preset["values"].items():
-        if apply_parameter(card_key, name, value):
+        # ⚠ Раньше все значения шли в apply_parameter, который пишет
+        # в ветку карты. Глобальные параметры (HAGS, Low Latency,
+        # TDR) от этого уходили не туда и не применялись — пресет
+        # отчитывался об успехе, ничего не сделав.
+        if name in GLOBAL_PARAMS:
+            good = apply_global(name, value)
+        else:
+            good = apply_parameter(card_key, name, value)
+
+        if good:
             applied.append(name)
         else:
             failed.append(name)
