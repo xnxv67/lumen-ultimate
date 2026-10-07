@@ -1,4 +1,4 @@
-﻿"""
+"""
 """
 
 from PyQt6.QtWidgets import (
@@ -15,10 +15,11 @@ from core import service_tweaks, backup_manager, config
 
 
 SVC_TWEAKS = [
-    {"id": "hyperv", "emoji": "⚡", "name": "Hyper-V OFF",
-     "short": "Отключает виртуализацию — даёт +5-15 FPS",
-     "path": r"bcdedit /set hypervisorlaunchtype off",
-     "default": "auto (включено)", "restart": True},
+    # ⚠ Hyper-V убран по просьбе пользователя. В оригинале тут стояло
+    # «Отключает виртуализацию — даёт +5-15 FPS», но это враньё:
+    # Hyper-V не даёт прироста FPS, а нужен для Docker, WSL,
+    # Windows Sandbox и части античитов. Выигрыш бывает только
+    # если Hyper-V включён по умолчанию, что бывает не у всех.
     {"id": "telemetry", "emoji": "📊", "name": "Телеметрия служб OFF",
      "short": "Отключает DiagTrack, dmwappushservice, WerSvc, PcaSvc",
      "path": r"sc config DiagTrack start= disabled",
@@ -31,7 +32,6 @@ SVC_TWEAKS = [
 
 
 APPLY_FUNC = {
-    "hyperv": (service_tweaks.hyperv_off, service_tweaks.hyperv_on),
     "telemetry": (service_tweaks.telemetry_off, service_tweaks.telemetry_on),
     "junk": (service_tweaks.junk_off, service_tweaks.junk_on),
 }

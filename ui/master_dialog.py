@@ -16,7 +16,6 @@ from core import master
 
 TWEAK_NAMES = {
     "ultimate": "Ultimate Power Plan",
-    "hyperv": "Hyper-V OFF",
     "pstate": "Force P0-State",
     "bufferbloat_off": "Anti-BufferBloat",
     "mouse_1to1": "Мышь 1:1",

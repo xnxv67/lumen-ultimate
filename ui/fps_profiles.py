@@ -38,7 +38,6 @@ PROFILES = [
             "system_responsiveness": True,
             "timer_resolution": True,
             "msi_mode": True,
-            "mpo": True,
             "iopagelock": True,
             "pagingexec": True,
             "largesyscache": True,
@@ -81,9 +80,7 @@ PROFILES = [
             "maxconn": True,
             "dns_cloudflare": True,
             "tcp_chimney": True,
-            "ecn": True,
             "tcp_timestamps": True,
-            "rss": True,
             "rsc": True,
 
             # Приватность
@@ -111,7 +108,6 @@ PROFILES = [
             "lanman": True,
 
             # Службы
-            "hyperv": True,
             "telemetry": True,
             "junk": True,
             "xbox": True,
@@ -143,7 +139,6 @@ PROFILES = [
             "system_responsiveness": True,
             "timer_resolution": False,
             "msi_mode": True,
-            "mpo": True,
 
             "power_throttling": True,
             "mmcss": True,
@@ -165,7 +160,6 @@ PROFILES = [
             "nagle_off": True,
             "bufferbloat_off": True,
             "maxconn": True,
-            "rss": True,
             "rsc": True,
 
             "diagtrack": True,
@@ -219,7 +213,6 @@ APPLY_MAP = {
     "system_responsiveness": (game_booster.sysresp_on, game_booster.sysresp_off),
     "timer_resolution": (game_booster.timer_on, game_booster.timer_off),
     "msi_mode": (game_booster.msi_on, game_booster.msi_off),
-    "mpo": (game_booster.mpo_off, game_booster.mpo_on),
     "iopagelock": (game_booster.iopagelock_on, game_booster.iopagelock_off),
     "pagingexec": (game_booster.pagingexec_on, game_booster.pagingexec_off),
     "largesyscache": (game_booster.largesyscache_on, game_booster.largesyscache_off),
@@ -258,9 +251,7 @@ APPLY_MAP = {
     "maxconn": (network_tweaks.maxconn_on, network_tweaks.maxconn_off),
     "dns_cloudflare": (extra_tweaks.dns_cloudflare_on, extra_tweaks.dns_reset),
     "tcp_chimney": (extra_tweaks.tcp_chimney_off, extra_tweaks.tcp_chimney_on),
-    "ecn": (extra_tweaks.ecn_off, extra_tweaks.ecn_on),
     "tcp_timestamps": (extra_tweaks.tcp_timestamps_off, extra_tweaks.tcp_timestamps_on),
-    "rss": (extra_tweaks.rss_on, extra_tweaks.rss_off),
     "rsc": (extra_tweaks.rsc_off, extra_tweaks.rsc_on),
 
     # privacy_tweaks
@@ -288,7 +279,6 @@ APPLY_MAP = {
     "lanman": (disk_tweaks.lanman_on, disk_tweaks.lanman_off),
 
     # service_tweaks
-    "hyperv": (service_tweaks.hyperv_off, service_tweaks.hyperv_on),
     "telemetry": (service_tweaks.telemetry_off, service_tweaks.telemetry_on),
     "junk": (service_tweaks.junk_off, service_tweaks.junk_on),
     "xbox": (service_tweaks.xbox_off, service_tweaks.xbox_on),

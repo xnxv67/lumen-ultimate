@@ -533,16 +533,6 @@ def _r_timer(hw_, spec):
     return ("limited", "На старых CPU может помочь", "+0–2% FPS")
 
 
-@rule("hyperv")
-def _r_hyperv(hw_, spec):
-    if not hw_["windows"]["is_win11"]:
-        return ("ok", "Освободит ресурсы под виртуализацию", "+0–3% FPS")
-    return ("risky",
-            "Нужен для Windows Sandbox, WSL, Docker и игр с античитом. "
-            "Если не используешь — можно отключить",
-            "+0–3% FPS, но возможны проблемы с античитами")
-
-
 @rule("bcdedit")
 def _r_bcdedit(hw_, spec):
     return ("risky",
@@ -560,21 +550,9 @@ def _r_boot_timeout(hw_, spec):
             "3 секунды быстрее загрузка")
 
 
-@rule("ipv6")
-def _r_ipv6(hw_, spec):
-    return ("risky",
-            "Ломает Zapret / Goodbye DPI и часть VPN. "
-            "Если пользуешься обходом блокировок — не включай", "0% для FPS")
-
-
 @rule("teredo")
 def _r_teredo(hw_, spec):
     return ("risky", "Ломает Goodbye DPI", "0% для FPS")
-
-
-@rule("ecn")
-def _r_ecn(hw_, spec):
-    return ("risky", "Может сбивать обход блокировок", "0% для FPS")
 
 
 @rule("smb1")
@@ -593,13 +571,6 @@ def _r_camera(hw_, spec):
 def _r_mic(hw_, spec):
     return ("risky", "Заблокирует микрофон во всех приложениях",
             "0% для FPS")
-
-
-@rule("mpo")
-def _r_mpo(hw_, spec):
-    return ("risky",
-            "Ломает скриншоты, alt-tab и HDR на части конфигураций. "
-            "Средний FPS не меняет", "0% для FPS")
 
 
 @rule("animations")
@@ -1031,12 +1002,13 @@ for _key, _why in {
     "dns_google": "Меняет DNS на Google. Может сломать Zapret",
     "tcp_chimney": "Может ломать VPN-туннели",
     "tcp_timestamps": "Zapret использует timestamps для фрагментации",
-    "rss": "Может конфликтовать с обходом блокировок",
+    # ⚠ rss и qos убраны по просьбе пользователя вместе с самими
+    # твиками: без RSS прерывания сети сваливаются на ядро 0, где
+    # основной поток игры, а QoS режет игровой трафик приоритетами.
     "rsc": "Может конфликтовать с Zapret",
     "llmnr": "Может мешать сетевой диагностике",
     "netbios": "Старый протокол, в современных сетях не нужен",
     "wpad": "Автоопределение прокси может ломать сеть",
-    "qos": "Может резать игровой трафик",
 }.items():
     _RULES[_key] = _network_risky(_why)
 

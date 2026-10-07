@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/tab_master.py
 Вкладка Мастер — счётчики + 4 понятных статуса.
 
@@ -29,7 +29,6 @@ TWEAK_NAMES = {
     "system_responsiveness": "SystemResponsiveness",
     "timer_resolution": "Timer Resolution + HPET",
     "msi_mode": "MSI Mode для GPU",
-    "mpo": "MPO Disable",
     "iopagelock": "I/O Page Lock Limit",
     "pagingexec": "Disable Paging Executive",
     "largesyscache": "Large System Cache",
@@ -63,11 +62,8 @@ TWEAK_NAMES = {
     "dns_cloudflare": "DNS Cloudflare",
     "dns_google": "DNS Google",
     "tcp_chimney": "TCP Chimney OFF",
-    "ecn": "ECN OFF",
     "tcp_timestamps": "TCP Timestamps OFF",
-    "rss": "RSS ON",
     "rsc": "RSC OFF",
-    "qos": "QoS Packet Scheduler OFF",
     "uwp_background": "Фоновые UWP OFF",
     "kill_uwp": "Убить UWP-мусор",
     "diagtrack": "Телеметрия OFF",
@@ -91,7 +87,6 @@ TWEAK_NAMES = {
     "unload_dll": "AlwaysUnloadDll",
     "crash_dump": "Crash Dump OFF",
     "lanman": "LanmanServer",
-    "hyperv": "Hyper-V OFF",
     "telemetry": "Телеметрия служб OFF",
     "junk": "Мусорные службы OFF",
     "xbox": "Xbox службы OFF",
@@ -106,7 +101,6 @@ TWEAK_NAMES = {
     "smb1": "SMB1 OFF",
     "wpad": "WPAD OFF",
     "teredo": "Teredo OFF",
-    "ipv6": "IPv6 OFF",
     "menu_delay": "Задержка меню OFF",
     "drag_full_windows": "Ускорение окон OFF",
     "autorun": "Автозапуск носителей OFF",
