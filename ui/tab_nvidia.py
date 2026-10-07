@@ -13,7 +13,7 @@ ui/tab_nvidia.py  🌟 ULTIMATE
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     QScrollArea, QMessageBox, QSlider, QComboBox, QCheckBox,
-    QButtonGroup, QPushButton
+    QButtonGroup, QPushButton, QLineEdit
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 
@@ -353,43 +353,35 @@ class NvidiaTab(QWidget):
             return
 
         root.addWidget(self._build_header())
-        root.addWidget(self._build_checklist())
-        root.addWidget(self._build_presets())
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("""
-            QScrollArea { background: transparent; border: none; }
-            QScrollArea > QWidget > QWidget { background: transparent; }
-        """)
+        # ⚠ Раздел переделан по образцу NVIDIA Panel Inspector:
+        # дерево категорий слева, список параметров справа, поиск сверху.
+        # Раньше всё шло одной лентой — с 27 параметрами нужный
+        # приходилось искать глазами по всей странице.
+        # ⚠ Порядок важен: сначала строится список (он создаёт
+        # self._list_lay), потом дерево вызывает _pick(), который
+        # уже обращается к этому списку. Раньше дерево строилось
+        # первым — и падало с AttributeError.
+        self._search = None
+        self._list_lay = None
+        self._filter = "all"
+        self._tree_buttons = {}
 
-        container = QWidget()
-        container.setStyleSheet("background: transparent;")
-        outer = QVBoxLayout(container)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(8)
+        body = QHBoxLayout()
+        body.setSpacing(12)
 
-        # ⚠ Параметры идут одним списком, а пресеты закреплены сверху,
-        # а скролл один на всю страницу. Раньше скролл начинался только
-        # после пресетов, из-за чего список «прокручивался только после
-        # готовых наборов». Две колонки пробовались — выглядело
-        # неудобно, вернули одну.
-        for group_name, params in np.groups():
-            outer.addWidget(SectionTitle(group_name))
-            for name, spec in params:
-                current = np.reg.get_value(
-                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
-                row = ParamRow(name, spec, current)
-                row.changed.connect(self._on_change)
-                outer.addWidget(row)
-                self._rows[name] = row
-            outer.addSpacing(6)
+        right = QWidget()
+        rv = QVBoxLayout(right)
+        rv.setContentsMargins(0, 0, 0, 0)
+        rv.setSpacing(8)
+        rv.addWidget(self._build_search())
+        rv.addWidget(self._build_presets(), 0)
+        rv.addWidget(self._build_list(), 1)
 
-        outer.addStretch()
+        body.addWidget(self._build_tree(), 1)
+        body.addWidget(right, 3)
 
-        scroll.setWidget(container)
-        root.addWidget(scroll, 1)
-
+        root.addLayout(body, 1)
         root.addWidget(self._build_footer())
 
     # ---- шапка с карточкой ----
@@ -519,6 +511,213 @@ class NvidiaTab(QWidget):
         v.addWidget(note)
 
         return card
+
+    # ---- дерево категорий ----
+    def _build_tree(self) -> QWidget:
+        """
+        Категории параметров слева — как в NVIDIA Panel Inspector.
+
+        Клик по категории оставляет только её параметры. Есть пункты
+        «Все параметры» и «Только полезные» (те, что помечены ✅),
+        чтобы не листать то, что на FPS не влияет.
+        """
+        box = QFrame()
+        box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        box.setStyleSheet(f"""
+            QFrame {{
+                background-color: rgba(20, 18, 32, 0.6);
+                border: 1px solid rgba(139, 92, 246, 0.18);
+                border-radius: {theme.RADIUS}px;
+            }}
+        """)
+
+        v = QVBoxLayout(box)
+        v.setContentsMargins(8, 8, 8, 8)
+        v.setSpacing(1)
+
+        self._tree_buttons = {}
+        self._filter = "all"
+
+        for text, key in (("📋  Все параметры", "all"),
+                          ("✅  Только полезные", "use")):
+            b = self._tree_button(text)
+            b.clicked.connect(lambda _, k=key: self._pick(k))
+            self._tree_buttons[key] = b
+            v.addWidget(b)
+
+        sep = QFrame()
+        sep.setFixedHeight(1)
+        sep.setStyleSheet("background-color: rgba(139, 92, 246, 0.2);")
+        v.addSpacing(6)
+        v.addWidget(sep)
+        v.addSpacing(4)
+
+        for g, params in np.groups():
+            n_up = sum(1 for _, s in params if s.get("fps") == "up")
+            mark = f"  ·  {n_up}" if n_up else ""
+            b = self._tree_button(f"{g}{mark}")
+            b.clicked.connect(lambda _, k=g: self._pick(k))
+            self._tree_buttons[g] = b
+            v.addWidget(b)
+
+        v.addStretch()
+        self._pick("all")
+        return box
+
+    def _tree_button(self, text: str) -> "LineButton":
+        b = LineButton(text)
+        b.setFixedHeight(28)
+        self._tree_style(b, active=False)
+        return b
+
+    def _tree_style(self, b, active: bool):
+        bg = "rgba(139, 92, 246, 0.24)" if active else "transparent"
+        edge = theme.ACCENT_HOVER if active else "transparent"
+        color = theme.TEXT if active else theme.TEXT_DIM
+        weight = "700" if active else "400"
+        b.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {bg};
+                border: none;
+                border-left: 2px solid {edge};
+                color: {color};
+                text-align: left;
+                padding: 3px 8px;
+                font-size: 12px;
+                font-weight: {weight};
+            }}
+            QPushButton:hover {{
+                background-color: rgba(139, 92, 246, 0.14);
+                color: {theme.TEXT};
+            }}
+        """)
+
+    def _pick(self, key: str):
+        for k, b in self._tree_buttons.items():
+            self._tree_style(b, active=(k == key))
+        self._filter = key
+        self._rebuild_list()
+
+    # ---- поиск ----
+    def _build_search(self) -> QWidget:
+        box = QLineEdit()
+        box.setPlaceholderText("🔍  Найти параметр…")
+        box.setFixedHeight(34)
+        box.setStyleSheet(f"""
+            QLineEdit {{
+                background-color: rgba(20, 18, 32, 0.8);
+                border: 1px solid rgba(139, 92, 246, 0.25);
+                border-radius: {theme.RADIUS_SM}px;
+                color: {theme.TEXT};
+                padding: 4px 10px;
+                font-size: {theme.FONT_MAIN}px;
+            }}
+            QLineEdit:focus {{
+                border: 1px solid {theme.ACCENT_HOVER};
+            }}
+        """)
+        self._search = box
+        box.textChanged.connect(lambda _: self._rebuild_list())
+        return box
+
+    # ---- список параметров ----
+    def _build_list(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollArea > QWidget > QWidget { background: transparent; }
+        """)
+
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        self._list_lay = QVBoxLayout(container)
+        self._list_lay.setContentsMargins(0, 0, 4, 0)
+        self._list_lay.setSpacing(5)
+
+        scroll.setWidget(container)
+        self._rebuild_list()
+        return scroll
+
+    def _rebuild_list(self):
+        """
+        Пересобирает список под выбранную категорию и строку поиска.
+
+        ⚠ Очистка рекурсивная. Раньше был цикл с takeAt(0), но для
+        вложенного layout widget() возвращает None — дети оставались
+        живыми сиротами, и список выглядел пустым.
+        """
+        lay = self._list_lay
+        while lay.count():
+            item = lay.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+                continue
+            child = item.layout()
+            if child is not None:
+                while child.count():
+                    sub = child.takeAt(0)
+                    sw = sub.widget()
+                    if sw is not None:
+                        sw.setParent(None)
+                        sw.deleteLater()
+                    elif sub.layout() is not None:
+                        sub.layout().deleteLater()
+                child.deleteLater()
+                continue
+
+            # QSpacerItem не является QObject — deleteLater() у него нет.
+            # takeAt(0) уже убрал его из layout, больше делать нечего.
+
+        try:
+            query = self._search.text().strip().lower()
+        except Exception:
+            query = ""
+
+        shown = 0
+        for group_name, params in np.groups():
+            if self._filter not in ("all", "use") and \
+                    self._filter != group_name:
+                continue
+
+            picked = []
+            for name, spec in params:
+                if self._filter == "use" and spec.get("fps") != "up":
+                    continue
+                if query:
+                    hay = f"{spec['label']} {spec['desc']} {name}".lower()
+                    if query not in hay:
+                        continue
+                picked.append((name, spec))
+
+            if not picked:
+                continue
+
+            lay.addWidget(SectionTitle(group_name))
+            for name, spec in picked:
+                current = np.reg.get_value(
+                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
+                row = ParamRow(name, spec, current)
+                row.changed.connect(self._on_change)
+                lay.addWidget(row)
+                self._rows[name] = row
+                shown += 1
+            lay.addSpacing(4)
+
+        if shown == 0:
+            empty = QLabel("Ничего не найдено")
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: {theme.FONT_MAIN}px;
+                padding: 26px;
+                background: transparent;
+            """)
+            lay.addWidget(empty)
+
+        lay.addStretch()
 
     # ---- пресеты ----
     def _build_presets(self) -> QWidget:
