@@ -221,6 +221,71 @@ def _r_tdr_level(hw_, spec):
             "Сам FPS не добавляет.", "")
 
 
+# Параметры, добавленные при возврате полного списка NVIDIA.
+# Ни один не влияет на FPS — это параметры качества и выбора
+# устройств. Но раз они в интерфейсе, у них должен быть вердикт,
+# иначе строка показывает «не проверено».
+@rule("3D_CudaGPUs")
+def _r_cuda_gpus(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    if hw_["gpu"].get("count", 1) < 2:
+        return ("none",
+                "У тебя одна видеокарта — выбирать не из чего.", "")
+    return ("none",
+            "Выбор карты для вычислений. На FPS не влияет.", "")
+
+
+@rule("3D_ThreadedRendering")
+def _r_threaded_render(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Решает сама игра: она сама говорит драйверу, нужна "
+            "ли многопоточность. Вручную менять незачем.", "")
+
+
+@rule("3D_FineTextureClamp")
+def _r_fine_tex_clamp(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Качество обработки текстур, которые не влезли "
+            "в видеопамять. На FPS не влияет.", "")
+
+
+@rule("3D_CustomizeMipLevels")
+def _r_mip_levels(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Качество текстур вдали от камеры. Пусть решает игра.", "")
+
+
+@rule("3D_AnisoLevel")
+def _r_aniso_level(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Старый ключ. Современный драйвер использует "
+            "«Анизотропную фильтрацию». На FPS не влияет.", "")
+
+
+@rule("3D_StereoEyewear")
+def _r_stereo(hw_, spec):
+    early = _not_nvidia(hw_)
+    if early:
+        return early + ("",)
+    return ("none",
+            "Очки виртуальной реальности. В обычных играх "
+            "добавляет нагрузку и снижает FPS.", "")
+
+
 # ============================================================
 # ПРАВИЛА: НАСТРОЙКИ ПРОСТЫХ (tab_easy)
 # ============================================================
