@@ -536,10 +536,15 @@ class NvidiaTab(QWidget):
         v.setSpacing(1)
 
         self._tree_buttons = {}
-        self._filter = "all"
+        self._filter = "use"
 
-        for text, key in (("📋  Все параметры", "all"),
-                          ("✅  Только полезные", "use")):
+        # ⚠ Пункт «Все параметры» убран: в списке остались только
+        # полезные для FPS, поэтому он показывал бы ровно то же самое.
+        # Бесполезные параметры (сглаживание, оверлей, ограничитель
+        # кадров, TDR) по просьбе пользователя из списка выкинуты.
+        # Они остаются в nvidia_profiles.py — их используют пресеты,
+        # и их можно найти поиском по названию.
+        for text, key in (("✅  Полезные для FPS", "use"),):
             b = self._tree_button(text)
             b.clicked.connect(lambda _, k=key: self._pick(k))
             self._tree_buttons[key] = b
@@ -690,8 +695,17 @@ class NvidiaTab(QWidget):
 
             picked = []
             for name, spec in params:
-                if self._filter == "use" and spec.get("fps") != "up":
-                    continue
+                # ⚠ Пользователь: «ОСТАВЬ ТОЛЬКО ПОЛЕЗНЫЕ ДЛЯ ФПС НАХУЯ
+                # ТАМ КАК САМ ТЫ ПОМЕТИЛ БЕСПОЛЕЗНЫЕ ШТУКИ».
+                # Раз помечено как не влияющее на FPS — не показываем
+                # в общем списке. Данные остаются в nvidia_profiles.py
+                # (пресеты их используют), и найти их можно поиском.
+                useful = spec.get("fps") == "up"
+
+                if self._filter in ("all", "use") and not useful:
+                    if not query:      # поиск всё равно покажет
+                        continue
+
                 if query:
                     hay = f"{spec['label']} {spec['desc']} {name}".lower()
                     if query not in hay:
