@@ -22,7 +22,7 @@ from . import (
 
 PROFILES = {
     "safe": {
-        "label": "🛡  Безопасный",
+        "label": "📋  По умолчанию",
         "description": "Только проверенное. Не сломает обход блокировок, "
                        "сеть, скриншоты и вход в систему.",
         "modules": [
@@ -33,7 +33,7 @@ PROFILES = {
         "allow_warnings": False,
     },
     "balanced": {
-        "label": "⚖  Сбалансированный",
+        "label": "⚖  Баланс",
         "description": "Золотая середина. Основные твики FPS + сеть + "
                        "приватность + службы. Рекомендуется.",
         "modules": [
@@ -45,7 +45,7 @@ PROFILES = {
         "allow_warnings": False,
     },
     "aggressive": {
-        "label": "🔥  Агрессивный",
+        "label": "⚡  Максимум",
         "description": "Максимум. Включает рискованные твики. "
                        "Запускай от админа, если готов к возможным "
                        "побочкам (MPO, HPET, FSO).",
@@ -59,54 +59,17 @@ PROFILES = {
         "safe_after": False,
         "allow_warnings": True,
     },
-    "network": {
-        "label": "📡  Сеть и пинг",
-        "description": "Только сетевое: Nagle, autotuning, TCP, DNS-кэш, "
-                       "буферы адаптера. Для стабильного PING в онлайн-играх.",
-        "modules": [network_tweaks],
-        "safe_after": True,
-        "allow_warnings": False,
-    },
-    "gpu": {
-        "label": "🎮  GPU и игры",
-        "description": "GPU + DirectX + игровые твики. Максимум FPS, "
-                       "минимум input lag.",
-        "modules": [
-            gpu_tweaks, directx_tweaks, game_booster, performance_tweaks,
-        ],
-        "safe_after": False,
-        "allow_warnings": True,
-    },
-    "privacy": {
-        "label": "🔒  Приватность",
-        "description": "Телеметрия, Copilot, рекламный ID, фоновые UWP. "
-                       "Edge, Store, Content Delivery.",
-        "modules": [privacy_tweaks, uwp_tweaks, debloat, edge_tweaks],
-        "safe_after": False,
-        "allow_warnings": False,
-    },
-    "ultimate": {
-        "label": "🌟  ULTIMATE",
-        "description": "Всё из агрессивного + глубокая настройка NVIDIA "
-                       "+ планировщик фоновых задач. Только в редакции Ultimate.",
-        "modules": [
-            game_booster, performance_tweaks, power_tweaks,
-            input_tweaks, directx_tweaks, gpu_tweaks,
-            network_tweaks, privacy_tweaks, disk_tweaks,
-            service_tweaks, extra_tweaks, uwp_tweaks,
-            debloat, edge_tweaks,
-        ],
-        # Модули Ultimate, которые добавляются после основных
-        "ultimate_modules": True,
-        "safe_after": True,
-        "allow_warnings": True,
-    },
 }
 
 
 def list_profiles() -> list:
-    return ["safe", "balanced", "aggressive", "network", "gpu",
-            "privacy", "ultimate"]
+    """
+    Три профиля: по умолчанию, баланс и максимум.
+
+    Раньше их было семь, но четыре из них отличались от «баланса»
+    почти ничем после того, как вредные твики вырезали из модулей.
+    """
+    return ["safe", "balanced", "aggressive"]
 
 
 def get_profile(name: str) -> dict:
