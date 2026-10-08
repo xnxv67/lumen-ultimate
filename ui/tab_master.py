@@ -652,6 +652,12 @@ class MasterTab(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
+        # ⚠ Замер ДО применения. Раньше страховки не было: если
+        # твики делали систему тяжелее, пользователь оставался
+        # с тормозами и винил приложение.
+        from core import safety_net
+        self._before_measure = safety_net.measure()
+
         self._set_busy(True)
         self.worker = ApplyWorker(revert=False, allow_warnings=True)
         self.worker.progress.connect(self._on_progress)
@@ -705,7 +711,51 @@ class MasterTab(QWidget):
 
         msg += "\n\n🔄 Рекомендуется перезагрузка для полного эффекта."
 
+        # ⚠ Проверка ПОСЛЕ применения. Если система стала тяжелее —
+        # откатываем всё обратно и говорим об этом прямо.
+        verdict = self._check_after_apply()
+        if verdict:
+            msg += "\n\n" + verdict
+
         QMessageBox.information(self, "Готово", msg)
+
+    def _check_after_apply(self) -> str:
+        """Сравнивает замеры. Возвращает текст отката или ''."""
+        import time
+        from core import safety_net
+
+        before = getattr(self, "_before_measure", None)
+        if not before or not before.get("ok"):
+            return ""
+
+        time.sleep(2.0)
+        after = safety_net.measure()
+        if not after.get("ok"):
+            return ""
+
+        bad, why = safety_net.worse(before, after)
+        if not bad:
+            return (f"📊 Проверил: нагрузка {before['cpu_avg']}% → "
+                    f"{after['cpu_avg']}%. Стало лучше или так же.")
+
+        print(f"[master] стало хуже ({why}) — откатываю")
+        self._set_busy(True)
+        self.worker = ApplyWorker(revert=True)
+        self.worker.finished_ok.connect(
+            lambda r: self._on_revert_after_fail(why))
+        self.worker.failed.connect(self._on_failed)
+        self.worker.start()
+        return f"⏳ Стало хуже ({why}) — откатываю..."
+
+    def _on_revert_after_fail(self, why: str):
+        """Откат завершён — сообщаем честно."""
+        self._set_busy(False)
+        self._refresh_status()
+        QMessageBox.warning(
+            self, "Применил и откатил",
+            f"Настройки сделали систему тяжелее: {why}.\n\n"
+            f"Я откатил всё обратно — система такая же, как была.\n\n"
+            f"Ничего не сломалось.")
 
     def _on_revert_done(self, result: dict):
         self._set_busy(False)

@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/tab_settings.py
 Настройки + Telegram + Обход блокировок + Экспорт отчёта.
 """
@@ -296,6 +296,20 @@ class SettingsTab(QWidget):
         lay.addWidget(row_autostart)
 
         # ============================================================
+        # БЕЗОПАСНОСТЬ
+        # ============================================================
+        lay.addWidget(SectionTitle("🛟 Безопасность"))
+
+        row_guard = SettingRow(
+            "🛡", "Откат если стало хуже",
+            "Замеряет нагрузку до и после. Если система стала тяжелее — "
+            "откатывает всё сам и пишет почему")
+        self.sw_guard = ToggleSwitch(checked=True)
+        self.sw_guard.toggled.connect(self._on_guard_toggle)
+        row_guard.add_control(self.sw_guard)
+        lay.addWidget(row_guard)
+
+        # ============================================================
         # ЛОГИ
         # ============================================================
         lay.addWidget(SectionTitle("📂 Логи и поддержка"))
@@ -345,6 +359,11 @@ class SettingsTab(QWidget):
         self.sw_autostart.blockSignals(True)
         self.sw_autostart.setChecked(settings.get("autostart", False))
         self.sw_autostart.blockSignals(False)
+
+        if hasattr(self, "sw_guard"):
+            self.sw_guard.blockSignals(True)
+            self.sw_guard.setChecked(settings.get("auto_rollback", True))
+            self.sw_guard.blockSignals(False)
 
         self._refresh_bypass_status()
 
@@ -492,6 +511,11 @@ class SettingsTab(QWidget):
     def _on_tray_toggle(self, state: bool):
         settings = config.load_settings()
         settings["close_to_tray"] = state
+        config.save_settings(settings)
+
+    def _on_guard_toggle(self, state: bool):
+        settings = config.load_settings()
+        settings["auto_rollback"] = state
         config.save_settings(settings)
         self.tray_changed.emit(state)
 
