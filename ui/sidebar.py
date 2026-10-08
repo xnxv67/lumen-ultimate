@@ -283,27 +283,20 @@ class Sidebar(QFrame):
         sep.setStyleSheet("background-color: rgba(139, 92, 246, 0.16);")
         layout.addWidget(sep)
 
-        layout.addSpacing(6)
-
-        self.btn_master = SidebarButton("🔥", "Мастер")
-        self.btn_master._tab_index = 14
-        self.btn_master.clicked.connect(lambda: self.tab_selected.emit(14))
-        layout.addWidget(self.btn_master)
-
-        self.btn_settings = SidebarButton("⚙️", "Настройки")
-        self.btn_settings._tab_index = 15
-        self.btn_settings.clicked.connect(lambda: self.tab_selected.emit(15))
-        layout.addWidget(self.btn_settings)
+        # ⚠ Здесь стояли две отдельные кнопки внизу — «Мастер» и
+        # «Настройки» — вне списка групп. Пользователь увидел их на
+        # скрине и сказал: «ты опять оставил две вкладки настройки».
+        # Они дублировали то, что уже есть в группе «Настройки»
+        # («Применить всё» = 14 и «Настройки программы» = 15),
+        # только с другими названиями — и выглядели отдельным разделом.
+        #
+        # Обе кнопки удалены. Мастер и настройки открываются из группы.
 
         layout.addStretch()
 
     def set_active(self, tab_index: int):
         for grp in self._groups:
             grp.set_active_item(tab_index)
-
-        for btn in (self.btn_master, self.btn_settings):
-            is_active = getattr(btn, "_tab_index", -1) == tab_index
-            btn.set_active(is_active)
 
     def set_count(self, tab_index: int, n: int):
         """
