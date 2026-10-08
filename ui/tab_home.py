@@ -586,7 +586,7 @@ class HomeTab(QWidget):
         """)
         v.addWidget(note)
 
-        # --- вторая строка: ручной доступ к настройкам ---
+        # --- вторая строка: откат и ручной доступ ---
         row = QHBoxLayout()
         row.setSpacing(10)
 
@@ -602,7 +602,111 @@ class HomeTab(QWidget):
 
         v.addLayout(row)
 
+        # --- откат: страховка для тех, кто что-то сломал ---
+        # ⚠ Добавлено: кнопка «Настроить всё» без «Откатить» — как
+        # тупик. Человек нажал не то, стало хуже, а вернуть нечем.
+        self.btn_undo = LineButton("↩️  Откатить всё")
+        self.btn_undo.setMinimumHeight(34)
+        self.btn_undo.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent;
+                border: 1px solid rgba(239, 68, 68, 0.35);
+                color: #f87171;
+                border-radius: {theme.RADIUS}px;
+                font-size: 12px;
+                font-weight: 700;
+            }}
+            QPushButton:hover {{
+                background: rgba(239, 68, 68, 0.12);
+            }}
+        """)
+        self.btn_undo.clicked.connect(self._undo_everything)
+        v.addWidget(self.btn_undo)
+
         return box
+
+    def _undo_everything(self):
+        """
+        Откат всех настроек Lumen.
+
+        Показывает, что именно будет отменено и от какой даты —
+        откатываться вслепую нельзя.
+        """
+        if self._busy:
+            return
+
+        if not safe_master.is_admin():
+            QMessageBox.warning(
+                self, "Нужны права администратора",
+                "Без них Windows не даст вернуть настройки обратно.")
+            return
+
+        try:
+            from core import backup_manager as bm
+            backups = bm.list_backups()
+        except Exception as e:
+            QMessageBox.warning(self, "Ошибка", str(e))
+            return
+
+        if not backups:
+            QMessageBox.information(
+                self, "Откатывать нечего",
+                "Lumen ещё ничего не применял на твоём компьютере — "
+                "откатывать нечего.")
+            return
+
+        last = backups[-1]
+        # берём самый свежий: список может быть отсортирован иначе
+        newest = max(backups, key=lambda b: b.get("timestamp", ""))
+
+        reply = QMessageBox.question(
+            self, "Откатить все настройки?",
+            f"Верну настройки к состоянию от {newest.get('date','?')}.\n\n"
+            f"Источник: {newest.get('name','без названия')}\n\n"
+            f"Всего сохранено точек: {len(backups)}\n\n"
+            f"⚠️ Настройки, которые ты ставил сам, не затрагиваются.\n"
+            f"   Вернётся только то, что применял Lumen.\n\n"
+            f"Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        self._busy = True
+        btn = getattr(self, "btn_undo", None)
+        if btn:
+            btn.setEnabled(False)
+            btn.setText("↩️  Откатываю...")
+
+        try:
+            from core import safety_net
+
+            def do_revert():
+                safe_master.revert()
+                bm.restore(newest.get("file", ""))
+
+            res = safety_net.apply_with_guard(
+                do_revert, label="откат", enabled=False)
+        except Exception as e:
+            QMessageBox.warning(self, "Ошибка", str(e))
+            res = None
+        finally:
+            self._busy = False
+            if btn:
+                btn.setEnabled(True)
+                btn.setText("↩️  Откатить всё")
+
+        self._fill_dashboard()
+
+        if res is not None and res.get("ok"):
+            QMessageBox.information(
+                self, "Готово",
+                "Настройки Lumen отменены.\n\n"
+                "Если что-то выглядит не так — перезагрузи компьютер, "
+                "некоторые настройки читаются только при загрузке.")
+        elif res is None:
+            QMessageBox.information(self, "Готово", "Настройки отменены.")
 
     def _action_card(self, icon, title, desc, color, action,
                      badge) -> QFrame:
