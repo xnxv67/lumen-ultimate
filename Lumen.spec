@@ -20,8 +20,20 @@ ROOT = Path(SPECPATH)
 # PyInstaller кладёт их во временную _MEI-папку, но нам нужно,
 # чтобы assets лежали рядом с exe и переживали перезапуск:
 # пути к иконке и EmptyStandbyList.exe считаются от папки exe.
+#
+# ⚠ Тут была ошибка, найденная при финальной сборке.
+# 1) Было (ROOT / "assets", "assets") — PyInstaller копировал
+#    содержимое папки В dist/assets/assets/, а код ищет
+#    BASE_DIR / "assets" / "icon.ico". Иконка и EmptyStandbyList
+#    не находились: иконка в трее не появлялась, чистка standby
+#    молча возвращала «файл не найден».
+# 2) Починка через ("assets/icon.ico", "assets") — файлы вообще
+#    не попали в dist.
+#
+# Правильно: кладём файлы в dist/assets/, как и ожидает код.
 datas = [
-    (str(ROOT / "assets"), "assets"),
+    (str(ROOT / "assets" / "icon.ico"), "assets"),
+    (str(ROOT / "assets" / "EmptyStandbyList.exe"), "assets"),
 ]
 
 # Модули которые PyInstaller иногда пропускает
@@ -124,3 +136,29 @@ exe = EXE(
     icon=str(ROOT / "assets" / "icon.ico") if (ROOT / "assets" / "icon.ico").exists() else None,
     manifest="Lumen.manifest",   # UAC манифест
 )
+
+# ============================================================
+# ПОСТ-СБОРКА: раскладываем assets рядом с exe
+# ============================================================
+# ⚠ PyInstaller при onefile-режиме кладёт datas во временную папку
+# _MEI, а она удаляется при закрытии. Коду нужен реальный путь
+# рядом с exe: BASE_DIR / "assets" / "icon.ico".
+#
+# Проверено на сборке 08.10.2026: и без этого шага, и с записью
+# в datas файлы в dist не доезжали — иконка в трее не появлялась,
+# а чистка standby возвращала «файл не найден».
+import shutil
+from pathlib import Path as _P
+
+_dist = _P(SPECPATH) / "dist"
+_assets_src = _P(SPECPATH) / "assets"
+_assets_dst = _dist / "assets"
+
+_assets_dst.mkdir(parents=True, exist_ok=True)
+for _f in ("icon.ico", "EmptyStandbyList.exe"):
+    _src = _assets_src / _f
+    if _src.exists():
+        shutil.copy2(_src, _assets_dst / _f)
+        print(f"[spec] скопирован assets/{_f}")
+    else:
+        print(f"[spec] ВНИМАНИЕ: нет assets/{_f}")
