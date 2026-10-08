@@ -183,6 +183,26 @@ class HomeTab(QWidget):
         """)
         v.addWidget(self._dash_game)
 
+        # ⚠ Добавлено: кнопка применения набора под игру и строка
+        # предупреждения (например, «нужно 16 ГБ видеопамяти, у тебя 8»).
+        # Раньше модуль с 39 играми существовал, но был доступен только
+        # из кода — в интерфейсе не было ни кнопки, ни предупреждения.
+        self._dash_warn = QLabel("")
+        self._dash_warn.setWordWrap(True)
+        self._dash_warn.setStyleSheet(f"""
+            color: {theme.WARNING};
+            font-size: 12px;
+            background: transparent;
+        """)
+        self._dash_warn.setVisible(False)
+        v.addWidget(self._dash_warn)
+
+        self._dash_game_sig = None
+        self._game_btn = PrimaryButton("⚙️  Настроить под игру")
+        self._game_btn.setVisible(False)
+        self._game_btn.clicked.connect(self._tune_running_game)
+        v.addWidget(self._game_btn)
+
         # ---- блок вредных настроек с кнопкой отключения ----
         # ⚠ Раньше дашборд писал «найдена вредная настройка» и
         # больше ничего: ни что именно, ни как это исправить.
@@ -228,6 +248,73 @@ class HomeTab(QWidget):
 
         self._fill_dashboard()
         return card
+
+    def _tune_running_game(self):
+        """
+        Применяет набор под запущенную игру под страховкой.
+
+        ⚠ Проверяет права админа до начала: без них запись в HKLM
+        невозможна, и пользователь получит «применено», хотя ничего
+        не изменилось — ровно то, за что ругают другие оптимизаторы.
+        """
+        sig = getattr(self, "_dash_game_sig", None)
+        if not sig:
+            return
+
+        from core import game_tuner as gt
+        from core import safe_master
+
+        plan = gt.tune(sig)
+        warn = plan.get("warnings") or []
+
+        text = f"Настроить систему под {sig.get('label','')}?\n\n"
+        text += f"Набор: {plan['preset']}\n"
+        text += f"Почему: {plan['why']}\n\n"
+        text += f"Будет применено настроек: {len(plan['settings'])}\n"
+        text += "📊 Замерю нагрузку до и после — если станет хуже, "
+        text += "откачу сам.\n"
+        if warn:
+            text += f"\n⚠️ {warn[0]}\n"
+
+        reply = QMessageBox.question(
+            self, "Настроить под игру?", text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        if not safe_master.is_admin():
+            QMessageBox.warning(
+                self, "Нужны права администратора",
+                "Настройки пишутся в реестр Windows (HKLM), а прав "
+                "на запись нет.\n\n"
+                "Без них ничего не изменится.\n\n"
+                "Закрой Lumen и запусти от имени администратора:\n"
+                "правый клик по LumenUltimate.exe → "
+                "«Запуск от имени администратора».")
+            return
+
+        self._game_btn.setEnabled(False)
+        self._game_btn.setText("⏳ Настраиваю...")
+
+        try:
+            res = gt.apply_tuning(sig)
+        except Exception as e:
+            self._game_btn.setEnabled(True)
+            self._game_btn.setText("⚙️  Настроить под игру")
+            QMessageBox.warning(self, "Ошибка", str(e))
+            return
+
+        self._game_btn.setEnabled(True)
+        self._fill_dashboard()
+
+        title = "Готово" if not res.get("rolled_back") else "Применил и откатил"
+        QMessageBox.information(
+            self, title,
+            f"{res['text']}\n\n"
+            f"Применено: {res['applied']}, "
+            f"не получилось: {res['failed']}")
 
     def _fix_harmful(self):
         """
@@ -467,12 +554,30 @@ class HomeTab(QWidget):
             if running:
                 sig = running[0]
                 t = gt.tune(sig)
+                self._dash_game_sig = sig
                 self._dash_game.setText(
                     f"🎮 Запущена {sig.get('label','')} — "
                     f"подходит набор: {t['preset']}")
-                self._dash_game.show()
+
+                # ⚠ Раньше здесь был только текст. Пользователь видел
+                # «подходит набор» и не мог ничего сделать — ни кнопки,
+                # ни автонастройки. Теперь есть кнопка, которая
+                # применяет набор под страховкой.
+                self._game_btn.setText(
+                    f"⚙️  Настроить под {sig.get('label','').split(' ', 1)[-1]}")
+                self._game_btn.setVisible(True)
+
+                w = t.get("warnings") or []
+                if w:
+                    self._dash_warn.setText("⚠️  " + w[0])
+                    self._dash_warn.setVisible(True)
+                else:
+                    self._dash_warn.setVisible(False)
             else:
+                self._dash_game_sig = None
                 self._dash_game.hide()
+                self._game_btn.setVisible(False)
+                self._dash_warn.setVisible(False)
         except Exception:
             pass
 
