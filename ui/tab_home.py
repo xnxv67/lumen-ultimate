@@ -198,25 +198,10 @@ class HomeTab(QWidget):
         v.addWidget(self._dash_warn)
 
         self._dash_game_sig = None
-
-        # ⚠ Раньше кнопка появлялась ТОЛЬКО если игра уже запущена.
-        # Пользователь спросил «а где эта автонастройка» — потому
-        # что её не было видно. Теперь есть две кнопки: эта видна
-        # всегда и открывает список из 39 игр на выбор.
-        h = QHBoxLayout()
-        h.setSpacing(10)
-
         self._game_btn = PrimaryButton("⚙️  Настроить под игру")
         self._game_btn.setVisible(False)
         self._game_btn.clicked.connect(self._tune_running_game)
-        h.addWidget(self._game_btn)
-
-        self._game_pick_btn = LineButton("🎮  Выбрать игру из списка")
-        self._game_pick_btn.setMinimumHeight(38)
-        self._game_pick_btn.clicked.connect(self._pick_game)
-        h.addWidget(self._game_pick_btn)
-
-        v.addLayout(h)
+        v.addWidget(self._game_btn)
 
         # ---- блок вредных настроек с кнопкой отключения ----
         # ⚠ Раньше дашборд писал «найдена вредная настройка» и
@@ -263,106 +248,6 @@ class HomeTab(QWidget):
 
         self._fill_dashboard()
         return card
-
-    def _pick_game(self):
-        """Показывает список из 39 игр и применяет набор по выбору."""
-        from core import game_tuner as gt
-
-        games = gt.list_known()
-        if not games:
-            QMessageBox.information(self, "Игры", "Список пуст.")
-            return
-
-        # группируем по жанру — так проще искать
-        by_kind = {}
-        for g in games:
-            by_kind.setdefault(g.get("kind", "generic"), []).append(g)
-
-        # ⚠ Список формируем один раз: в QInputDialog показываем
-        # «Имя — Жанр», чтобы одинаковые названия не путались.
-        from PyQt6.QtWidgets import QInputDialog
-
-        KIND_RU = {
-            "shooter": "🔫 Шутер",
-            "strategy": "⚔ Стратегия",
-            "openworld": "🌃 Открытый мир",
-            "sandbox": "🧱 Песочница",
-            "rhythm": "🎵 Ритм",
-            "generic": "🎯 Прочее",
-        }
-
-        order = ["shooter", "strategy", "openworld", "sandbox", "rhythm",
-                 "generic"]
-
-        flat = []
-        items = []
-        for kind in order:
-            for g in by_kind.get(kind, []):
-                label = g["label"]
-                clean = label.split(" ", 1)[-1] if " " in label else label
-                flat.append(g)
-                items.append(f"{clean}  — {KIND_RU.get(kind, kind)}")
-
-        name, ok = QInputDialog.getItem(
-            self, "Выбери игру", "Настройки под твою игру:",
-            items, 0, False)
-        if not ok or not name:
-            return
-
-        chosen = name.split("  — ")[0].strip()
-
-        for g in flat:
-            label = g["label"]
-            clean = label.split(" ", 1)[-1] if " " in label else label
-            if clean == chosen:
-                self._apply_game_settings(g)
-                return
-
-    def _apply_game_settings(self, sig):
-        """Показывает подтверждение и применяет набор под игру."""
-        from core import game_tuner as gt
-        from core import safe_master
-
-        plan = gt.tune(sig)
-        warn = plan.get("warnings") or []
-
-        text = f"Настроить систему под {sig.get('label','')}?\n\n"
-        text += f"Набор: {plan['preset']}\n"
-        text += f"Будет применено настроек: {len(plan['settings'])}\n"
-        text += "📊 Замерю до и после — если станет хуже, откачу сам.\n"
-        if warn:
-            text += f"\n⚠️ {warn[0]}\n"
-
-        reply = QMessageBox.question(
-            self, "Настроить под игру?", text,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-
-        if not safe_master.is_admin():
-            QMessageBox.warning(
-                self, "Нужны права администратора",
-                "Настройки пишутся в реестр Windows (HKLM), а прав "
-                "на запись нет.\n\n"
-                "Без них ничего не изменится.\n\n"
-                "Закрой Lumen и запусти от имени администратора.")
-            return
-
-        try:
-            res = gt.apply_tuning(sig)
-        except Exception as e:
-            QMessageBox.warning(self, "Ошибка", str(e))
-            return
-
-        self._fill_dashboard()
-        title = "Готово" if not res.get("rolled_back") else "Применил и откатил"
-        QMessageBox.information(
-            self, title,
-            f"{res['text']}\n\n"
-            f"Применено: {res['applied']}, "
-            f"не получилось: {res['failed']}")
 
     def _tune_running_game(self):
         """
