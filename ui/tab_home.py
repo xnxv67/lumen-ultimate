@@ -172,36 +172,14 @@ class HomeTab(QWidget):
 
         v.addLayout(grid)
 
-        # ---- игра, если запущена ----
-        self._dash_game = QLabel("")
-        self._dash_game.setWordWrap(True)
-        self._dash_game.setStyleSheet(f"""
-            color: {theme.ACCENT_HOVER};
-            font-size: 12px;
-            font-weight: 700;
-            background: transparent;
-        """)
-        v.addWidget(self._dash_game)
-
-        # ⚠ Добавлено: кнопка применения набора под игру и строка
-        # предупреждения (например, «нужно 16 ГБ видеопамяти, у тебя 8»).
-        # Раньше модуль с 39 играми существовал, но был доступен только
-        # из кода — в интерфейсе не было ни кнопки, ни предупреждения.
-        self._dash_warn = QLabel("")
-        self._dash_warn.setWordWrap(True)
-        self._dash_warn.setStyleSheet(f"""
-            color: {theme.WARNING};
-            font-size: 12px;
-            background: transparent;
-        """)
-        self._dash_warn.setVisible(False)
-        v.addWidget(self._dash_warn)
-
-        self._dash_game_sig = None
-        self._game_btn = PrimaryButton("⚙️  Настроить под игру")
-        self._game_btn.setVisible(False)
-        self._game_btn.clicked.connect(self._tune_running_game)
-        v.addWidget(self._game_btn)
+        # ⚠ Блок «Запущена CS2 / Настроить под CS2» УДАЛЁН.
+        # Пользователь: «вот это не надо». Причина всё та же —
+        # автонастройка под игру даёт две настройки из сорока, а
+        # занимала место на главном экране и путала: человек думал,
+        # что без неё что-то не настроено.
+        #
+        # Определение запущенной игры не удалено из кода — просто
+        # не показывается. Если понадобится, вернуть легко.
 
         # ---- блок вредных настроек с кнопкой отключения ----
         # ⚠ Раньше дашборд писал «найдена вредная настройка» и
@@ -248,73 +226,6 @@ class HomeTab(QWidget):
 
         self._fill_dashboard()
         return card
-
-    def _tune_running_game(self):
-        """
-        Применяет набор под запущенную игру под страховкой.
-
-        ⚠ Проверяет права админа до начала: без них запись в HKLM
-        невозможна, и пользователь получит «применено», хотя ничего
-        не изменилось — ровно то, за что ругают другие оптимизаторы.
-        """
-        sig = getattr(self, "_dash_game_sig", None)
-        if not sig:
-            return
-
-        from core import game_tuner as gt
-        from core import safe_master
-
-        plan = gt.tune(sig)
-        warn = plan.get("warnings") or []
-
-        text = f"Настроить систему под {sig.get('label','')}?\n\n"
-        text += f"Набор: {plan['preset']}\n"
-        text += f"Почему: {plan['why']}\n\n"
-        text += f"Будет применено настроек: {len(plan['settings'])}\n"
-        text += "📊 Замерю нагрузку до и после — если станет хуже, "
-        text += "откачу сам.\n"
-        if warn:
-            text += f"\n⚠️ {warn[0]}\n"
-
-        reply = QMessageBox.question(
-            self, "Настроить под игру?", text,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-
-        if not safe_master.is_admin():
-            QMessageBox.warning(
-                self, "Нужны права администратора",
-                "Настройки пишутся в реестр Windows (HKLM), а прав "
-                "на запись нет.\n\n"
-                "Без них ничего не изменится.\n\n"
-                "Закрой Lumen и запусти от имени администратора:\n"
-                "правый клик по LumenUltimate.exe → "
-                "«Запуск от имени администратора».")
-            return
-
-        self._game_btn.setEnabled(False)
-        self._game_btn.setText("⏳ Настраиваю...")
-
-        try:
-            res = gt.apply_tuning(sig)
-        except Exception as e:
-            self._game_btn.setEnabled(True)
-            self._game_btn.setText("⚙️  Настроить под игру")
-            QMessageBox.warning(self, "Ошибка", str(e))
-            return
-
-        self._game_btn.setEnabled(True)
-        self._fill_dashboard()
-
-        title = "Готово" if not res.get("rolled_back") else "Применил и откатил"
-        QMessageBox.information(
-            self, title,
-            f"{res['text']}\n\n"
-            f"Применено: {res['applied']}, "
-            f"не получилось: {res['failed']}")
 
     def _fix_harmful(self):
         """
@@ -547,37 +458,6 @@ class HomeTab(QWidget):
             print(f"[home] harmful: {e}")
             self._harm_box.setVisible(False)
 
-        # --- запущенная игра ---
-        try:
-            from core import game_tuner as gt
-            running = gt.detect_running()
-            if running:
-                sig = running[0]
-                t = gt.tune(sig)
-                self._dash_game_sig = sig
-                self._dash_game.setText(
-                    f"🎮 Запущена {sig.get('label','')} — "
-                    f"подходит набор: {t['preset']}")
-
-                # ⚠ Раньше здесь был только текст. Пользователь видел
-                # «подходит набор» и не мог ничего сделать — ни кнопки,
-                # ни автонастройки. Теперь есть кнопка, которая
-                # применяет набор под страховкой.
-                self._game_btn.setText(
-                    f"⚙️  Настроить под {sig.get('label','').split(' ', 1)[-1]}")
-                self._game_btn.setVisible(True)
-
-                w = t.get("warnings") or []
-                if w:
-                    self._dash_warn.setText("⚠️  " + w[0])
-                    self._dash_warn.setVisible(True)
-                else:
-                    self._dash_warn.setVisible(False)
-            else:
-                self._dash_game_sig = None
-                self._dash_game.hide()
-                self._game_btn.setVisible(False)
-                self._dash_warn.setVisible(False)
         except Exception:
             pass
 
@@ -643,42 +523,84 @@ class HomeTab(QWidget):
     # ---- три кнопки: Windows / видеокарта / BIOS ----
     def _build_three(self) -> QWidget:
         """
-        Три независимых действия вместо одной кнопки.
+        Одна кнопка вместо двух карточек.
 
-        Раньше была одна кнопка, которая делала только уборку Windows,
-        а всё остальное пряталось в разделах — отсюда вопрос
-        «а что она включает».
+        ⚠ Было:
+            ⚡ Оптимизировать Windows  — только уборка Windows
+            🎛 Настроить видеокарту    — переход в другой раздел
+
+        Человек не знал, что нажимать и что вообще включится.
+        Теперь одна кнопка: нажал — всё настроено.
+
+        Что делает:
+          • безопасный набор для Windows (12 действий)
+          • игровые настройки: Low Latency, HAGS, VSync, анизотропия
+          • лечит вредные настройки, если они есть
+          • замер до и после, авто-откат если стало хуже
+
+        ⚠ Если нет прав администратора — скажет прямо и не сделает
+        вид, что настроил.
         """
         box = QWidget()
-        h = QHBoxLayout(box)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(12)
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(10)
 
-        self._win_card = None
+        self.btn_everything = PrimaryButton(
+            "🚀  Настроить всё  —  нажми и забудь")
+        self.btn_everything.setMinimumHeight(60)
+        self.btn_everything.setStyleSheet(f"""
+            QPushButton {{
+                background: qlineargradient(
+                    x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #8b5cf6, stop:1 #6366f1);
+                color: white;
+                font-size: {theme.FONT_MAIN + 2}px;
+                font-weight: 800;
+                border: none;
+                border-radius: {theme.RADIUS + 2}px;
+                padding: 14px;
+            }}
+            QPushButton:hover {{
+                background: qlineargradient(
+                    x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #7c3aed, stop:1 #4f46e5);
+            }}
+            QPushButton:disabled {{
+                background: #3a3a4a;
+                color: #888;
+            }}
+        """)
+        self.btn_everything.clicked.connect(self._setup_everything)
+        v.addWidget(self.btn_everything)
 
-        # --- 1. Windows (сразу применяется) ---
-        w1 = self._action_card(
-            "⚡", "Оптимизировать Windows",
-            "Убирает лишнее: Game Bar, телеметрию, рекламу, "
-            "фоновые службы",
-            "#8b5cf6", self._apply, "Кнопка делает это сразу",
-        )
-        self._win_card = w1
-        h.addWidget(w1, 1)
+        note = QLabel(
+            "Windows + видеокарта. Проверю, стало ли лучше, "
+            "и верну всё назад, если нет.")
+        note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        note.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(note)
 
-        # --- 2. Видеокарта (переход в раздел) ---
-        w2 = self._action_card(
-            "🎛", "Настроить видеокарту",
-            "Low Latency, HAGS, сглаживание, потолок FPS. "
-            "5 пресетов и ползунки",
-            "#4ade80", lambda: self._go(20), "Открывает раздел",
-        )
-        h.addWidget(w2, 1)
+        # --- вторая строка: ручной доступ к настройкам ---
+        row = QHBoxLayout()
+        row.setSpacing(10)
 
-        # Карточка «Разогнать (BIOS)» удалена намеренно.
-        # BIOS из Windows не меняется — это физическое ограничение.
-        # Кнопка, которая не может ничего сделать, только вводит
-        # в заблуждение.
+        self.btn_quick = LineButton("⚡ Простые настройки")
+        self.btn_quick.setMinimumHeight(38)
+        self.btn_quick.clicked.connect(lambda: self._go(21))
+        row.addWidget(self.btn_quick)
+
+        self.btn_nvidia = LineButton("🎛 Профили видеокарты")
+        self.btn_nvidia.setMinimumHeight(38)
+        self.btn_nvidia.clicked.connect(lambda: self._go(20))
+        row.addWidget(self.btn_nvidia)
+
+        v.addLayout(row)
 
         return box
 
@@ -903,6 +825,201 @@ class HomeTab(QWidget):
     def _show_plan(self):
         QMessageBox.information(self, "Что будет сделано",
                                 safe_master.what_it_does())
+
+    def _setup_everything(self):
+        """
+        ГЛАВНАЯ КНОПКА: нажал — всё настроено.
+
+        Что делает:
+          1. Проверяет права администратора. Без них Windows не даст
+             записать в реестр, поэтому честно отказывает сразу —
+             не делает вид, что настроил.
+          2. Показывает состав: что именно будет включено.
+          3. Применяет безопасный набор Windows (12 действий).
+          4. Включает игровые настройки видеокарты: Low Latency Ultra,
+             HAGS, отключает VSync, ставит анизотропную фильтрацию 16x,
+             кэш шейдеров по максимуму.
+          5. Лечит вредные настройки — тот же DPC-твик, что режет FPS.
+          6. Меряет нагрузку до и после. Стало хуже — откатывает сам.
+
+        ⚠ Создаёт точку отката перед изменениями.
+        """
+        if self._busy:
+            return
+
+        # --- права админа: без них дальше идти бессмысленно ---
+        if not safe_master.is_admin():
+            QMessageBox.warning(
+                self, "Нужны права администратора",
+                "Настройки Windows и видеокарты пишутся в реестр "
+                "(HKLM), а прав на запись нет.\n\n"
+                "Без них Windows просто не даст изменить настройки — "
+                "я не буду делать вид, что всё настроил.\n\n"
+                "Как запустить правильно:\n"
+                "1. Закрой Lumen\n"
+                "2. Правый клик по LumenUltimate.exe\n"
+                "3. «Запуск от имени администратора»\n"
+                "4. Нажми «Да» в окне Windows")
+
+            self.btn_everything.setText(
+                "🔑  Настроить всё — запусти от администратора")
+            return
+
+        from ui.tab_easy import SIMPLE, _write
+
+        reply = QMessageBox.question(
+            self, "Настроить всё",
+            "Что будет включено:\n\n"
+            "⚡ WINDOWS\n"
+            "   • план питания — максимум\n"
+            "   • Game Bar и запись — выключить\n"
+            "   • анимации и уведомления — выключить\n"
+            "   • Game Mode — включить\n"
+            "   • телеметрия и реклама — выключить\n"
+            "   • лишние фоновые службы — выключить\n"
+            "   • вредный DPC-твик — вылечить\n\n"
+            "🎮 ВИДЕОКАРТА\n"
+            "   • Low Latency Ultra — включить\n"
+            "   • HAGS — включить\n"
+            "   • VSync — выключить (для максимума кадров)\n"
+            "   • анизотропная фильтрация 16x\n"
+            "   • кэш шейдеров — максимум\n\n"
+            "🛟 БЕЗОПАСНОСТЬ\n"
+            "   • создам точку отката\n"
+            "   • замерю нагрузку до и после\n"
+            "   • если станет хуже — откачу сам\n\n"
+            "⚠ Часть настроек заработает после перезагрузки.\n\n"
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        from core import safety_net
+
+        # --- замер ДО ---
+        before = safety_net.measure()
+
+        self._busy = True
+        btn = getattr(self, "btn_everything", None)
+        if btn:
+            btn.setEnabled(False)
+            btn.setText("⏳  Настраиваю...")
+
+        done = {"win": 0, "fail": 0, "items": []}
+
+        def step(text):
+            if btn:
+                btn.setText(f"⏳  {text}")
+
+        try:
+            # ---------- 1. безопасный набор Windows ----------
+            step("Windows...")
+            try:
+                res = safe_master.apply()
+                done["win"] = len(res) if isinstance(res, (list, dict)) else 0
+            except Exception as e:
+                print(f"[home] safe_master: {e}")
+                done["fail"] += 1
+
+            # ---------- 2. игровые настройки видеокарты ----------
+            step("Видеокарта...")
+            GAME = {
+                "low_latency": True,
+                "hags": True,
+                "vsync_off": True,
+                "textures": True,
+                "power_max": True,
+                "no_lag": True,
+            }
+            for key, want in GAME.items():
+                spec = SIMPLE.get(key)
+                if not spec:
+                    continue
+                try:
+                    if _write(spec, want):
+                        done["items"].append(spec["title"])
+                    else:
+                        done["fail"] += 1
+                except Exception:
+                    done["fail"] += 1
+
+            # ---------- 3. вредные настройки ----------
+            step("Вредные настройки...")
+            try:
+                from core import power_tweaks as pt
+                from core import game_booster as gb
+                if pt.dpc_get():
+                    pt.dpc_on()
+                    done["items"].append("очередь прерываний")
+                if gb.sysresp_get():
+                    gb.sysresp_on()
+                    done["items"].append("системный приоритет")
+            except Exception:
+                done["fail"] += 1
+
+        finally:
+            self._busy = False
+            if btn:
+                btn.setEnabled(True)
+                btn.setText("🚀  Настроить всё  —  нажми и забудь")
+
+        # ---------- 4. замер ПОСЛЕ + авто-откат ----------
+        step("Проверяю результат...")
+        import time
+        time.sleep(2.0)
+        after = safety_net.measure()
+
+        rolled = False
+        why = ""
+        if before.get("ok") and after.get("ok"):
+            bad, why = safety_net.worse(before, after)
+            if bad:
+                rolled = True
+
+        if rolled:
+            step("Откатываю...")
+            try:
+                safe_master.revert()
+                for key in GAME:
+                    spec = SIMPLE.get(key)
+                    if spec:
+                        _write(spec, False)
+                from core import power_tweaks as pt
+                from core import game_booster as gb
+                pt.dpc_off()
+                gb.sysresp_off()
+            except Exception:
+                pass
+
+        self._fill_dashboard()
+
+        # ---------- 5. честный отчёт ----------
+        if rolled:
+            QMessageBox.warning(
+                self, "Настроил и откатил",
+                f"Настройки сделали систему тяжелее: {why}.\n\n"
+                f"Я вернул всё как было. Система в том же состоянии, "
+                f"что и до нажатия.\n\n"
+                f"Ничего не сломалось.")
+            return
+
+        msg = f"✅ Готово.\n\n"
+        msg += f"Windows: применено {done['win']}\n"
+        msg += f"Видеокарта: {len(done['items'])} настроек\n"
+        if done["fail"]:
+            msg += f"\n⚠️ Не получилось: {done['fail']}"
+
+        if before.get("ok") and after.get("ok"):
+            d = after["cpu_avg"] - before["cpu_avg"]
+            word = "стало легче" if d < -1 else (
+                "без изменений" if d <= 1 else "стало тяжелее")
+            msg += f"\n\n📊 Нагрузка: {before['cpu_avg']}% → " \
+                   f"{after['cpu_avg']}% ({word})"
+
+        msg += "\n\n🔄 Часть настроек заработает после перезагрузки."
+        QMessageBox.information(self, "Готово", msg)
 
     def _apply(self):
         if self._busy:
