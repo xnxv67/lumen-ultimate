@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/disk_tweaks.py
 Твики диска, памяти, prefetch.
 """

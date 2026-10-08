@@ -1,4 +1,4 @@
-﻿"""
+"""
 ui/tab_disk.py
 Вкладка Диск / Prefetch на TweakRow.
 """

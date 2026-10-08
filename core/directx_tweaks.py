@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/directx_tweaks.py
 D3D11/D3D12 Multithreaded, DXGKrnl, VSync, HW Acceleration.
 """

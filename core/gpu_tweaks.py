@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/gpu_tweaks.py
 ShaderCache, Thread Priority, Power Latency, HDCP, Scaling.
 """

@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/performance_tweaks.py
 Core Parking, MSI Priority, VRR, Windowed Games, Force High Perf GPU.
 """

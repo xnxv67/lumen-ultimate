@@ -1,4 +1,4 @@
-﻿"""
+"""
 core/shell.py
 Жёсткий фикс мигания: всегда CREATE_NO_WINDOW + STARTUPINFO SW_HIDE.
 """
