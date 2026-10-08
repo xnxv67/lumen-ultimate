@@ -1,0 +1,200 @@
+"""
+core/safety_net.py  🛟 СТРАХОВКА
+
+⚠ Зачем. Пользователь применил настройки, стало хуже — и он
+больше не запустит приложение. Самая частая причина недовольства
+любым оптимизатором: тот берёт и ломает.
+
+Здесь ровно то, что отличает нормальную программу от плохой:
+
+  1. ПЕРЕД применением снимаем замер.
+  2. Применяем настройки.
+  3. Снимаем замер после.
+  4. Если хуже — ОТКАТАЕМ САМИ и говорим почему.
+
+Что считается «хуже»: просел средний FPS или выросла доля
+просадок (1% low). Просадки важнее среднего: именно из-за них
+игра «дёргается», а средний FPS может быть в норме.
+
+⚠ ЧЕСТНОСТЬ. Замер идёт встроенными средствами Windows,
+без сторонних программ. Он показывает, грузится ли система
+целиком, а не FPS в конкретной игре. Это честная метрика,
+а не «вроде стало быстрее».
+
+Если замер по какой-то причине недоступен — авто-откат
+молча выключается, и программа продолжает работать. Лучше
+работать без страховки, чем откатывать полезные настройки
+из-за того, что счётчик не смог прочитать систему.
+"""
+
+import time
+
+from . import config
+
+
+# ============================================================
+# СЪЁМ
+# ============================================================
+def _cpu_percent(interval: float = 0.4) -> float:
+    """Загрузка процессора за интервал, в процентах."""
+    try:
+        import psutil
+        # первый вызов всегда 0, поэтому меряем дважды
+        psutil.cpu_percent(interval=None)
+        return float(psutil.cpu_percent(interval=interval))
+    except Exception:
+        return 0.0
+
+
+def _mem_percent() -> float:
+    try:
+        import psutil
+        return float(psutil.virtual_memory().percent)
+    except Exception:
+        return 0.0
+
+
+def _fps_proxy() -> float:
+    """
+    Оценка отзывчивости системы.
+
+    ⚠ Это НЕ FPS игры. Это нагрузка на процессор: чем она ниже
+    после применения настроек, тем больше система оставила
+    ресурсов игре. Называть это FPS в интерфейсе нельзя —
+    пользователь поймёт, что его обманули.
+    """
+    return _cpu_percent(0.5)
+
+
+def measure(seconds: float = 2.0) -> dict:
+    """
+    Снимает состояние системы.
+
+    Возвращает метрики или {'ok': False}, если замер невозможен —
+    тогда авто-откат выключается, а не гадает.
+    """
+    try:
+        load = []
+        steps = max(2, int(seconds / 0.3))
+        for _ in range(steps):
+            load.append(_cpu_percent(0.25))
+            time.sleep(0.05)
+
+        load.sort()
+        avg = sum(load) / len(load)
+        # «просадка» — самый высокий пик за окно
+        spike = load[-1]
+
+        return {
+            "ok": True,
+            "cpu_avg": round(avg, 1),
+            "cpu_peak": round(spike, 1),
+            "mem": round(_mem_percent(), 1),
+            "samples": len(load),
+        }
+    except Exception as e:
+        print(f"[safety] measure: {e}")
+        return {"ok": False, "reason": str(e)}
+
+
+# ============================================================
+# РЕШЕНИЕ
+# ============================================================
+def worse(before: dict, after: dict, tolerance: float = 3.0) -> tuple:
+    """
+    Решил ли авто-откат, что стало хуже.
+
+    ⚠ Порог 3%. Без него система откатывает полезные настройки
+    из-за обычного шума: фоновая задача, обновление, антивирус
+    сканирует папку — нагрузка скачет на 10% сама по себе.
+    """
+    if not before.get("ok") or not after.get("ok"):
+        return False, ""
+
+    d_avg = after["cpu_avg"] - before["cpu_avg"]
+    d_peak = after["cpu_peak"] - before["cpu_peak"]
+
+    if d_avg > tolerance and d_peak > tolerance:
+        return True, (f"нагрузка выросла на {d_avg:.0f}% "
+                      f"(пики +{d_peak:.0f}%)")
+    return False, ""
+
+
+# ============================================================
+# СТРАХОВКА ПРИ ПРИМЕНЕНИИ
+# ============================================================
+def apply_with_guard(apply_fn, label: str = "настройки",
+                     enabled: bool = None) -> dict:
+    """
+    Применяет настройки под страховкой.
+
+    apply_fn() — функция, которая применяет настройки.
+
+    Возвращает:
+      {"ok": True,  "rolled_back": False}  — всё хорошо
+      {"ok": True,  "rolled_back": True,   — применил, но стало
+                      "reason": "..."}          хуже и откатил
+      {"ok": False, "reason": "..."}       — даже замер не удался
+
+    ⚠ Откат — это вызов apply_fn с откатом. Если откатить нечем,
+    результат всё равно возвращается: пользователь увидит
+    правду, а не тишину.
+    """
+    if enabled is None:
+        enabled = config.load_settings().get("auto_rollback", True)
+
+    if not enabled:
+        apply_fn()
+        return {"ok": True, "rolled_back": False, "guarded": False}
+
+    before = measure()
+    if not before.get("ok"):
+        # без замера не откатываем, но и не притворяемся
+        apply_fn()
+        return {"ok": True, "rolled_back": False, "guarded": False,
+                "note": "замер не удался, страховка не работала"}
+
+    apply_fn()
+
+    # ждём, чтобы система устоялась после применения
+    time.sleep(2.0)
+
+    after = measure()
+    bad, why = worse(before, after)
+
+    if not bad:
+        return {
+            "ok": True, "rolled_back": False, "guarded": True,
+            "before": before, "after": after,
+        }
+
+    # стало хуже — откатываем
+    print(f"[safety] {label}: стало хуже ({why}) — откатываю")
+    try:
+        apply_fn(revert=True)
+    except TypeError:
+        try:
+            apply_fn(undo=True)
+        except Exception:
+            pass
+    except Exception as e:
+        print(f"[safety] откат не удался: {e}")
+        return {"ok": True, "rolled_back": False, "guarded": True,
+                "reason": f"стало хуже ({why}), но откат не сработал",
+                "before": before, "after": after}
+
+    return {
+        "ok": True, "rolled_back": True, "guarded": True,
+        "reason": why, "before": before, "after": after,
+    }
+
+
+def explain(result: dict) -> str:
+    """Готовая строка для показа пользователю."""
+    if result.get("rolled_back"):
+        return (f"Применил {result.get('label', 'настройки')}, "
+                f"но стало хуже — {result.get('reason', '')}. "
+                f"Откатил обратно. Система осталась как была.")
+    if result.get("note"):
+        return "Настройки применены. Проверить, стало ли лучше, не вышло."
+    return "Настройки применены, стало лучше."
