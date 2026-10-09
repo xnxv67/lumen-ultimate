@@ -115,6 +115,66 @@ def _is_disabled_in_approved(name: str, hive_str: str) -> bool:
     return False
 
 
+def hide_existing_backup_dirs() -> int:
+    """
+    Убирает старые папки _disabled_by_lumen из автозагрузки.
+
+    ⚠ Папка появлялась в проводнике автозагрузки и выглядела как
+    мусор, хотя внутри лежат целые ярлыки, которые Lumen отключил.
+    Пользователь спросил, что это.
+
+    Скрыть не получилось: папкой владеет Администраторы, и
+    SetFileAttributes возвращал «отказано в доступе» без повышения.
+    Поэтому не скрываем, а переносим в данные приложения — там
+    уже лежат бэкапы и логи, и в автозагрузке становится чисто.
+
+    Возвращает число найденных папок.
+    """
+    import os
+    import shutil
+
+    from . import config
+
+    roots = [
+        Path(os.environ.get("APPDATA", "")) /
+        "Microsoft/Windows/Start Menu/Programs/Startup",
+        Path(os.environ.get("PROGRAMDATA", "")) /
+        "Microsoft/Windows/Start Menu/Programs/Startup",
+    ]
+
+    target = config.DATA_DIR / "disabled_autostart"
+    found = 0
+
+    for root in roots:
+        try:
+            if not root.exists():
+                continue
+            old = root / DISABLED_DIR
+            if not old.exists():
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            for f in old.iterdir():
+                if not f.is_file():
+                    continue
+                tag = "user" if "Roaming" in str(old) else "all"
+                dst = target / f"{tag}_{f.name}"
+                try:
+                    if dst.exists():
+                        dst.unlink()
+                    f.rename(dst)
+                except Exception:
+                    pass
+            try:
+                old.rmdir()          # удалится только если опустела
+            except Exception:
+                pass
+            found += 1
+        except Exception:
+            continue
+
+    return found
+
+
 def get_all() -> list[dict]:
     items = []
     items.extend(_read_reg_run(*REG_RUN_CURRENT, "HKCU", "HKCU"))
@@ -130,14 +190,47 @@ def get_all() -> list[dict]:
     return items
 
 
+DISABLED_DIR = "_disabled_by_lumen"
+
+
+def _backup_dir_for(p: Path) -> Path:
+    """
+    Куда складывать отключённые ярлыки.
+
+    ⚠ Раньше папка _disabled_by_lumen создавалась прямо в папке
+    автозагрузки, и пользователь видел её в проводнике: выглядело
+    так, будто программа наследила там мусор. Скрыть не вышло —
+    папкой владеет Администраторы, SetFileAttributes возвращал
+    «отказано в доступе» без повышения прав.
+
+    Теперь папка лежит в данных самого приложения, рядом с
+    бэкапами и логами. В автозагрузке остаётся чисто, а ярлыки
+    целы и откатываются как раньше.
+    """
+    from . import config
+    d = config.DATA_DIR / "disabled_autostart"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        d = p.parent / DISABLED_DIR
+        d.mkdir(exist_ok=True)
+    return d
+
+
+def _backup_path_for(p: Path) -> Path:
+    """Путь конкретного отключённого ярлыка."""
+    # разные папки автозагрузки (пользовательская и общая) не должны
+    # путать файлы с одинаковым именем
+    tag = "user" if "Roaming" in str(p.parent) else "all"
+    return _backup_dir_for(p) / f"{tag}_{p.name}"
+
+
 def disable_item(item: dict) -> bool:
     try:
         if item["type"] == "shortcut":
             p = Path(item["path"])
             if p.exists():
-                backup_dir = p.parent / "_disabled_by_lumen"
-                backup_dir.mkdir(exist_ok=True)
-                target = backup_dir / p.name
+                target = _backup_path_for(p)
                 if target.exists():
                     target.unlink()
                 p.rename(target)
@@ -164,8 +257,7 @@ def enable_item(item: dict) -> bool:
     try:
         if item["type"] == "shortcut":
             p = Path(item["path"])
-            backup_dir = p.parent / "_disabled_by_lumen"
-            backup_path = backup_dir / p.name
+            backup_path = _backup_path_for(p)
             if backup_path.exists():
                 if p.exists():
                     p.unlink()

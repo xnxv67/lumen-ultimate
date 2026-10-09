@@ -95,6 +95,15 @@ class AutostartTab(QWidget):
     def _load(self):
         self.summary_lbl.setText("Сканирую...")
 
+        # ⚠ Прячем служебные папки от прошлых запусков. Раньше они
+        # оставались видны в проводнике автозагрузки, и выглядело
+        # так, будто программа наследила мусор.
+        try:
+            from core import autostart_manager as _am
+            _am.hide_existing_backup_dirs()
+        except Exception:
+            pass
+
         self.thread = LoadThread(self)
         self.thread.done.connect(self._on_loaded)
         self.thread.start()
