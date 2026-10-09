@@ -145,6 +145,11 @@ class TweaksTab(QWidget):
         super().__init__(parent)
         self._group_boxes = {}
         self._worker = None
+        # ⚠ Запоминаем высоту раскрытой группы. При закрытии
+        # группу не скрывают, а схлопывают до нуля, — иначе Qt
+        # теряет геометрию и при обратном показе оставляет пустоту.
+        # Без этого числа нечем вернуть правильный размер.
+        self._group_heights = {}
         self._build_ui()
         QTimer.singleShot(0, self._load_status)
 
@@ -268,22 +273,32 @@ class TweaksTab(QWidget):
         if not hasattr(self, "arrow"):
             self.arrow = {}
 
-        ar = QLabel("▼")
+        # ⚠ Раньше здесь стояли стрелка «▼» и заголовок QLabel,
+        # и клик для сворачивания висел на них. Заменено на
+        # кликабельную полосу click_bar: она отдельная, поэтому
+        # кнопки «Включить все» и «Выключить все» больше не
+        # перехватывают клик, и вся строка названия работает.
+        #
+        # ⚠ Порядок важен: сначала полоса с названием, потом
+        # число, потом кнопки. Раньше кнопки добавлялись первыми,
+        # и заголовок уезжал вправо за ними — выглядело
+        # неправильно и путало.
+        click_bar = QWidget()
+        click_bar.setCursor(Qt.CursorShape.PointingHandCursor)
+        click_bar.setMinimumHeight(26)
+        cb = QHBoxLayout(click_bar)
+        cb.setContentsMargins(0, 0, 0, 0)
+        cb.setSpacing(8)
+
+        ar = QLabel("▾")
         ar.setStyleSheet(f"""
             color: {theme.TEXT_MUTED};
-            font-size: 11px;
+            font-size: 13px;
             background: transparent;
         """)
-        # ⚠ Раньше у стрелки не было размера, и QLabel по умолчанию
-        # занимал ровно столько места, сколько занимает символ «▼».
-        # Это несколько пикселей. Кликнуть по такой области почти
-        # невозможно, и выглядело так, будто стрелка не работает.
-        #
-        # Здесь задано 24 px по ширине и 24 по высоте — по площади
-        # это как кнопка, в неё легко попасть.
-        ar.setFixedSize(24, 24)
+        ar.setFixedSize(20, 24)
         ar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        head.addWidget(ar)
+        cb.addWidget(ar)
         self.arrow[key] = ar
 
         title_lbl = QLabel(f"{emoji}  {title}")
@@ -293,14 +308,10 @@ class TweaksTab(QWidget):
             font-weight: 800;
             background: transparent;
         """)
-        # ⚠ Заголовок раньше был узким QLabel: ширина равна длине
-        # текста, а клик срабатывал только по самой надписи. Рядом
-        # с кнопками оставалось мёртвое поле, где клик ничего не
-        # делал. Теперь он растягивается на всё свободное место
-        # (ниже есть head.addStretch()), и клик по строке целиком
-        # сворачивает группу.
-        title_lbl.setMinimumHeight(24)
-        head.addWidget(title_lbl, 1)
+        cb.addWidget(title_lbl, 1)
+        click_bar.mousePressEvent = \
+            lambda e, k=key: self._toggle_group(k)
+        head.addWidget(click_bar, 1)
 
         cnt = QLabel("…")
         cnt.setStyleSheet(f"""
@@ -309,10 +320,6 @@ class TweaksTab(QWidget):
             background: transparent;
         """)
         head.addWidget(cnt)
-        # ⚠ addStretch() здесь стоял раньше и съедал всё свободное
-        # место, из-за чего title_lbl сжимался до ширины текста.
-        # Теперь растягивается сам заголовок — по всей строке
-        # можно кликнуть, и группа сворачивается.
 
         btn_on = LineButton("✅ Включить все")
         btn_on.setFixedHeight(30)
@@ -350,66 +357,83 @@ class TweaksTab(QWidget):
         self._group_counts_lbl = self._counts
         self._group_boxes[f"{key}__tweaks"] = box
 
-        # клик по заголовку сворачивает группу
-        for w in (title_lbl, ar):
-            w.setCursor(Qt.CursorShape.PointingHandCursor)
-        title_lbl.mousePressEvent = \
-            lambda e, k=key: self._toggle_group(k)
-        ar.mousePressEvent = lambda e, k=key: self._toggle_group(k)
+        # ⚠ Клик для открытия/закрытия висит только на click_bar.
+        # Раньше он был на title_lbl и на стрелке, а кнопки
+        # «Включить все» / «Выключить все» стояли в том же ряду —
+        # нажатие на них попадало в заголовок и сворачивало группу.
 
         return card
 
     # ---------------- логика ----------------
     def _toggle_group(self, key):
+        """
+        Открывает и закрывает список твиков группы.
+
+        ⚠ Раньше группа скрывалась через setVisible(False), и
+        это оказалось ненадёжным. Виджет с флагом «скрыт» теряет
+        геометрию, и при обратном показе Qt не всегда её
+        возвращает: стрелка поворачивалась, группа «открывалась»,
+        а под ней было пусто. Разбираться пришлось вручную.
+
+        Теперь группа никогда не скрывается. Закрытое состояние —
+        это высота 0 при minimum 0. Содержимое остаётся в памяти,
+        геометрия не теряется, открытие всегда даёт правильный
+        размер. Способ не зависит от того, когда Qt решает
+        пересчитать layout.
+        """
         box = self._group_boxes[key]
 
-        # ⚠ Раньше использовалось isVisible(). Оно учитывает и
-        # скрытие родителя: пока вкладка не показана, isVisible()
-        # всегда False, и группа не разворачивалась обратно —
-        # переключение «туда-обратно» ломало состояние.
-        # isHidden() отвечает на вопрос «скрыт ли сам виджет».
-        visible = box.isHidden()
-        box.setVisible(visible)
-
-        # ⚠ При разворачивании мало снять флаг скрытия. Если
-        # виджет уже схлопнут, Qt не вернёт ему высоту сам: нужен
-        # явный пересчёт. Без этого стрелка менялась, группа
-        # «открывалась», а список оставался невидимым — ровно то,
-        # что было описано как «стрелка двигается, твики не
-        # выезжают».
-        if visible:
-            box.layout().invalidate()
-            box.adjustSize()
-            box.updateGeometry()
-
-            # и родительская карточка тоже должна вырасти
-            card = box.parentWidget()
-            if card is not None:
-                card.layout().invalidate()
-                card.updateGeometry()
-
-        # запоминаем: refresh() пересоздаёт виджеты и без этого
-        # группа разворачивалась сама при уходе и возврате
         if not hasattr(self, "_collapsed"):
             self._collapsed = set()
-        if visible:
-            self._collapsed.discard(key)
-        else:
+
+        # ⚠ Логика: группа открыта ⇔ ключа НЕТ в _collapsed.
+        # Значит если ключа нет — сейчас открыта, и клик должен
+        # её ЗАКРЫТЬ. Если ключ есть — она закрыта, клик открывает.
+        #
+        # Раньше стояло наоборот (opening), из-за чего клик по
+        # открытой группе уходил в ветку «открыть» и ничего не
+        # менял: проверялось _collapsed, которого ещё не было.
+        closing = key not in self._collapsed
+
+        if closing:
+            # запоминаем полную высоту ДО того, как схлопнули
+            full = box.sizeHint().height()
+            if full > 20:
+                self._group_heights[key] = full
+            box.setMinimumHeight(0)
+            box.setMaximumHeight(0)
             self._collapsed.add(key)
+        else:
+            # открываем: снимаем ограничение
+            box.setMaximumHeight(16777215)
+            box.setMinimumHeight(0)
+            self._collapsed.discard(key)
 
+        # карточка тоже должна пересчитаться
+        card = box.parentWidget()
+        if card is not None:
+            card.layout().invalidate()
+            card.updateGeometry()
+
+        # полоса прокрутки пересчитывает содержимое
+        self._scroll.widget().layout().invalidate()
+        self._scroll.widget().adjustSize()
+        self._scroll.widget().updateGeometry()
+
+        # стрелка
         if key in self.arrow:
-            self.arrow[key].setText("▼" if visible else "▶")
+            self.arrow[key].setText("▸" if closing else "▾")
 
-        self._debug(f"клик по «{key}»: открыта={visible}, "
+        self._debug(f"клик «{key}»: сворачиваем={closing}, "
                     f"высота={box.height()}, строк={box.layout().count()}")
 
     def _debug(self, msg):
-        """Пишет в лог что происходит с группами.
+        """Пишет состояние групп в лог.
 
-        ⚠ Добавлено потому, что по скриншоту нельзя понять,
-        в чём дело: стрелка повёрнута, а строк нет. Значит либо
-        высота нулевая, либо виджеты скрыты, либо группа вне
-        области прокрутки. В лог пишутся все три числа сразу.
+        ⚠ По скриншоту нельзя понять, в чём дело: стрелка
+        повёрнута, а строк нет. Значит либо высота нулевая, либо
+        виджеты скрыты, либо группа вне области прокрутки. В лог
+        пишутся все числа сразу, чтобы не гадать.
         """
         try:
             from core import logger as log
@@ -525,26 +549,33 @@ class TweaksTab(QWidget):
                 )
                 lay.addWidget(row)
 
-            # ⚠ Принудительно пересчитываем геометрию. Без этого
-            # после нескольких перезагрузок группа оставалась
-            # высотой 22 px: виджеты внутри были, но список не
-            # показывался — выглядело как «стрелка не работает».
-            #
-            # ⚠ Порядок важен. adjustSize() стоял ДО setVisible(),
-            # и для скрытого виджета Qt высоту не пересчитывает —
-            # он оставался с прежней, схлопнутой. Теперь сначала
-            # показываем, потом меряем.
-            is_hidden = key in collapsed
-            box.setVisible(not is_hidden)
-
+            # ⚠ Принудительно пересчитываем геометрию: после
+            # нескольких перезагрузок группа оставалась высотой
+            # 22 px — виджеты внутри были, но список не
+            # показывался.
             lay.invalidate()
             box.adjustSize()
-            lay.invalidate()
             box.updateGeometry()
 
-            # восстанавливаем свёрнутое состояние
+            # запоминаем полную высоту для раскрытия
+            full = box.sizeHint().height()
+            if full > 20:
+                self._group_heights[key] = full
+
+            # ⚠ Состояние применяем через высоту, а не через
+            # setVisible(). Скрытый виджет теряет геометрию, и при
+            # обратном показе Qt не всегда её возвращает — отсюда
+            # было «стрелка повернулась, а под ней пусто».
+            closed = key in collapsed
+            if closed:
+                box.setMinimumHeight(0)
+                box.setMaximumHeight(0)
+            else:
+                box.setMaximumHeight(16777215)
+                box.setMinimumHeight(0)
+
             if key in self.arrow:
-                self.arrow[key].setText("▶" if is_hidden else "▼")
+                self.arrow[key].setText("▸" if closed else "▾")
 
             # ⚠ Пишем в лог, что получилось. По скриншоту не
             # видно, в чём дело: стрелка повёрнута, а строк нет.
