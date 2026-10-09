@@ -1,0 +1,39 @@
+================================================================
+ЗASHITA: vrednye twiki po processoru
+================================================================
+
+[FAIL] AMD Ryzen 5 7500F          Zen3+          modern=False, blocked 0/5
+          power_latency      ok       Подходит
+          core_parking       ok       Подходит
+          thread_priority    ok       Подходит
+          dpc                ok       Подходит
+          msi_priority       ok       Подходит
+[ok  ] AMD Ryzen 5 5600X          Zen3           modern=True, blocked 5/5
+[ok  ] AMD Ryzen 9 5950X          Zen3           modern=True, blocked 5/5
+[FAIL] AMD Ryzen 7 7800X3D        Zen4           modern=False, blocked 0/5
+          power_latency      ok       Подходит
+          core_parking       ok       Подходит
+          thread_priority    ok       Подходит
+          dpc                ok       Подходит
+          msi_priority       ok       Подходит
+[FAIL] AMD Ryzen 9 7950X          Zen5           modern=False, blocked 0/5
+          power_latency      ok       Подходит
+          core_parking       ok       Подходит
+          thread_priority    ok       Подходит
+          dpc                ok       Подходит
+          msi_priority       ok       Подходит
+[ok  ] AMD Ryzen 5 3600           Zen2           modern=False, blocked 0/5
+[ok  ] AMD Ryzen 7 2700X          Zen+           modern=False, blocked 0/5
+[ok  ] Intel Core i5-12400F       Intel 12       modern=True, blocked 5/5
+[ok  ] Intel Core i7-13700K       Intel 13       modern=True, blocked 5/5
+[ok  ] Intel Core Ultra 5 125H    Intel Ultra    modern=True, blocked 5/5
+[ok  ] Intel Core i5-10400        Intel 10       modern=False, blocked 0/5
+[FAIL] Intel Core i7-9700K        Intel 9        modern=True, blocked 5/5
+          power_latency      warning  EnablePreemption=0 — фризы на Zen 3+ / Intel 12+
+          core_parking       warning  Держит ядра 100% — троттлинг
+          thread_priority    warning  GPU Thread Priority душит систему
+          dpc                warning  DPC tweaks не дают эффекта на Zen 3+
+          msi_priority       warning  MSI Priority без эффекта на новых GPU
+
+ERRORS: 4
+================================================================

@@ -68,11 +68,30 @@ def _get_cpu_info() -> dict:
         "is_zen3_plus": False, "is_intel_11_plus": False,
     }
     try:
-        r = shell.run(
-            'powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name"',
-            shell=True, capture_output=True, text=True, timeout=5
-        )
-        out = r.stdout.strip()
+        # ⚠ Реестр — основной путь, WMI — запасной.
+        #
+        # Раньше имя бралось только из WMI. Там, где WMI отвечает
+        # «доступ запрещён» или пустой строкой, получалось
+        # name = "" и is_amd = False. Тогда is_modern = False,
+        # защита от вредных твиков для Zen 3+ не срабатывала, и
+        # EnablePreemption=0 с парковкой ядер проходили как
+        # «подходит» на Ryzen 5 7500F — а именно они дают фризы.
+        #
+        # Реестр читается всегда.
+        try:
+            from . import hardware
+            out = hardware._c("ProcessorNameString")
+        except Exception:
+            out = ""
+
+        if not out:
+            r = shell.run(
+                'powershell -NoProfile -Command '
+                '"(Get-CimInstance Win32_Processor).Name"',
+                shell=True, capture_output=True, text=True, timeout=5
+            )
+            out = (r.stdout or "").strip()
+
         if out:
             info["name"] = out
             low = out.lower()
@@ -265,6 +284,15 @@ def refresh():
     global _system_cache, _wsl_cache
     _system_cache = None
     _wsl_cache = None
+    # ⚠ Раньше кэш проверок тут не сбрасывался. refresh() зовут при
+    # смене темы, обновлении железа и в тестах, а _compat_cache
+    # продолжал хранить решения, принятые по старым данным.
+    #
+    # Из-за этого подмена процессора или видеокарты не давала
+    # эффекта: is_modern менялся, а ответы по твикам оставались
+    # прежними. Проверка: все 5 защитных твиков возвращали «ok —
+    # Подходит» на Ryzen 5 7500F даже при подставленном имени.
+    _compat_cache.clear()
 
 
 # ============================================================
