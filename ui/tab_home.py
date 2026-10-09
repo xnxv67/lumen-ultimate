@@ -1090,10 +1090,28 @@ class HomeTab(QWidget):
                     spec = SIMPLE.get(key)
                     if spec:
                         _write(spec, False)
+            except Exception:
+                pass
+
+            # ⚠ Здесь стояло pt.dpc_off() и gb.sysresp_off().
+            # Это перепутано: dpc_off() не «отключает», а ВКЛЮЧАЕТ
+            # вредный DPC-твик (MaximumDpcQueueDepth=1), который режет
+            # FPS на Ryzen. sysresp_off() ставит SystemResponsiveness=20
+            # — это правильно, но второй вызов ничего не менял.
+            #
+            # В итоге откат работал наоборот: возвращал систему к
+            # заведомо худшему состоянию. Пользователь жаловался ровно
+            # на это — после «Настроить всё» появлялась плашка
+            # «найдена вредная настройка», а FPS падал. Лог это
+            # подтверждал: в 20:21:23 шёл REVERT, а плашка с вредным
+            # появлялась сразу после.
+            #
+            # Теперь DPC только выключается — то есть чинится.
+            try:
                 from core import power_tweaks as pt
                 from core import game_booster as gb
-                pt.dpc_off()
-                gb.sysresp_off()
+                pt.dpc_on()      # ← правильно: убрать вредный твик
+                gb.sysresp_on()  # ← SystemResponsiveness = 20
             except Exception:
                 pass
 

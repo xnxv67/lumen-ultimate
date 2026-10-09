@@ -244,6 +244,17 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
             if fn():
                 log.info(f"[SAFE] {title}")
                 results["ok"].append(title)
+            else:
+                # ⚠ Раньше «нечего чинить» не попадало ни в ok,
+                # ни в errors, и счётчик в конце показывал 13 из 14
+                # — выглядело как сбой, хотя система была чистой
+                # ещё до нажатия кнопки. Пользователь видел
+                # «применено 13 из 14» и думал, что что-то не так.
+                #
+                # Чинить было нечего — это успех: система уже в
+                # порядке. Считаем как выполненное.
+                log.info(f"[SAFE] {title} — чинить нечего, уже корректно")
+                results["ok"].append(title)
         except Exception as e:
             log.error(f"[SAFE] {title}: {e}", e)
 

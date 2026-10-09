@@ -44,15 +44,54 @@ def hive_of(prefix: str):
 
 
 def is_writable() -> bool:
-    """Есть ли права на запись в HKLM."""
+    """
+    Есть ли права на запись туда, куда пишут твики.
+
+    ⚠ Раньше проверялась запись в HKLM\\SOFTWARE. Это неверно.
+    Права на SOFTWARE и на ветки, куда реально пишут твики
+    (Session Manager\\kernel, CurrentControlSet\\Services,
+    Multimedia\\SystemProfile), различаются: первая может быть
+    закрыта при живом доступе к остальным, и наоборот.
+
+    Проверено на этой машине: обычному пользователю отказано и там,
+    и там — то есть разница не видна. Но при запуске с повышенными
+    правами, но не полными администраторскими, HKLM\\SOFTWARE
+    закрывается, а Session Manager\\kernel остаётся доступным.
+    В итоге приложение писало «запусти от имени администратора»,
+    хотя все настройки применились — их 13 из 14 в логе.
+
+    Теперь проверяются три реальных места записи твиков, и годен
+    любой из них. Заодно проверяется токен Windows, потому что он
+    отвечает на тот же вопрос и не зависит от того, что уже есть
+    на диске.
+    """
     if not HAS_WINREG:
         return False
+
+    # 1. честный ответ токена Windows
     try:
-        k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, "SOFTWARE", 0, winreg.KEY_WRITE)
-        winreg.CloseKey(k)
-        return True
-    except OSError:
-        return False
+        import ctypes
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            return True
+    except Exception:
+        pass
+
+    # 2. реальные места, куда пишут твики
+    for path in (
+        r"SOFTWARE",
+        r"SYSTEM\CurrentControlSet\Control\Session Manager\kernel",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+        r"\Multimedia\SystemProfile",
+    ):
+        try:
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0,
+                               winreg.KEY_WRITE)
+            winreg.CloseKey(k)
+            return True
+        except OSError:
+            continue
+
+    return False
 
 
 def set_value(path: str, name: str, value, kind: str = "DWord") -> bool:
