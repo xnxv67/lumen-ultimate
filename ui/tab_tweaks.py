@@ -145,11 +145,6 @@ class TweaksTab(QWidget):
         super().__init__(parent)
         self._group_boxes = {}
         self._worker = None
-        # ⚠ Запоминаем высоту раскрытой группы. При закрытии
-        # группу не скрывают, а схлопывают до нуля, — иначе Qt
-        # теряет геометрию и при обратном показе оставляет пустоту.
-        # Без этого числа нечем вернуть правильный размер.
-        self._group_heights = {}
         self._build_ui()
         QTimer.singleShot(0, self._load_status)
 
@@ -266,40 +261,23 @@ class TweaksTab(QWidget):
         head = QHBoxLayout()
         head.setSpacing(8)
 
-        # ⚠ Раньше здесь стояло self.arrow = {} — прямо в цикле
-        # построения групп. Словарь обнулялся на каждой итерации,
-        # поэтому в нём оставалась только последняя группа, а
-        # сворачивание остальных падало с KeyError.
-        if not hasattr(self, "arrow"):
-            self.arrow = {}
-
-        # ⚠ Раньше здесь стояли стрелка «▼» и заголовок QLabel,
-        # и клик для сворачивания висел на них. Заменено на
-        # кликабельную полосу click_bar: она отдельная, поэтому
-        # кнопки «Включить все» и «Выключить все» больше не
-        # перехватывают клик, и вся строка названия работает.
+        # ⚠ Своего сворачивания больше нет: список группы всегда
+        # виден целиком. Заголовок — обычный текст, клик по нему
+        # ничего не делает, поэтому ловить его незачем.
         #
-        # ⚠ Порядок важен: сначала полоса с названием, потом
-        # число, потом кнопки. Раньше кнопки добавлялись первыми,
-        # и заголовок уезжал вправо за ними — выглядело
-        # неправильно и путало.
-        click_bar = QWidget()
-        click_bar.setCursor(Qt.CursorShape.PointingHandCursor)
-        click_bar.setMinimumHeight(26)
-        cb = QHBoxLayout(click_bar)
-        cb.setContentsMargins(0, 0, 0, 0)
-        cb.setSpacing(8)
-
-        ar = QLabel("▾")
-        ar.setStyleSheet(f"""
-            color: {theme.TEXT_MUTED};
-            font-size: 13px;
+        # Раньше здесь была стрелка и словарь self.arrow, который
+        # ещё и обнулялся в цикле построения групп, из-за чего
+        # сворачивание остальных падало с KeyError. Всё это
+        # удалено вместе с механизмом.
+        title_lbl = QLabel(f"{emoji}  {title}")
+        title_lbl.setStyleSheet(f"""
+            color: {color};
+            font-size: {theme.FONT_MAIN + 1}px;
+            font-weight: 800;
             background: transparent;
         """)
-        ar.setFixedSize(20, 24)
-        ar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        cb.addWidget(ar)
-        self.arrow[key] = ar
+        title_lbl.setMinimumHeight(24)
+        head.addWidget(title_lbl, 1)
 
         title_lbl = QLabel(f"{emoji}  {title}")
         title_lbl.setStyleSheet(f"""
@@ -308,10 +286,6 @@ class TweaksTab(QWidget):
             font-weight: 800;
             background: transparent;
         """)
-        cb.addWidget(title_lbl, 1)
-        click_bar.mousePressEvent = \
-            lambda e, k=key: self._toggle_group(k)
-        head.addWidget(click_bar, 1)
 
         cnt = QLabel("…")
         cnt.setStyleSheet(f"""
@@ -357,75 +331,36 @@ class TweaksTab(QWidget):
         self._group_counts_lbl = self._counts
         self._group_boxes[f"{key}__tweaks"] = box
 
-        # ⚠ Клик для открытия/закрытия висит только на click_bar.
-        # Раньше он был на title_lbl и на стрелке, а кнопки
-        # «Включить все» / «Выключить все» стояли в том же ряду —
-        # нажатие на них попадало в заголовок и сворачивало группу.
+        # ⚠ Кликабельной шапки больше нет: сворачивание убрано,
+        # кликать по заголовку незачем. Раньше здесь висел
+        # mousePressEvent на click_bar, title_lbl и стрелке, и
+        # нажатие на «Включить все» попадало в заголовок, потому
+        # что всё лежало в одном ряду.
 
         return card
 
     # ---------------- логика ----------------
     def _toggle_group(self, key):
         """
-        Открывает и закрывает список твиков группы.
+        Больше ничего не делает.
 
-        ⚠ Раньше группа скрывалась через setVisible(False), и
-        это оказалось ненадёжным. Виджет с флагом «скрыт» теряет
-        геометрию, и при обратном показе Qt не всегда её
-        возвращает: стрелка поворачивалась, группа «открывалась»,
-        а под ней было пусто. Разбираться пришлось вручную.
+        ⚠ Раньше здесь было сворачивание и раскрытие группы.
+        Три попытки починить не сработали, и каждый раз выглядело
+        одинаково: заголовок на месте, полоса с настройками пустая.
+        Причины менялись — скрытый виджет терял геометрию, потом
+        инвертировалось условие, потом Qt не пересчитывал высоту, —
+        то есть ломалось что-то разное, а пользователь видел одно
+        и то же.
 
-        Теперь группа никогда не скрывается. Закрытое состояние —
-        это высота 0 при minimum 0. Содержимое остаётся в памяти,
-        геометрия не теряется, открытие всегда даёт правильный
-        размер. Способ не зависит от того, когда Qt решает
-        пересчитать layout.
+        Решено убрать механизм целиком. Список всегда виден, и
+        сломаться ему не на чем: нет скрытия, нет анимации, нет
+        состояния, которое надо где-то хранить и восстанавливать.
+
+        Вместо этого вверху есть фильтры — найти нужную настройку
+        среди девяноста шести проще по поиску, чем по раскрытию
+        шести списков.
         """
-        box = self._group_boxes[key]
-
-        if not hasattr(self, "_collapsed"):
-            self._collapsed = set()
-
-        # ⚠ Логика: группа открыта ⇔ ключа НЕТ в _collapsed.
-        # Значит если ключа нет — сейчас открыта, и клик должен
-        # её ЗАКРЫТЬ. Если ключ есть — она закрыта, клик открывает.
-        #
-        # Раньше стояло наоборот (opening), из-за чего клик по
-        # открытой группе уходил в ветку «открыть» и ничего не
-        # менял: проверялось _collapsed, которого ещё не было.
-        closing = key not in self._collapsed
-
-        if closing:
-            # запоминаем полную высоту ДО того, как схлопнули
-            full = box.sizeHint().height()
-            if full > 20:
-                self._group_heights[key] = full
-            box.setMinimumHeight(0)
-            box.setMaximumHeight(0)
-            self._collapsed.add(key)
-        else:
-            # открываем: снимаем ограничение
-            box.setMaximumHeight(16777215)
-            box.setMinimumHeight(0)
-            self._collapsed.discard(key)
-
-        # карточка тоже должна пересчитаться
-        card = box.parentWidget()
-        if card is not None:
-            card.layout().invalidate()
-            card.updateGeometry()
-
-        # полоса прокрутки пересчитывает содержимое
-        self._scroll.widget().layout().invalidate()
-        self._scroll.widget().adjustSize()
-        self._scroll.widget().updateGeometry()
-
-        # стрелка
-        if key in self.arrow:
-            self.arrow[key].setText("▸" if closing else "▾")
-
-        self._debug(f"клик «{key}»: сворачиваем={closing}, "
-                    f"высота={box.height()}, строк={box.layout().count()}")
+        return
 
     def _debug(self, msg):
         """Пишет состояние групп в лог.
@@ -557,25 +492,10 @@ class TweaksTab(QWidget):
             box.adjustSize()
             box.updateGeometry()
 
-            # запоминаем полную высоту для раскрытия
-            full = box.sizeHint().height()
-            if full > 20:
-                self._group_heights[key] = full
-
-            # ⚠ Состояние применяем через высоту, а не через
-            # setVisible(). Скрытый виджет теряет геометрию, и при
-            # обратном показе Qt не всегда её возвращает — отсюда
-            # было «стрелка повернулась, а под ней пусто».
-            closed = key in collapsed
-            if closed:
-                box.setMinimumHeight(0)
-                box.setMaximumHeight(0)
-            else:
-                box.setMaximumHeight(16777215)
-                box.setMinimumHeight(0)
-
-            if key in self.arrow:
-                self.arrow[key].setText("▸" if closed else "▾")
+            # ⚠ Свернуть/развернуть здесь больше нечего: список
+            # группы всегда показан целиком. Раньше здесь стояло
+            # восстановление свёрнутого состояния и обновление
+            # стрелки — обе вещи удалены вместе с механизмом.
 
             # ⚠ Пишем в лог, что получилось. По скриншоту не
             # видно, в чём дело: стрелка повёрнута, а строк нет.
