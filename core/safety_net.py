@@ -118,12 +118,12 @@ def settle(seconds: float = 8.0) -> None:
     time.sleep(seconds)
 
 
-def measure_stable(rounds: int = 3, gap: float = 1.2) -> dict:
+def measure_stable(rounds: int = 3, gap: float = 0.8) -> dict:
     """
     Несколько замеров подряд — берём лучший по нагрузке.
 
     ⚠ Один замер врёт. Антивирус, обновление, фоновая задача —
-    всё это нагрузка на 10–20% на пару секунд сама по себе.
+    всё это нагрузка на 10–20% на пару секунд сама по себя.
     Один замер после применения с большой вероятностью поймает
     такой скачок и откатит полезные настройки.
 
@@ -136,7 +136,7 @@ def measure_stable(rounds: int = 3, gap: float = 1.2) -> dict:
     for i in range(rounds):
         if i:
             time.sleep(gap)
-        m = measure(1.6)
+        m = measure(1.2)
         if not m.get("ok"):
             continue
         if best is None or m["cpu_avg"] < best["cpu_avg"]:
