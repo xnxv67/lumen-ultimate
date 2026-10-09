@@ -1003,7 +1003,11 @@ class HomeTab(QWidget):
         from core import safety_net
 
         # --- замер ДО ---
-        before = safety_net.measure()
+        # Три окна подряд, берём лучшее. Если «до» попадёт в момент
+        # Defender или обновления, сравнение станет бессмысленным:
+        # «после» будет выглядеть лучше просто потому, что шум
+        # закончился, и страховка ничего не заметит.
+        before = safety_net.measure_stable(rounds=3)
 
         self._busy = True
         btn = getattr(self, "btn_everything", None)
@@ -1071,9 +1075,25 @@ class HomeTab(QWidget):
 
         # ---------- 4. замер ПОСЛЕ + авто-откат ----------
         step("Проверяю результат...")
-        import time
-        time.sleep(2.0)
-        after = safety_net.measure()
+
+        # ⚠ Раньше стояло time.sleep(2.0) и один замер.
+        #
+        # Применение занимает 12 секунд и запускает в фоне много
+        # работы: службы стартуют, Game Mode перезапускается,
+        # шейдеры компилируются, Defender индексирует изменившиеся
+        # ключи. Через 2 секунды всё это ещё шло, замер ловил хвост
+        # и объявлял «стало хуже».
+        #
+        # В логе это видно буквально: применение закончилось в
+        # 22:50:30, откат начался в 22:50:34. Четыре секунды.
+        # Человек нажимал одну кнопку и сразу получал откат — то
+        # есть кнопка не работала вообще.
+        #
+        # Теперь ждём, пока уляжется, и снимаем три раза подряд,
+        # берём лучший результат. Одиночный замер врёт: Defender
+        # или фоновая задача дают +15% сами по себе.
+        safety_net.settle(8.0)
+        after = safety_net.measure_stable(rounds=3)
 
         rolled = False
         why = ""
@@ -1081,6 +1101,14 @@ class HomeTab(QWidget):
             bad, why = safety_net.worse(before, after)
             if bad:
                 rolled = True
+
+        try:
+            from core import logger as _log
+            _log.info(f"[SAFE] замер: было {before.get('cpu_avg')}%, "
+                      f"стало {after.get('cpu_avg')}% → "
+                      f"{'ОТКАТ' if rolled else 'оставляю'}")
+        except Exception:
+            pass
 
         if rolled:
             step("Откатываю...")
