@@ -371,6 +371,23 @@ class TweaksTab(QWidget):
         visible = box.isHidden()
         box.setVisible(visible)
 
+        # ⚠ При разворачивании мало снять флаг скрытия. Если
+        # виджет уже схлопнут, Qt не вернёт ему высоту сам: нужен
+        # явный пересчёт. Без этого стрелка менялась, группа
+        # «открывалась», а список оставался невидимым — ровно то,
+        # что было описано как «стрелка двигается, твики не
+        # выезжают».
+        if visible:
+            box.layout().invalidate()
+            box.adjustSize()
+            box.updateGeometry()
+
+            # и родительская карточка тоже должна вырасти
+            card = box.parentWidget()
+            if card is not None:
+                card.layout().invalidate()
+                card.updateGeometry()
+
         # запоминаем: refresh() пересоздаёт виджеты и без этого
         # группа разворачивалась сама при уходе и возврате
         if not hasattr(self, "_collapsed"):
@@ -495,12 +512,20 @@ class TweaksTab(QWidget):
             # после нескольких перезагрузок группа оставалась
             # высотой 22 px: виджеты внутри были, но список не
             # показывался — выглядело как «стрелка не работает».
-            lay.invalidate()
-            box.adjustSize()
-
-            # восстанавливаем свёрнутое состояние
+            #
+            # ⚠ Порядок важен. adjustSize() стоял ДО setVisible(),
+            # и для скрытого виджета Qt высоту не пересчитывает —
+            # он оставался с прежней, схлопнутой. Теперь сначала
+            # показываем, потом меряем.
             is_hidden = key in collapsed
             box.setVisible(not is_hidden)
+
+            lay.invalidate()
+            box.adjustSize()
+            lay.invalidate()
+            box.updateGeometry()
+
+            # восстанавливаем свёрнутое состояние
             if key in self.arrow:
                 self.arrow[key].setText("▶" if is_hidden else "▼")
 
