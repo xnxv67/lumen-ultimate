@@ -13,15 +13,77 @@ ui/tab_home.py  🌟 ULTIMATE
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QMessageBox, QProgressDialog, QApplication, QGridLayout
+    QMessageBox, QProgressDialog, QApplication, QGridLayout,
+    QProgressBar
 )
-from PyQt6.QtCore import Qt, QThread, QObject, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, QObject, pyqtSignal, QTimer
+from PyQt6.QtGui import QPainter, QColor, QPen
 import threading
 
 from . import theme
 from .widgets import Card, PrimaryButton, LineButton
 
 from core import safe_master, reg, health
+
+
+class SpinnerWidget(QWidget):
+    """
+    Крутилка — кольцо, которое крутится, пока идёт работа.
+
+    ⚠ Зачем именно она. В первом отчёте пользователя было: «очень долго
+    ждал, подумал что пизда компу». Он не знал, что программа работает,
+    потому что за 20 секунд экран не менялся. Кольцо видно сразу и
+    движется — значит процесс идёт.
+
+    Сделана на QPainter, без картинок: рисуется сама, ничего не грузит,
+    размер меняется в конструкторе.
+    """
+
+    def __init__(self, size: int = 26, parent=None):
+        super().__init__(parent)
+        self._size = size
+        self._angle = 0
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.setInterval(40)   # ~25 кадров в секунду
+
+    def _tick(self):
+        self._angle = (self._angle + 12) % 360
+        self.update()
+
+    def start(self):
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def stop(self):
+        self._timer.stop()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        pad = 3
+        # ⚠ У QPainter нет метода rect() — это метод виджета.
+        # Из-за этого отрисовка падала с AttributeError и вместо
+        # крутилки был пустой квадрат.
+        box = self.rect().adjusted(pad, pad, -pad, -pad)
+
+        # серое кольцо-подложка
+        pen = QPen(QColor(theme.BORDER), 3)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawArc(box, 0, 360 * 16)
+
+        # фиолетовая дуга
+        pen = QPen(QColor("#8b5cf6"), 3)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawArc(box, -self._angle * 16, 100 * 16)
+
+        p.end()
 
 
 class _Worker(QObject):
@@ -574,6 +636,78 @@ class HomeTab(QWidget):
         self.btn_everything.clicked.connect(self._setup_everything)
         v.addWidget(self.btn_everything)
 
+        # ---------- панель прогресса ----------
+        # ⚠ Зачем. Нажал кнопку — 20 секунд ничего не происходит:
+        # текст на кнопке меняется, но окно выглядит зависшим.
+        # Пользователь думает, что комп сдох, и перезагружает его
+        # посреди применения. Именно это было в первом отчёте:
+        # «очень долго ждал, подумал что пизда компу».
+        #
+        # Здесь видно, что идёт работа: крутилка, полоса и текст
+        # с названием текущего шага. Ожидание становится понятным.
+        self._prog_panel = QFrame()
+        self._prog_panel.setVisible(False)
+        self._prog_panel.setStyleSheet(f"""
+            QFrame {{
+                background-color: {theme.BG_CARD};
+                border: 1px solid {theme.BORDER};
+                border-radius: {theme.RADIUS}px;
+            }}
+        """)
+        _pv = QVBoxLayout(self._prog_panel)
+        _pv.setContentsMargins(16, 14, 16, 14)
+        _pv.setSpacing(10)
+
+        _row = QHBoxLayout()
+        _row.setSpacing(10)
+
+        # крутилка
+        self._spin = SpinnerWidget(26)
+        _row.addWidget(self._spin)
+
+        self._prog_text = QLabel("Готовлюсь...")
+        self._prog_text.setWordWrap(True)
+        self._prog_text.setStyleSheet(f"""
+            color: {theme.TEXT};
+            font-size: {theme.FONT_MAIN}px;
+            font-weight: 700;
+            background: transparent;
+        """)
+        _row.addWidget(self._prog_text, 1)
+        _pv.addLayout(_row)
+
+        # полоса
+        self._prog_bar = QProgressBar()
+        self._prog_bar.setRange(0, 100)
+        self._prog_bar.setValue(0)
+        self._prog_bar.setTextVisible(False)
+        self._prog_bar.setFixedHeight(8)
+        self._prog_bar.setStyleSheet(f"""
+            QProgressBar {{
+                background: {theme.BG_INPUT};
+                border: none;
+                border-radius: 4px;
+            }}
+            QProgressBar::chunk {{
+                background: qlineargradient(
+                    x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #8b5cf6, stop:1 #6366f1);
+                border-radius: 4px;
+            }}
+        """)
+        _pv.addWidget(self._prog_bar)
+
+        self._prog_tip = QLabel(
+            "Не закрывай окно и не выключай компьютер")
+        self._prog_tip.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        _pv.addWidget(self._prog_tip)
+
+        v.addWidget(self._prog_panel)
+
         note = QLabel(
             "Windows + видеокарта. Проверю, стало ли лучше, "
             "и верну всё назад, если нет.")
@@ -1015,11 +1149,43 @@ class HomeTab(QWidget):
             btn.setEnabled(False)
             btn.setText("⏳  Настраиваю...")
 
+        # показываем панель прогресса
+        if getattr(self, "_prog_panel", None):
+            self._prog_panel.setVisible(True)
+            self._spin.start()
+            self._prog_bar.setValue(3)
+            self._prog_text.setText("Начинаю...")
+
         done = {"win": 0, "fail": 0, "items": []}
+
+        # ⚠ Шаги пронумерованы, чтобы полоса шла вперёд, а не прыгала.
+        # Всего ожидается: Windows, видеокарта, лечение, замер.
+        _STEPS = [
+            ("Windows...", 18),
+            ("Видеокарта...", 42),
+            ("Проверяю, что система в порядке...", 62),
+            ("Жду, пока система уляжется...", 76),
+            ("Снимаю замер...", 88),
+            ("Сверяю результат...", 96),
+        ]
+        _step_i = {"n": 0}
 
         def step(text):
             if btn:
                 btn.setText(f"⏳  {text}")
+            # ⚠ Обновляем панель: показываем шаг и двигаем полосу.
+            # Без этого экран 20 секунд не меняется, и кажется, что
+            # программа зависла.
+            if getattr(self, "_prog_panel", None):
+                pct = 10
+                for name, val in _STEPS:
+                    if name.rstrip(".…").lower() in \
+                            text.lower().rstrip(".…"):
+                        pct = val
+                        break
+                self._prog_bar.setValue(pct)
+                self._prog_text.setText(text)
+                QApplication.processEvents()
 
         try:
             # ---------- 1. безопасный набор Windows ----------
@@ -1074,7 +1240,7 @@ class HomeTab(QWidget):
                 btn.setText("🚀  Настроить всё  —  нажми и забудь")
 
         # ---------- 4. замер ПОСЛЕ + авто-откат ----------
-        step("Проверяю результат...")
+        step("Жду, пока система уляжется...")
 
         # ⚠ Раньше стояло time.sleep(2.0) и один замер.
         #
@@ -1099,7 +1265,10 @@ class HomeTab(QWidget):
         # закрыть её. Теперь 4 + 5 = 9 секунд, и на экране видно
         # текст «Проверяю результат».
         safety_net.settle(4.0)
+        step("Снимаю замер...")
         after = safety_net.measure_stable(rounds=3)
+
+        step("Сверяю результат...")
 
         rolled = False
         why = ""
@@ -1150,6 +1319,17 @@ class HomeTab(QWidget):
                 pass
 
         self._fill_dashboard()
+
+        # ---------- прячем панель прогресса ----------
+        # ⚠ Если этого не сделать, панель с крутилкой останется
+        # висеть поверх интерфейса после применения — выглядит как
+        # «программа всё ещё работает», хотя всё уже закончилось.
+        if getattr(self, "_prog_panel", None):
+            self._spin.stop()
+            self._prog_panel.setVisible(False)
+        if getattr(self, "btn_everything", None):
+            self.btn_everything.setText(
+                "🚀  Настроить всё  —  нажми и забудь")
 
         # ---------- 5. честный отчёт ----------
         if rolled:
