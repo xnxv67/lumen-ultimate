@@ -400,6 +400,23 @@ class TweaksTab(QWidget):
         if key in self.arrow:
             self.arrow[key].setText("▼" if visible else "▶")
 
+        self._debug(f"клик по «{key}»: открыта={visible}, "
+                    f"высота={box.height()}, строк={box.layout().count()}")
+
+    def _debug(self, msg):
+        """Пишет в лог что происходит с группами.
+
+        ⚠ Добавлено потому, что по скриншоту нельзя понять,
+        в чём дело: стрелка повёрнута, а строк нет. Значит либо
+        высота нулевая, либо виджеты скрыты, либо группа вне
+        области прокрутки. В лог пишутся все три числа сразу.
+        """
+        try:
+            from core import logger as log
+            log.info(f"[tweaks] {msg}")
+        except Exception:
+            pass
+
     def _tweaks_of(self, key):
         """
         Какие твики попадают в группу.
@@ -528,6 +545,18 @@ class TweaksTab(QWidget):
             # восстанавливаем свёрнутое состояние
             if key in self.arrow:
                 self.arrow[key].setText("▶" if is_hidden else "▼")
+
+            # ⚠ Пишем в лог, что получилось. По скриншоту не
+            # видно, в чём дело: стрелка повёрнута, а строк нет.
+            # В логе видно все три числа сразу — сколько строк,
+            # какая высота и первая ли строка видима.
+            first_row = lay.itemAt(0).widget()
+            self._debug(
+                f"загрузка «{key}»: строк={lay.count()}, "
+                f"высота={box.height()}, "
+                f"видна={box.isVisible()}, "
+                f"первая строка h={first_row.height() if first_row else 0}"
+            )
 
         # итог
         up = len(self._tweaks_of("ok"))
