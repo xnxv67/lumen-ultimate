@@ -60,9 +60,18 @@ TWEAKS_ADV = [
      "path": "bcdedit /enum {current}",
      "default": "HPET включён", "restart": True},
     {"id": "msi_mode", "emoji": "🎮", "name": "MSI Mode для GPU",
-     "short": "Убирает микрофризы",
-     "path": r"HKLM\...\MessageSignaledInterruptProperties",
-     "default": "MSISupported = 0", "restart": True},
+      # ⚠ Раньше здесь стояло «Убирает микрофризы». На новых картах
+      # (RTX 30/40/50) это НЕ так: там и так включён MSI, а
+      # принудительная установка даёт нестабильность и чёрный
+      # экран у части людей. Именно поэтому совместимость
+      # помечает этот твик как вредный на современном железе.
+      #
+      # Формулировка честная: твик влияет на то, как обрабатываются
+      # прерывания от видеокарты. На старых картах это убирало
+      # микрофризы, на новых — риск без выигрыша.
+      "short": "Старые прерывания вместо MSI",
+      "path": r"HKLM\...\MessageSignaledInterruptProperties",
+      "default": "MSISupported = 0", "restart": True},
     {"id": "iopagelock", "emoji": "💾", "name": "I/O Page Lock Limit",
      "short": "Снижает задержки диска",
      "path": r"HKLM\...\Memory Management",
