@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QFrame, QPushButton, QMessageBox
 )
-from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve
+from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QTimer
 
 from . import theme
 from .grid_background import GridBackground
@@ -93,51 +93,113 @@ class MainWindow(QMainWindow):
 
         self.tabs = AnimatedStack()
         self.tabs.setStyleSheet("background: transparent;")
-        self._build_tabs()
+
+        # ⚠ Раньше все 22 вкладки создавались здесь, до показа
+        # окна. Часть из них при создании зовёт PowerShell — на
+        # этой машине около 40 запусков процесса, и окно
+        # открывалось 7–8 секунд, а пользователь думал, что
+        # программа зависла.
+        #
+        # Теперь сначала появляется пустое окно с боковой панелью,
+        # и только потом, когда оно уже на экране, создаются
+        # вкладки. Окно видно сразу, остальное догружается.
         right.addWidget(self.tabs, 1)
 
         root.addLayout(right, 1)
 
-        self._switch_tab(0)   # домашний экран
-
-    def _build_tabs(self):
-        self.home_tab = HomeTab()                # 0 — главный экран
-        self.tabs.addWidget(self.home_tab)
-        self.tabs.addWidget(LaunchTab())         # 1
-        self.tabs.addWidget(ProcessesTab())      # 1
-        # ⚠ Новая вкладка твиков вместо простыни FpsTab.
-        # 96 настроек разложены по 6 группам с честным ответом,
-        # а не вывалены одним списком.
+        # ⚠ Раньше все 22 вкладки создавались здесь, до показа
+        # окна. Часть из них при создании зовёт PowerShell — на
+        # этой машине около 40 запусков процесса, и окно
+        # открывалось 7–8 секунд. Пользователь успевал решить,
+        # что программа зависла.
         #
-        # Старая FpsTab остаётся в проекте: новая вкладка берёт
-        # оттуда метаданные (SECTIONS) и функции применения
-        # (APPLY_FUNC). Сам FpsTab в список вкладок не добавляется.
-        self.tweaks_tab = TweaksTab()
-        self.tabs.addWidget(self.tweaks_tab)   # 2
-        self.tabs.addWidget(PingTab())           # 3
-        self.tabs.addWidget(TabInterrupts())     # 4
-        self.tabs.addWidget(SysInfoTab())        # 5
-        self.tabs.addWidget(PrivacyTab())        # 6
-        self.tabs.addWidget(DiskTab())           # 7
-        self.tabs.addWidget(ServicesTab())       # 8
-        self.tabs.addWidget(CleanerTab())        # 9
-        self.tabs.addWidget(DiagnosticsTab())    # 10
-        self.tabs.addWidget(AutostartTab())      # 11
-        self.tabs.addWidget(SysActionsTab())     # 12
-        self.tabs.addWidget(MasterTab())         # 13
+        # Теперь создаются не все сразу, а по мере надобности:
+        # вкладка строится при первом переходе на неё.
+        # Домашний экран создаётся сразу — он открывается сразу.
+        self._built = set()
+        self._build_tab_lazy(0)
+
+    def _build_tab_lazy(self, index: int) -> None:
+        """Создаёт вкладку при первом обращении к ней."""
+        if index in self._built or index >= len(self._TAB_FACTORIES):
+            return
+        self._built.add(index)
+        # фабрика принимает self: часть вкладок кладёт себя в поле
+        # (home_tab, settings_tab и т.д.), на них ссылается код
+        try:
+            widget = self._TAB_FACTORIES[index](self)
+        except Exception as e:
+            print(f"[main_window] вкладка {index}: {e}")
+            self._built.discard(index)
+            return
+        self.tabs.insertWidget(index, widget)
+
+    # ⚠ Порядок вкладок нельзя менять: индексы используются
+    # в боковой панели и в refresh_sidebar_counts.
+    #
+    # Список фабрик, а не готовые виджеты: вкладка создаётся при
+    # первом переходе на неё. Раньше все двадцать две строились
+    # сразу, до показа окна, и часть из них запускала PowerShell —
+    # на этой машине около сорока запусков процесса. Окно
+    # открывалось 7–8 секунд, и человек успевал решить, что
+    # программа зависла. На скрине это и было: «минуту грузили
+    # эти вкладки».
+    def _make_tab_0(self):
+        self.home_tab = HomeTab()
+        return self.home_tab
+
+    def _make_tab_14(self):
         self.settings_tab = SettingsTab()
         self.settings_tab.compact_changed.connect(self._on_compact_changed)
         self.settings_tab.tray_changed.connect(self._on_tray_changed)
-        self.tabs.addWidget(self.settings_tab)   # 14
-        self.tabs.addWidget(BloatTab())          # 15
-        self.tabs.addWidget(LaunchTweaksTab())   # 16
-        self.tabs.addWidget(DangerTab())         # 17
-        self.ultimate_tab = UltimateTab()        # 18
-        self.tabs.addWidget(self.ultimate_tab)
-        self.nvidia_tab = NvidiaTab()            # 19
-        self.tabs.addWidget(self.nvidia_tab)
-        self.easy_tab = EasyTab()                 # 20
-        self.tabs.addWidget(self.easy_tab)
+        return self.settings_tab
+
+    def _make_tab_18(self):
+        self.ultimate_tab = UltimateTab()
+        return self.ultimate_tab
+
+    def _make_tab_19(self):
+        self.nvidia_tab = NvidiaTab()
+        return self.nvidia_tab
+
+    def _make_tab_20(self):
+        self.easy_tab = EasyTab()
+        return self.easy_tab
+
+    _TAB_FACTORIES = (
+        lambda s: s._make_tab_0(),
+        lambda s: LaunchTab(),
+        lambda s: ProcessesTab(),
+        lambda s: TweaksTab(),
+        lambda s: PingTab(),
+        lambda s: TabInterrupts(),
+        lambda s: SysInfoTab(),
+        lambda s: PrivacyTab(),
+        lambda s: DiskTab(),
+        lambda s: ServicesTab(),
+        lambda s: CleanerTab(),
+        lambda s: DiagnosticsTab(),
+        lambda s: AutostartTab(),
+        lambda s: SysActionsTab(),
+        lambda s: MasterTab(),
+        lambda s: s._make_tab_14(),
+        lambda s: BloatTab(),
+        lambda s: LaunchTweaksTab(),
+        lambda s: DangerTab(),
+        lambda s: s._make_tab_18(),
+        lambda s: s._make_tab_19(),
+        lambda s: s._make_tab_20(),
+    )
+
+    def _build_tabs(self):
+        """Создаёт все вкладки разом.
+
+        ⚠ Оставлено для мест, которым нужны все сразу. Обычный
+        переход на вкладку вызывает _build_tab_lazy.
+        """
+        for i in range(len(self._TAB_FACTORIES)):
+            self._build_tab_lazy(i)
+
 
     def _on_compact_changed(self, state: bool):
         set_compact(state)
@@ -227,12 +289,16 @@ class MainWindow(QMainWindow):
     def showEvent(self, event):
         """Обновляет числа в сайдбаре при каждом показе окна."""
         super().showEvent(event)
+        # дом��шний экран строим сразу, остальные — по надобности
+        self._build_tab_lazy(0)
         try:
             self.refresh_sidebar_counts()
         except Exception:
             pass
 
     def _switch_tab(self, index: int):
+        # вкладка строится при первом обращении
+        self._build_tab_lazy(index)
         self.tabs.setCurrentIndex(index)
         self.sidebar.set_active(index)
 
@@ -251,7 +317,8 @@ class MainWindow(QMainWindow):
         counts = {}
 
         try:
-            tab = self.tabs.widget(21)      # Простые настройки
+            self._build_tab_lazy(21)
+            tab = self.tabs.widget(21)      # Простые настройки (EasyTab)
             if hasattr(tab, "_rows"):
                 n = 0
                 for row in tab._rows:
@@ -265,7 +332,8 @@ class MainWindow(QMainWindow):
             pass
 
         try:
-            tab = self.tabs.widget(20)      # Профили NVIDIA
+            self._build_tab_lazy(20)
+            tab = self.tabs.widget(20)      # Профили NVIDIA (NvidiaTab)
             if hasattr(tab, "_rows"):
                 n = sum(1 for k, row in tab._rows.items()
                         if not getattr(row, "_is_default", True))

@@ -109,6 +109,7 @@ class TweakWorker(QThread):
 
     def run(self):
         from ui.tab_fps import APPLY_FUNC
+        from core import state_snapshot as ss
 
         ok = 0
         failed = []
@@ -117,12 +118,25 @@ class TweakWorker(QThread):
         for i, tid in enumerate(self.ids):
             good = False
             try:
+                # ⚠ Снимок ДО. Раньше успех определялся как
+                # bool(fn()), а 82 функции из 85 ничего не
+                # возвращают: None становился False, и
+                # применённая настройка считалась провалом.
+                # Пользователь видел «Готово: 4, не удалось: 47».
+                #
+                # Правильный признак успеха — значение изменилось
+                # в нужную сторону, а не «функция вернула истину».
+                before = ss.get_current_state(tid)
+
                 funcs = APPLY_FUNC.get(tid)
                 if funcs:
-                    on_func, off_func = funcs
-                    good = bool((on_func if self.mode == "on"
-                                 else off_func)())
-            except Exception:
+                    fn = funcs[0] if self.mode == "on" else funcs[1]
+                    fn()
+
+                    after = ss.get_current_state(tid)
+                    good = self._check(before, after)
+            except Exception as e:
+                print(f"[tweaks] {tid}: {e}")
                 good = False
 
             if good:
@@ -133,6 +147,41 @@ class TweakWorker(QThread):
             time.sleep(0.02)
 
         self.done.emit(ok, len(failed), failed)
+
+    # что значит «настройка включена» в значении
+    _ON = ("включено", "1", "on", "да", "работает", "true",
+           "максимальная", "высок", "приоритет", "high")
+    _OFF = ("отключено", "выключено", "0", "off", "нет", "false",
+            "не задан", "hpet")
+
+    def _check(self, before, after) -> bool:
+        """
+        Считает настройку применённой, если значение оказалось
+        в нужном состоянии.
+
+        ⚠ Сравнение идёт с тем, что было ДО. По одним словам
+        угадывать нельзя: значения разные — «включено»,
+        «42 (0x2a)», «Максимальная производительность»,
+        «MSISupported=0».
+
+        Если настройка уже была в нужном состоянии — это тоже
+        успех: она применена, просто ничего не изменилось.
+        """
+        b = str(before).strip().lower()
+        a = str(after).strip().lower()
+
+        if a in ("", "—", "none"):
+            return False
+
+        if self.mode == "on":
+            if any(w in a for w in self._ON):
+                return True
+        else:
+            if any(w in a for w in self._OFF):
+                return True
+
+        # значение изменилось — запись прошла
+        return b != a
 
 
 # ============================================================

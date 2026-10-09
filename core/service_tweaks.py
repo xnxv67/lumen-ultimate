@@ -42,8 +42,52 @@ def _decode_sc_output(raw: bytes) -> str:
     return raw.decode("utf-8", errors="ignore")
 
 
+_svc_cache = {}
+
+
+def _svc_get_all(names: list) -> dict:
+    """
+    Состояние запуска для СПИСКА служб одним вызовом.
+
+    ⚠ Раньше каждая служба проверялась отдельным `sc.exe qc`,
+    и при проверке пятнадцати служб это 15 запусков процесса.
+    На этой машине — больше трёх секунд до появления окна.
+
+    sc.exe не умеет отдавать состояние сразу по всем, но
+    StartType лежит в реестре: HKLM\\SYSTEM\\CurrentControlSet\\
+    Services\\<имя>\\Start. Один проход по ветке — и все ответы.
+    """
+    out = {}
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services") as k:
+            for name in names:
+                try:
+                    with winreg.OpenKey(k, name) as sk:
+                        v, _ = winreg.QueryValueEx(sk, "Start")
+                        out[name] = int(v)
+                except (FileNotFoundError, OSError):
+                    out[name] = -1
+                except Exception:
+                    out[name] = -1
+    except Exception:
+        for name in names:
+            out[name] = -1
+
+    _svc_cache.update(out)
+    return out
+
+
 def _svc_get(name: str) -> int:
-    """Start службы: 2=auto, 3=demand(manual), 4=disabled. -1 если нет."""
+    """
+    Start службы: 2=auto, 3=demand(manual), 4=disabled. -1 если нет.
+
+    ⚠ Значения кэшируются. Раньше каждый вызов запускал sc.exe,
+    и проверка 15 служб блокировала запуск окна.
+    """
+    if name in _svc_cache:
+        return _svc_cache[name]
+
     try:
         r = shell.run(f'sc.exe qc {name}', shell=True,
                            capture_output=True, timeout=5)
@@ -51,23 +95,26 @@ def _svc_get(name: str) -> int:
         out_low = out.lower()
 
         if "1060" in out or "не установлена" in out_low:
-            return -1
-
-        if ("disabled" in out_low
+            val = -1
+        elif ("disabled" in out_low
                 or re.search(r"start_type\s*:\s*4", out_low)
                 or re.search(r"тип_запуска\s*:\s*4", out_low)):
-            return 4
-        if ("demand" in out_low
+            val = 4
+        elif ("demand" in out_low
                 or re.search(r"start_type\s*:\s*3", out_low)
                 or re.search(r"тип_запуска\s*:\s*3", out_low)):
-            return 3
-        if ("auto" in out_low
+            val = 3
+        elif ("auto" in out_low
                 or re.search(r"start_type\s*:\s*2", out_low)
                 or re.search(r"тип_запуска\s*:\s*2", out_low)):
-            return 2
+            val = 2
+        else:
+            val = -1
     except Exception:
-        pass
-    return -1
+        val = -1
+
+    _svc_cache[name] = val
+    return val
 
 
 def _svc_set(name: str, start_type: str):
@@ -279,8 +326,30 @@ def biometric_on():
 
 
 # СТАТУС
+def _all_service_names() -> list:
+    """Все службы, которыми интересуется модуль."""
+    names = set()
+    for group in (TELEMETRY_SERVICES, JUNK_SERVICES, XBOX_SERVICES,
+                  PRINT_SERVICES, REMOTE_SERVICES, SENSORS_SERVICES,
+                  BIOMETRIC_SERVICES):
+        try:
+            names.update(group)
+        except Exception:
+            continue
+    return sorted(names)
+
+
 def get_all_status() -> dict:
+    """
+    ⚠ Раньше здесь вызывалось восемь get(), а каждый — свой
+    sc.exe. Итого больше десяти запусков процесса при запуске
+    окна, больше трёх секунд молчания.
+
+    Теперь состояние всех служб читается из реестра одним
+    проходом, и проверки идут по кэшу.
+    """
     try:
+        _svc_get_all(_all_service_names())
         return {
             "hyperv": hyperv_get(),
             "telemetry": telemetry_get(),

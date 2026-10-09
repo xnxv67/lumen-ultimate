@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QScrollArea,
     QFrame, QMessageBox, QPushButton
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QTimer
 
 from . import theme
 from .widgets import Card, LineButton, PrimaryButton, SectionTitle, InfoButton
@@ -58,7 +58,6 @@ class InterruptsTab(QWidget):
         super().__init__()
         self.analysis = {}
         self._init_ui()
-        self._start_analyze()
 
     def _init_ui(self):
         self.setStyleSheet("background: transparent;")
@@ -341,3 +340,19 @@ class InterruptsTab(QWidget):
         )
 
         self._start_analyze()
+
+    def showEvent(self, event):
+        """
+        Запускает сбор данных только когда вкладку открыли.
+
+        ⚠ Раньше работа начиналась в __init__, а вкладки создаются
+        все сразу при сборке окна. Три вкладки дёргали PowerShell
+        до появления окна: 43 вызова, 4–7 секунд молчания, и
+        пользователь успевал решить, что программа зависла.
+
+        Теперь пока вкладку не открыли — она ничего не делает.
+        """
+        super().showEvent(event)
+        if not getattr(self, "_lazy_started", False):
+            self._lazy_started = True
+            QTimer.singleShot(0, self._start_analyze)
