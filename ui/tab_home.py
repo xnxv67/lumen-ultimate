@@ -1192,7 +1192,22 @@ class HomeTab(QWidget):
             step("Windows...")
             try:
                 res = safe_master.apply()
-                done["win"] = len(res) if isinstance(res, (list, dict)) else 0
+                # ⚠ Раньше здесь стояло len(res). apply() возвращает
+                # словарь результата с четырьмя ключами: ok, errors,
+                # skipped, cancelled. Число 4 — это не количество
+                # применённых настроек, а количество полей.
+                #
+                # В отчёте пользователь видел «Windows: применено 4»
+                # при 14 выполненных шагах и думал, что tenthь не
+                # сработала. Теперь считаем настоящее число.
+                if isinstance(res, dict):
+                    done["win"] = len(res.get("ok", []))
+                    if res.get("errors"):
+                        done["fail"] += len(res["errors"])
+                elif isinstance(res, list):
+                    done["win"] = len(res)
+                else:
+                    done["win"] = 0
             except Exception as e:
                 print(f"[home] safe_master: {e}")
                 done["fail"] += 1
