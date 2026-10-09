@@ -274,6 +274,15 @@ class TweaksTab(QWidget):
             font-size: 11px;
             background: transparent;
         """)
+        # ⚠ Раньше у стрелки не было размера, и QLabel по умолчанию
+        # занимал ровно столько места, сколько занимает символ «▼».
+        # Это несколько пикселей. Кликнуть по такой области почти
+        # невозможно, и выглядело так, будто стрелка не работает.
+        #
+        # Здесь задано 24 px по ширине и 24 по высоте — по площади
+        # это как кнопка, в неё легко попасть.
+        ar.setFixedSize(24, 24)
+        ar.setAlignment(Qt.AlignmentFlag.AlignCenter)
         head.addWidget(ar)
         self.arrow[key] = ar
 
@@ -284,7 +293,14 @@ class TweaksTab(QWidget):
             font-weight: 800;
             background: transparent;
         """)
-        head.addWidget(title_lbl)
+        # ⚠ Заголовок раньше был узким QLabel: ширина равна длине
+        # текста, а клик срабатывал только по самой надписи. Рядом
+        # с кнопками оставалось мёртвое поле, где клик ничего не
+        # делал. Теперь он растягивается на всё свободное место
+        # (ниже есть head.addStretch()), и клик по строке целиком
+        # сворачивает группу.
+        title_lbl.setMinimumHeight(24)
+        head.addWidget(title_lbl, 1)
 
         cnt = QLabel("…")
         cnt.setStyleSheet(f"""
@@ -293,7 +309,10 @@ class TweaksTab(QWidget):
             background: transparent;
         """)
         head.addWidget(cnt)
-        head.addStretch()
+        # ⚠ addStretch() здесь стоял раньше и съедал всё свободное
+        # место, из-за чего title_lbl сжимался до ширины текста.
+        # Теперь растягивается сам заголовок — по всей строке
+        # можно кликнуть, и группа сворачивается.
 
         btn_on = LineButton("✅ Включить все")
         btn_on.setFixedHeight(30)
