@@ -47,7 +47,6 @@ GAMES = {
         "desc": "Максимум FPS и input lag. GPU P0, низкие тайминги.",
         "settings": {
             "gpu_p0": True,
-            "low_latency": True,
             "tdr_10s": True,
             "power_ultimate": True,
             "network_boost": True,
@@ -60,7 +59,6 @@ GAMES = {
         "desc": "То же что CS2 — шутер, приоритет input lag.",
         "settings": {
             "gpu_p0": True,
-            "low_latency": True,
             "tdr_10s": True,
             "power_ultimate": True,
             "network_boost": True,
@@ -73,7 +71,6 @@ GAMES = {
         "desc": "Шутер + сильная нагрузка на GPU. Профиль шутера.",
         "settings": {
             "gpu_p0": True,
-            "low_latency": True,
             "tdr_10s": True,
             "power_ultimate": True,
             "network_boost": True,
@@ -86,7 +83,6 @@ GAMES = {
         "desc": "Шутер. Учитывается что PUBG грузит диск — нужен профиль с запасом.",
         "settings": {
             "gpu_p0": True,
-            "low_latency": True,
             "power_ultimate": True,
             "network_boost": True,
         },
@@ -132,7 +128,6 @@ GAMES = {
         "desc": "Шутер, профиль как у CS2.",
         "settings": {
             "gpu_p0": True,
-            "low_latency": True,
             "power_ultimate": True,
         },
     },
@@ -154,7 +149,6 @@ GAMES = {
         "desc": "Ритм-игра: input lag критичен, GPU на максимум.",
         "settings": {
             "gpu_p0": True,
-            "low_latency": True,
             "power_ultimate": True,
         },
     },

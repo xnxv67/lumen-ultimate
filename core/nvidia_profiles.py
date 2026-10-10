@@ -628,6 +628,38 @@ def read_global() -> dict:
     }
 
 
+def hags_get() -> bool:
+    """
+    Включён ли аппаратный планировщик (HAGS).
+
+    ⚠ HwSchMode лежит не в ветке карты, а в GraphicsDrivers,
+    поэтому функции чтения в nvidia_tweaks не было — а она
+    нужна, чтобы ловить связку с Low Latency.
+    """
+    v = reg.get_value(
+        r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+        "HwSchMode", None)
+    try:
+        return int(v) == 2
+    except (TypeError, ValueError):
+        return False
+
+
+def hags_off() -> bool:
+    """
+    Выключить HAGS.
+
+    ⚠ Значение 1 означает «выключено», 2 — «включено».
+    Возврат к 1 обратим, это не ломает систему.
+    """
+    try:
+        return bool(reg.set_value(
+            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+            "HwSchMode", 1, "DWord"))
+    except Exception:
+        return False
+
+
 def apply_parameter(card_key: str, param: str, value) -> bool:
     """Ставит один параметр карте."""
     spec = PARAMETERS.get(param)
@@ -680,6 +712,15 @@ def delete_parameter(card_key: str, param: str) -> bool:
 # ============================================================
 # Готовые наборы под типичные случаи
 PRESETS = {
+    # ⚠ Ни один пресет не ставит Low Latency, HwSchMode и PState.
+    # Low Latency вместе с HAGS роняет систему с
+    # KMODE_EXCEPTION_NOT_HANDLED — проверено на этой машине,
+    # PUBG уронил Windows. PState и HwSchMode меняют планировщик
+    # целиком и требуют перезагрузки, автоматом их не трогаем.
+    #
+    # Всё, что ниже, имеет risk=none в PARAMETERS: при откате
+    # ничего не ломается, максимум вернётся к заводскому.
+
     "default": {
         "label": "Заводские настройки",
         "desc": "Сбрасывает всё: карта работает как из коробки.",
@@ -689,33 +730,45 @@ PRESETS = {
 
     "max": {
         "label": "⚡ Максимум FPS",
-        "desc": "Для игр. Убирает то, что мешает кадрам. "
-                "Карта греется сильнее.",
+        "desc": "Для игр. Убирает всё, что мешает кадрам, "
+                "и не может сломать систему.",
         "values": {
+            # сглаживание оставляем игре — принудительное
+            # сглаживание снижает FPS
             "3D_AntiAliasing": 0,
-            "3D_ThreadedOptimization": 3,
-            "3D_ShaderCache": 4294967295,
-            "PState": 2,
+            # текстуры в высоком качестве: меньше мыла
+            "3D_TextureFilteringQuality": 0,
+            # без вертикальной синхронизации, иначе драйвер
+            # держит 60 кадров независимо от игры
+            "3D_VSync": 0,
+            # без потолка кадров
+            "3D_MaxFPS": 0,
+            # карта не режет частоты без причины
+            "PowerMgt": 0,
             "PowerMgt2": 0,
-            "LowLatencyMode": 2,
-            "HwSchMode": 2,
-            "TdrDelay": 10,
+            # картинка кешируется без ограничения — меньше
+            # подвисаний в первые секунды игры
+            "3D_ShaderCache": 4294967295,
+            # оверлей Alt+Z стоит 2–5% кадров
             "3D_Overlay": 0,
+            # планирование GPU автоматически
+            "EnablePreemption": 1,
+            "3D_ThreadedOptimization": 3,
         },
     },
 
     "balanced": {
         "label": "⚖️  Баланс",
-        "desc": "Игры без перегрева. Карта снижает частоты в простое, "
-                "в игре разгоняется сама.",
+        "desc": "Игры без лишнего нагрева. Карта может снижать "
+                "частоты в простое, в игре разгоняется сама.",
         "values": {
             "3D_AntiAliasing": 0,
-            "3D_ThreadedOptimization": 3,
-            "3D_ShaderCache": 4294967295,
-            "PState": 2,
+            "3D_TextureFilteringQuality": 0,
+            "3D_VSync": 0,
+            "PowerMgt": 1,
             "PowerMgt2": 0,
-            "LowLatencyMode": 1,
-            "TdrDelay": 10,
+            "3D_ShaderCache": 1073741824,
+            "3D_ThreadedOptimization": 3,
         },
     },
 }

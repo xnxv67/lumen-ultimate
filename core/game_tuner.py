@@ -386,7 +386,6 @@ KIND_PRESETS = {
                "Отключаем всё, что добавляет задержку, и не тратим "
                "кадры на сглаживание.",
         "settings": {
-            "low_latency": True,
             "no_lag": True,
             "vsync_off": True,
             "power_max": True,

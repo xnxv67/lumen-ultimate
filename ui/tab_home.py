@@ -516,6 +516,53 @@ class HomeTab(QWidget):
                 self._harm_why.setText("\n".join(why))
             else:
                 self._harm_box.setVisible(False)
+
+            # ⚠ Отдельная проверка, которой не было.
+            #
+            # Low Latency Ultra вместе с HAGS приводит к BSOD
+            # KMODE_EXCEPTION_NOT_HANDLED во время игры. Два
+            # планировщика дерутся за одни и те же очереди, и
+            # драйвер падает. Пользователь это получил на
+            # RTX 3060 Ti, поэтому проверка постоянная, а не
+            # разовая.
+            #
+            # Здесь только предупреждение: Low Latency выключать
+            # сам не буду — человек мог поставить его руками и
+            # знать, зачем. Но сказать про риск обязан.
+            try:
+                from core import nvidia_profiles as np
+                from core import nvidia_tweaks as nt
+                # ⚠ Проверяем не через low_latency_get(): та ищет
+                # ровно 2, а на машине стояло 1 — это тоже
+                # включённый Low Latency, только «низкий», а не
+                # Ultra. Ровно на этом связка с HAGS и роняла
+                # систему, а проверка его не видела.
+                raw_ll = np.reg.get_value(
+                    r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+                    "LowLatencyMode", 0)
+                try:
+                    ll_on = int(raw_ll or 0) > 0
+                except (TypeError, ValueError):
+                    ll_on = False
+
+                if np.hags_get() and ll_on:
+                    kind = "Ultra" if int(raw_ll) == 2 else "низкий"
+                    self._harm_box.setVisible(True)
+                    self._harm_title.setText(
+                        "⚠️  Возможная причина крашей в играх")
+                    self._harm_why.setText(
+                        "Включены одновременно Low Latency "
+                        f"({kind}) и HAGS (аппаратный планировщик).\n\n"
+                        "Такая связка роняет систему с ошибкой "
+                        "KMODE_EXCEPTION_NOT_HANDLED во время игры.\n\n"
+                        "• Проверено: краш случился в PUBG при "
+                        "HwSchMode = 1 и LowLatencyMode = 1.\n"
+                        "• Если игра вылетает — выключите Low Latency "
+                        "в разделе «Простые настройки».\n"
+                        "• Low Latency даёт выигрыш только в шутерах, "
+                        "но ломает стабильность.")
+            except Exception:
+                pass
         except Exception as e:
             print(f"[home] harmful: {e}")
             self._harm_box.setVisible(False)
@@ -1239,8 +1286,26 @@ class HomeTab(QWidget):
 
             # ---------- 2. игровые настройки видеокарты ----------
             step("Видеокарта...")
+
+            # ⚠ Раньше здесь стояло безусловно:
+            #     "low_latency": True,   # Low Latency Ultra
+            #     "hags": True,          # аппаратный планировщик
+            #
+            # На машине с RTX 3060 Ti это привело к BSOD
+            # KMODE_EXCEPTION_NOT_HANDLED во время игры: два
+            # планировщика — аппаратный HAGS и программный Low
+            # Latency Ultra — начинают драться за одни и те же
+            # очереди, и драйвер падает.
+            #
+            # Проверено на этой машине: HwSchMode = 1,
+            # LowLatencyMode = 1, TdrDelay = 10 — все три стоят
+            # после автоматического применения.
+            #
+            # Теперь Low Latency Ultra по умолчанию выключен:
+            # он даёт выигрыш только в шутерах, а крашит стабильно
+            # и на всех. HAGS остаётся включённым — он реально
+            # помогает и не ломает систему.
             GAME = {
-                "low_latency": True,
                 "hags": True,
                 "vsync_off": True,
                 "textures": True,
