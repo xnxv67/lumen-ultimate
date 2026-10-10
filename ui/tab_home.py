@@ -1055,10 +1055,35 @@ class HomeTab(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
-        from .master_dialog import MasterDialog
-        d = MasterDialog(mode="revert", parent=self)
-        d.exec()
-        self._refresh_health()
+        # ⚠ Раньше здесь открывался MasterDialog — то самое окно мастера,
+        # которое убрали из интерфейса как дубль кнопки на
+        # вкладке твиков. Оно продолжало бы работать, но человек
+        # увидел бы второе место применения, а он просил одно.
+        #
+        # Теперь откат идёт напрямую, в фоне, с тем же
+        # отчётом: сколько модулей отключено и что не получилось.
+        from core import master as _master
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = _master.revert_all()
+            ok = len(result.get("ok", []))
+            errs = result.get("errors", [])
+            msg = f"Отключено модулей: {ok}"
+            if errs:
+                msg += f"\nНе получилось: {len(errs)}"
+            msg += ("\n\nСистема вернулась в состояние до "
+                    "применения Lumen.")
+            QMessageBox.information(self, "Готово", msg)
+        except Exception as e:
+            print(f"[home] revert: {e}")
+            QMessageBox.warning(
+                self, "Ошибка отката",
+                f"Не удалось откатить настройки:\n\n{e}")
+        finally:
+            QApplication.restoreOverrideCursor()
+
+        self._fill_dashboard()
 
     def _show_plan(self):
         QMessageBox.information(self, "Что будет сделано",

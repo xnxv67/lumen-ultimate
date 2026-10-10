@@ -5,9 +5,9 @@ ui/main_window.py
 
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QFrame, QPushButton, QMessageBox
+    QFrame, QPushButton
 )
-from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QTimer
+from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve
 
 from . import theme
 from .grid_background import GridBackground
@@ -18,7 +18,6 @@ from core import config
 from .tab_launch import LaunchTab
 from .tab_processes import ProcessesTab
 from .tab_tweaks import TweaksTab
-from .tab_fps import FpsTab
 from .tab_ping import PingTab
 from .tab_interrupts import TabInterrupts
 from .tab_sysinfo import SysInfoTab
@@ -29,18 +28,13 @@ from .tab_cleaner import CleanerTab
 from .tab_diagnostics import DiagnosticsTab
 from .tab_autostart import AutostartTab
 from .tab_sysactions import SysActionsTab
-from .tab_master import MasterTab
 from .tab_settings import SettingsTab
 from .tab_bloat import BloatTab
 from .tab_launch_tweaks import LaunchTweaksTab
-from .tab_danger import DangerTab
-from .tab_ultimate import UltimateTab
 from .tab_nvidia import NvidiaTab
 from .tab_easy import EasyTab
 from .tab_home import HomeTab
 
-from .quick_optimize import QuickOptimizePanel
-from .master_dialog import MasterDialog
 from .profile_selector import ProfileSelector
 
 from core.tray import get_app_icon
@@ -49,7 +43,6 @@ from core.tray import get_app_icon
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self._quick_panel = None
         self.tray = None
         self._init_ui()
         self._fade_in()
@@ -124,15 +117,35 @@ class MainWindow(QMainWindow):
         if index in self._built or index >= len(self._TAB_FACTORIES):
             return
         self._built.add(index)
-        # фабрика принимает self: часть вкладок кладёт себя в поле
-        # (home_tab, settings_tab и т.д.), на них ссылается код
+
+        # ⚠ QStackedWidget.insertWidget не вставляет «с дырой».
+        # Проверено: при двух виджетах вставка на индекс 5 даёт
+        # виджет на позиции 2, а не на 5. Из-за этого нумерация
+        # ехала и «Профили NVIDIA» открывала Settings.
+        #
+        # Поэтому добираем пустышками ДО вставки, и после
+        # вставки проверяем, что виджет оказался именно там.
         try:
             widget = self._TAB_FACTORIES[index](self)
         except Exception as e:
             print(f"[main_window] вкладка {index}: {e}")
             self._built.discard(index)
             return
+
+        while self.tabs.count() < index:
+            self.tabs.addWidget(QWidget())
+
         self.tabs.insertWidget(index, widget)
+
+        # страховка: если Qt всё-таки сдвинул, чиним порядок
+        actual = self.tabs.indexOf(widget)
+        if actual != index:
+            print(f"[main_window] вкладка {index} попала на "
+                  f"позицию {actual} — исправляю")
+            self.tabs.removeWidget(widget)
+            while self.tabs.count() < index:
+                self.tabs.addWidget(QWidget())
+            self.tabs.insertWidget(index, widget)
 
     # ⚠ Порядок вкладок нельзя менять: индексы используются
     # в боковой панели и в refresh_sidebar_counts.
@@ -148,21 +161,19 @@ class MainWindow(QMainWindow):
         self.home_tab = HomeTab()
         return self.home_tab
 
-    def _make_tab_14(self):
+    def _make_tab_11(self):
         self.settings_tab = SettingsTab()
         self.settings_tab.compact_changed.connect(self._on_compact_changed)
         self.settings_tab.tray_changed.connect(self._on_tray_changed)
         return self.settings_tab
 
-    def _make_tab_18(self):
-        self.ultimate_tab = UltimateTab()
-        return self.ultimate_tab
-
-    def _make_tab_19(self):
+    def _make_tab_17(self):
+        """Профили NVIDIA. Позиция 17 по боковой панели."""
         self.nvidia_tab = NvidiaTab()
         return self.nvidia_tab
 
-    def _make_tab_20(self):
+    def _make_tab_18(self):
+        """Простые настройки. Позиция 18 по боковой панели."""
         self.easy_tab = EasyTab()
         return self.easy_tab
 
@@ -181,14 +192,11 @@ class MainWindow(QMainWindow):
         lambda s: DiagnosticsTab(),
         lambda s: AutostartTab(),
         lambda s: SysActionsTab(),
-        lambda s: MasterTab(),
-        lambda s: s._make_tab_14(),
+        lambda s: s._make_tab_11(),
         lambda s: BloatTab(),
         lambda s: LaunchTweaksTab(),
-        lambda s: DangerTab(),
+        lambda s: s._make_tab_17(),
         lambda s: s._make_tab_18(),
-        lambda s: s._make_tab_19(),
-        lambda s: s._make_tab_20(),
     )
 
     def _build_tabs(self):
@@ -316,10 +324,18 @@ class MainWindow(QMainWindow):
         """
         counts = {}
 
+        # ⚠ Раньше здесь стояло _build_tab_lazy(...) перед чтением
+        # вкладки. Это ломало нумерацию: insertWidget при уже
+        # созданной вкладке сдвигает её, и после счётчиков
+        # «Простые настройки» оказывались на месте Nvidia, а
+        # на их позициях стояли пустые виджеты.
+        #
+        # Счётчик должен только читать. Если вкладка ещё не
+        # создана — счётчика не будет, он появится, когда
+        # пользователь туда зайдёт.
         try:
-            self._build_tab_lazy(21)
-            tab = self.tabs.widget(21)      # Простые настройки (EasyTab)
-            if hasattr(tab, "_rows"):
+            tab = self.tabs.widget(18)      # Простые настройки
+            if tab is not None and hasattr(tab, "_rows"):
                 n = 0
                 for row in tab._rows:
                     try:
@@ -327,128 +343,21 @@ class MainWindow(QMainWindow):
                             n += 1
                     except Exception:
                         pass
-                counts[21] = n
+                counts[18] = n
         except Exception:
             pass
 
         try:
-            self._build_tab_lazy(20)
-            tab = self.tabs.widget(20)      # Профили NVIDIA (NvidiaTab)
-            if hasattr(tab, "_rows"):
+            tab = self.tabs.widget(17)      # Профили NVIDIA
+            if tab is not None and hasattr(tab, "_rows"):
                 n = sum(1 for k, row in tab._rows.items()
                         if not getattr(row, "_is_default", True))
-                counts[20] = n
+                counts[17] = n
         except Exception:
             pass
 
         for idx, n in counts.items():
             self.sidebar.set_count(idx, n)
-
-    def _show_master_apply(self):
-        # Кнопка «Применить ВСЁ» ведёт на БЕЗОПАСНЫЙ мастер.
-        # Старый MasterDialog применял 15 модулей подряд, включая
-        # сомнительные твики — для кнопки в топбаре это нельзя.
-        from core import safe_master
-
-        reply = QMessageBox.question(
-            self, "Оптимизировать систему?",
-            safe_master.risk_summary() + "\n\n"
-            "Создам точку отката перед изменениями.\n\n"
-            "Продолжить?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-
-        self._run_safe_in_background()
-
-    def _run_safe_in_background(self):
-        """Безопасное применение в фоновом потоке."""
-        from PyQt6.QtCore import QThread, QObject, pyqtSignal
-        from core import safe_master
-
-        class _W(QObject):
-            progress = pyqtSignal(str, int, int)
-            finished = pyqtSignal(dict)
-            failed = pyqtSignal(str)
-
-            def run(self):
-                try:
-                    def cb(n, i, t):
-                        self.progress.emit(n, i, t)
-                    self.finished.emit(
-                        safe_master.apply(progress_callback=cb))
-                except Exception as e:
-                    self.failed.emit(str(e))
-
-        prog = QProgressDialog("Подготовка...", "Отмена", 0, 100, self)
-        prog.setWindowTitle("Lumen Ultimate")
-        prog.setWindowModality(Qt.WindowModality.ApplicationModal)
-        prog.setMinimumDuration(0)
-        prog.setAutoClose(False)
-        prog.setAutoReset(False)
-        prog.setMinimumWidth(380)
-
-        worker = _W()
-        thread = QThread(self)
-        worker.moveToThread(thread)
-
-        def on_done(result):
-            prog.setValue(100)
-            prog.close()
-            thread.quit()
-            ok = len(result.get("ok", []))
-            errs = result.get("errors", [])
-            msg = f"Готово.\n\nВыполнено: {ok}"
-            if errs:
-                msg += f"\nОшибок: {len(errs)}"
-            if not safe_master.is_admin():
-                msg += "\n\nЧасть настроек не применилась — нет прав."
-            msg += "\n\nОткатить можно кнопкой «Отключить ВСЁ»."
-            QMessageBox.information(self, "Готово", msg)
-            cur = self.tabs.currentWidget()
-            if hasattr(cur, "refresh"):
-                try:
-                    cur.refresh()
-                except Exception:
-                    pass
-
-        def on_failed(err):
-            prog.close()
-            thread.quit()
-            QMessageBox.warning(self, "Ошибка", err)
-
-        worker.progress.connect(
-            lambda n, i, t: (prog.setValue(int((i / max(1, t)) * 100)),
-                             prog.setLabelText(n)))
-        worker.finished.connect(on_done)
-        worker.failed.connect(on_failed)
-        thread.started.connect(worker.run)
-        thread.finished.connect(worker.deleteLater)
-
-        self._safe_thread = thread
-        self._safe_worker = worker
-        thread.start()
-
-    def _show_master_revert(self):
-        reply = QMessageBox.question(
-            self, "Подтверждение",
-            "⟲ ОТКЛЮЧИТЬ ВСЕ ТВИКИ?\n\nПродолжить?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-        d = MasterDialog(mode="revert", parent=self)
-        d.exec()
-
-    def _show_quick_optimize(self):
-        """Быстрая оптимизация. Кнопка убрана из топбара,
-        метод оставлен на случай если вернём."""
-        if self._quick_panel is None:
-            self._quick_panel = QuickOptimizePanel(self)
-        self._quick_panel.show()
 
     def _fade_in(self):
         self.setWindowOpacity(0.0)
