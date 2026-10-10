@@ -164,6 +164,20 @@ def power_plan_get() -> str:
         return "other"
 
 
+def ultimate_get() -> bool:
+    """
+    Включён ли план «Максимальная производительность».
+
+    ⚠ Добавлено, чтобы переключатель показывал реальное
+    состояние. Раньше функции чтения не было, и тумблер всегда
+    выглядел выключенным независимо от того, что настроено.
+    """
+    try:
+        return power_plan_get() == "ultimate"
+    except Exception:
+        return False
+
+
 def power_plan_ultimate():
     if power_plan_get() == "ultimate":
         return

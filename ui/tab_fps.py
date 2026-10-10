@@ -16,7 +16,7 @@ from .widgets import TweakRow, build_tooltip
 from core import (
     game_booster, power_tweaks, input_tweaks, directx_tweaks,
     gpu_tweaks, network_tweaks, privacy_tweaks, disk_tweaks,
-    service_tweaks, extra_tweaks, uwp_tweaks,
+    service_tweaks, extra_tweaks, uwp_tweaks, launch_tweaks,
     performance_tweaks, config,
 )
 
@@ -157,8 +157,11 @@ SECTIONS = [
         "tweaks": [
             {"id": "uwp_background", "emoji": "📱", "name": "Фоновые UWP OFF",
              "short": "Отключает фон Microsoft Store, Xbox, News"},
-            {"id": "kill_uwp", "emoji": "⚔️", "name": "Убить UWP-мусор",
-             "short": "Закрывает Xbox, Widgets, YourPhone, Cortana"},
+            # ⚠ «Убить UWP-мусор» убрано из списка: это не
+            # переключатель, а разовое действие. Состояния
+            # «включено» у него нет, поэтому подсчёт применённого
+            # всегда показывал его как неудачный. Действие
+            # выполняется на вкладке «Диск и память».
             {"id": "diagtrack", "emoji": "📊", "name": "Телеметрия Windows",
              "short": "DiagTrack OFF", "restart": True},
             {"id": "copilot", "emoji": "🤖", "name": "Copilot OFF",
@@ -318,7 +321,6 @@ APPLY_FUNC = {
     # PING-твики убраны из этой вкладки — они в tab_ping.py
 
     "uwp_background": (uwp_tweaks.uwp_background_off, uwp_tweaks.uwp_background_on),
-    "kill_uwp": (lambda: uwp_tweaks.kill_uwp_junk(), lambda: None),
 
     "diagtrack": (privacy_tweaks.diagtrack_off, privacy_tweaks.diagtrack_on),
     "copilot": (privacy_tweaks.copilot_off, privacy_tweaks.copilot_on),
@@ -366,6 +368,33 @@ APPLY_FUNC = {
     "delivery_opt": (extra_tweaks.delivery_opt_off, extra_tweaks.delivery_opt_on),
     "auto_reboot": (extra_tweaks.auto_reboot_off, extra_tweaks.auto_reboot_on),
     "numlock": (extra_tweaks.numlock_on, extra_tweaks.numlock_off),
+
+    # ⚠ Добавлено: эти 12 твиков были в мастере, и функции для
+    # них в модулях есть, но в APPLY_FUNC их не было. Из-за этого
+    # в списке твиков у них не появлялся переключатель — стояли
+    # серым и не включались вообще.
+    #
+    # Первый элемент пары — «включить», второй — «выключить».
+    # Имя некоторых функций вводит в заблуждение: dns_google_on
+    # означает «включить DNS Google», а не наоборот.
+    "boot_timeout": (extra_tweaks.boot_timeout_on,
+                     extra_tweaks.boot_timeout_off),
+    "bootmenu": (launch_tweaks.bootmenu_on, launch_tweaks.bootmenu_off),
+    "readyboot": (launch_tweaks.readyboot_on, launch_tweaks.readyboot_off),
+    "waittokill": (launch_tweaks.waittokill_on,
+                   launch_tweaks.waittokill_off),
+    "rsc": (extra_tweaks.rsc_on, extra_tweaks.rsc_off),
+    "tcp_chimney": (extra_tweaks.tcp_chimney_on,
+                    extra_tweaks.tcp_chimney_off),
+    "tcp_timestamps": (extra_tweaks.tcp_timestamps_on,
+                       extra_tweaks.tcp_timestamps_off),
+    "dns_cloudflare": (extra_tweaks.dns_cloudflare_on,
+                       extra_tweaks.dns_reset),
+    "dns_google": (extra_tweaks.dns_google_on, extra_tweaks.dns_reset),
+    "nagle_off": (network_tweaks.nagle_off, network_tweaks.nagle_on),
+    "maxconn": (network_tweaks.maxconn_on, network_tweaks.maxconn_off),
+    "bufferbloat_off": (network_tweaks.bufferbloat_off,
+                        network_tweaks.bufferbloat_on),
 }
 
 

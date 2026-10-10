@@ -519,6 +519,59 @@ def dns_reset():
     _run(f'powershell -NoProfile -Command "{ps}"')
 
 
+def _dns_servers() -> list:
+    """Какие DNS сейчас прописаны. Из реестра, без PowerShell."""
+    try:
+        import winreg
+        base = (r"SYSTEM\CurrentControlSet\Services"
+                r"\Tcpip\Parameters\Interfaces")
+        out = []
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as k:
+            for i in range(winreg.QueryInfoKey(k)[0]):
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    continue
+                try:
+                    with winreg.OpenKey(k, sub) as sk:
+                        # NameServer — список через запятую
+                        _n, v, _ = winreg.QueryValueEx(sk, "NameServer")
+                        out.append(str(v))
+                except (FileNotFoundError, OSError):
+                    continue
+        return out
+    except Exception:
+        return []
+
+
+def dns_get() -> str:
+    """
+    Какой DNS прописан сейчас.
+
+    ⚠ Добавлено, чтобы переключатель показывал реальное
+    состояние: без этого он всегда выглядел выключенным.
+    """
+    servers = _dns_servers()
+    if not servers:
+        return "—"
+    joined = ", ".join(servers)
+    if "8.8.8.8" in joined:
+        return "Google (8.8.8.8)"
+    if "1.1.1.1" in joined:
+        return "Cloudflare (1.1.1.1)"
+    if "DHCP" in joined or "—" in joined:
+        return "получается автоматически (DHCP)"
+    return joined[:60]
+
+
+def dns_google_get() -> bool:
+    return "8.8.8.8" in ", ".join(_dns_servers())
+
+
+def dns_cloudflare_get() -> bool:
+    return "1.1.1.1" in ", ".join(_dns_servers())
+
+
 # ============================================================
 # ТОП ТВИКИ (ручные)
 # ============================================================

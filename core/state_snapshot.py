@@ -353,12 +353,24 @@ def get_state(tweak_id: str) -> str:
 
 
 def get_current_state(tweak_id: str) -> str:
-    """Человекочитаемое состояние СЕЙЧАС."""
+    """
+    Человекочитаемое состояние СЕЙЧАС.
+
+    ⚠ Раньше здесь возвращалось «—» для всех, кого нет в
+    TWEAK_TARGETS, — это 27 из 96 настроек. Такое значение не
+    даёт отличить «состояние неизвестно» от «настройка выключена»,
+    и подсчёт применённого после нажатия кнопки всегда показывал
+    провал. Теперь при отсутствии точного пути состояние читается
+    из модуля твика.
+    """
     try:
-        return _read_tweak_state(tweak_id)
+        state = _read_tweak_state(tweak_id)
+        if state and state != "—":
+            return state
     except Exception as e:
         print(f"[snapshot] current {tweak_id}: {e}")
-        return "—"
+
+    return _read_via_module(tweak_id)
 
 
 def get_before(tweak_id: str) -> dict:
@@ -597,6 +609,45 @@ def _read_toggle_state(tweak_id: str) -> str:
 # ============================================================
 # СБОР СНИМКА
 # ============================================================
+def _read_via_module(tweak_id: str) -> str:
+    """
+    Запасной путь: спрашиваем состояние у самого модуля твика.
+
+    ⚠ Зачем. У 96 настроек 27 не описаны в TWEAK_TARGETS, но у
+    них есть функция <id>_get() в своём модуле — например
+    service_tweaks.telemetry_get(). Раньше get_current_state для
+    них возвращала «—», то есть прочитать состояние было нельзя.
+
+    Это ломало две вещи: переключатель на вкладке твиков не мог
+    показать, включено ли что-то, и подсчёт применённого при
+    сравнении «до/после» выглядел как изменение, хотя настройка
+    просто не читалась.
+
+    Теперь сначала пробуем точное чтение из реестра, а если его
+    нет — берём значение из модуля.
+    """
+    try:
+        from . import master
+        mod = master.TWEAK_MODULE_MAP.get(tweak_id)
+        if mod is None:
+            return "—"
+        fn = getattr(mod, tweak_id + "_get", None)
+        if fn is None:
+            return "—"
+        val = fn()
+    except Exception as e:
+        print(f"[snapshot] module read {tweak_id}: {e}")
+        return "—"
+
+    if val is None:
+        return "—"
+    if isinstance(val, bool):
+        return "включено" if val else "отключено"
+    if isinstance(val, (int, float)):
+        return _format_value(val)
+    return str(val)
+
+
 def _collect_snapshot() -> dict:
     snapshot = {
         "created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
