@@ -224,10 +224,16 @@ def widgets_off():
 
 
 def widgets_on():
+    # ⚠ Раньше здесь откатывались два значения из трёх.
+    # TaskbarMn оставался в 0 навсегда — это кнопка «Показать все
+    # значки» на панели задач, то есть после отката значки
+    # нельзя было развернуть вообще.
     _reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Dsh",
              "AllowNewsAndInterests")
-    _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
-             "TaskbarDa", 1)
+    _reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+             "TaskbarDa")
+    _reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+             "TaskbarMn")
 
 
 def onedrive_explorer_get() -> bool:
@@ -635,6 +641,12 @@ def smb1_off():
 
 def smb1_on():
     _run('powershell -NoProfile -Command "Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force"')
+    # ⚠ Раньше реестр здесь не трогали: off писал
+    # LanmanServer\Parameters\SMB1 = 0, и это значение оставалось
+    # после отката. PowerShell-команда меняет состояние службы, но
+    # не убирает запись, которую сделал off.
+    _reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters",
+             "SMB1")
 
 
 def wpad_get() -> bool:
@@ -724,7 +736,11 @@ def recall_off():
 
 
 def recall_on():
+    # ⚠ Раньше удалялась только ветка HKCU. Политика уровня системы
+    # (HKLM) оставалась навсегда, то есть откат был неполным.
     _reg_del(r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI",
+             "DisableAIDataAnalysis")
+    _reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
              "DisableAIDataAnalysis")
 
 
@@ -825,7 +841,10 @@ def gamebar_tips_off():
 
 
 def gamebar_tips_on():
-    _reg_set(r"HKCU:\Software\Microsoft\GameBar", "ShowStartupPanel", 1)
+    # ⚠ Раньше возвращался только ShowStartupPanel, а
+    # UseNexusForGameBarEnabled оставался в 0 навсегда.
+    _reg_del(r"HKCU:\Software\Microsoft\GameBar", "ShowStartupPanel")
+    _reg_del(r"HKCU:\Software\Microsoft\GameBar", "UseNexusForGameBarEnabled")
 
 
 _ps_cache = {}
@@ -910,8 +929,14 @@ def clipboard_sync_off():
 
 
 def clipboard_sync_on():
+    # ⚠ Раньше возвращался только EnableClipboardHistory, а
+    # CloudClipboardAutomaticUpload оставался в 0 — то есть
+    # после отката буфер обмена не синхронизировался между
+    # устройствами навсегда.
     _reg_set(r"HKCU:\Software\Microsoft\Clipboard",
              "EnableClipboardHistory", 1)
+    _reg_set(r"HKCU:\Software\Microsoft\Clipboard",
+             "CloudClipboardAutomaticUpload", 1)
 
 
 def nearby_sharing_get() -> bool:
@@ -929,8 +954,12 @@ def nearby_sharing_off():
 
 
 def nearby_sharing_on():
+    # ⚠ Раньше возвращался только NearShareChannelUserAuthzPolicy,
+    # а RomeSdkChannelUserAuthzPolicy оставался в 0.
     _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP",
              "NearShareChannelUserAuthzPolicy", 2)
+    _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP",
+             "RomeSdkChannelUserAuthzPolicy", 2)
 
 
 # ============================================================

@@ -176,6 +176,12 @@ def wsearch_off():
 
 
 def wsearch_on():
+    # ⚠ Раньше здесь откатывалась только служба (sc config / sc start),
+    # а значение Start = 4, которое писал wsearch_off, оставалось
+    # навсегда. Служба запускалась вручную, но реестр продолжал
+    # говорить «отключена» — рассинхрон, который всплывает при
+    # следующей загрузке.
+    _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\WSearch", "Start")
     _run("sc config WSearch start= delayed-auto")
     _run("sc start WSearch")
 
