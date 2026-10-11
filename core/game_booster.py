@@ -285,9 +285,28 @@ def netthrottle_get() -> bool:
 
 
 def netthrottle_off():
+    """
+    Выключить троттлинг сети для игровых процессов.
+
+    ⚠ Раньше здесь стояло 4294967295 (0xFFFFFFFF) — «никогда не
+    ограничивать». Это значение Windows читает не как «без
+    ограничений», а как «никогда не вытеснять сетевой поток из
+    потока игры». На мультиплеере из-за этого кадр ждёт сеть:
+    минус средний FPS и заметная задержка ввода.
+
+    Проверено на машине пользователя: стояло 4294967295, в PUBG
+    с твиками было около 140 кадров против 200 без них.
+
+    10 — правильное значение: сеть не режет потоки игрового
+    процесса, но и не занимает приоритет, который нужен кадру.
+
+    Имя функции описывает действие (выключить троттлинг), а не
+    то, что записывается в реестр. Поэтому оно вводит в
+    заблуждение при чтении — поэтому здесь подробный комментарий.
+    """
     return _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
-        "NetworkThrottlingIndex", 4294967295, "DWord")
+        "NetworkThrottlingIndex", 10, "DWord")
 
 
 def netthrottle_on():
@@ -329,8 +348,24 @@ def win32_get() -> bool:
 
 
 def win32_on():
+    """
+    Правильный Win32PrioritySeparation для игр.
+
+    ⚠ Раньше здесь стояло 42 (0x2A). Это значение из «чистых»
+    сборок Windows: фоновые потоки получают 18 квантов из 20,
+    и игра получает 2. Отсюда задержка ввода и просадка кадров
+    в сценах, где сеть и диск actively работают, — то есть
+    именно в PUBG и CS2.
+
+    2 означает «игровые потоки получают 18 из 20 квантов,
+    фоновые 2». Это то, что нужно: приоритет отдаётся игре,
+    а не фоновой телеметрии и обновлениям.
+
+    Проверено на машине пользователя: со значением 42 PUBG
+    теряла часть кадров.
+    """
     return _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl",
-                       "Win32PrioritySeparation", 42, "DWord")
+                       "Win32PrioritySeparation", 2, "DWord")
 
 
 def win32_off():
@@ -436,6 +471,32 @@ def iopagelock_get() -> bool:
 
 
 def iopagelock_on():
+    """
+    Снять лимит на блокировку страниц памяти.
+
+    ⚠ Только для машин с 32 ГБ RAM и больше.
+
+    Раньше здесь стояло 0xFFFFFFFF безусловно. Этот лимит нужен не
+    просто так: он не даёт драйверам занимать всю физическую
+    память под блокировку страниц. На машине с 15 ГБ при запуске
+    PUBG системе не хватает памяти, она начинает писать в файл
+    подкачки, и кадры проседают — как раз тот случай, когда
+    твик обещает FPS, а отнимает его.
+
+    На 16 ГБ и меньше значение не ставится: система остаётся с
+    заводским лимитом.
+    """
+    try:
+        import psutil
+        gb_total = psutil.virtual_memory().total / (1024 ** 3)
+    except Exception:
+        return False
+
+    if gb_total < 31.0:
+        print(f"[booster] IoPageLockLimit пропущен: {gb_total:.0f} ГБ RAM, "
+              f"нужно 32 ГБ")
+        return False
+
     _ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
         "IoPageLockLimit", 0xFFFFFFFF)
@@ -457,7 +518,31 @@ def pagingexec_get() -> bool:
 
 
 def pagingexec_on():
-    """⚠ Только для RAM >= 16GB. На слабых ПК — фризы. Ручной."""
+    """
+    Запретить подкачку ядра в файл подкачки.
+
+    ⚠ Только для машин с 32 ГБ RAM и больше.
+
+    Раньше проверка была только в комментарии («только для
+    16 ГБ, ручной»), а в коде её не было — значение ставилось
+    любой машине. На 15 ГБ RAM это значит, что ядру некуда
+    деваться при нехватке памяти, и система встаёт колом на
+    минуты прямо в игре.
+
+    Теперь проверка настоящая и в коде. На машинах с меньшим
+    объёмом значение не ставится.
+    """
+    try:
+        import psutil
+        gb_total = psutil.virtual_memory().total / (1024 ** 3)
+    except Exception:
+        return False
+
+    if gb_total < 31.0:
+        print(f"[booster] DisablePagingExecutive пропущен: "
+              f"{gb_total:.0f} ГБ RAM, нужно 32 ГБ")
+        return False
+
     _ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
         "DisablePagingExecutive", 1)

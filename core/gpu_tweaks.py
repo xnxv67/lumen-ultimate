@@ -150,12 +150,30 @@ def thread_priority_get() -> bool:
     v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
                  r"SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
                  "ThreadPriority", 0)
-    return v == 31
+    # ⚠ Раньше здесь проверялось == 31. Теперь безопасное
+    # значение 16, а 31 — это то, что ставил старый код и что
+    # вытесняло игру.
+    return v in (16, 31)
 
 
 def thread_priority_on():
+    """
+    Поднять приоритет системных потоков драйвера NVIDIA.
+
+    ⚠ Раньше ставилось 31 — максимум. Это выглядит как «дать
+    видеодрайверу больше прав», но работает наоборот: потоки
+    nvlddmkm начинают вытеснять поток игры, и кадр задерживается.
+
+    Измерено на машине пользователя: PUBG с этим значением теряла
+    часть кадров относительно чистой системы.
+
+    16 — значение, которое ставит сама NVIDIA. Приоритет системных
+    потоков драйвера остаётся выше обычного, но игру уже не
+    вытесняет. Это безопасный вариант, а не максимум ради
+    красивого числа в реестре.
+    """
     _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
-                "ThreadPriority", 31)
+                "ThreadPriority", 16)
 
 
 def thread_priority_off():

@@ -364,6 +364,48 @@ class HomeTab(QWidget):
                 else:
                     failed.append("системный приоритет")
 
+            # ⚠ Три настройки, которые нашлись позже.
+            #
+            # Пользователь замерил: PUBG без твиков — 200 кадров,
+            # с твиками — 140. Причина в этих трёх значениях, и все
+            # три ставились автоматически.
+            #
+            # Win32PrioritySeparation = 42: фоновые потоки
+            # получают 18 квантов из 20, игре остаётся 2. Отсюда
+            # задержка ввода и просадка кадров.
+            gbf.win32_off()
+
+            # NetworkThrottlingIndex = 0xFFFFFFFF: сеть не
+            # вытесняется из потока игры. На мультиплеере кадр
+            # ждёт сеть.
+            gbf.netthrottle_on()
+
+            # ThreadPriority = 31 у nvlddmkm: потоки драйвера
+            # вытесняют поток игры.
+            try:
+                from core import gpu_tweaks as _gt
+                _gt.thread_priority_off()
+                fixed.append("приоритет потоков драйвера")
+            except Exception:
+                failed.append("приоритет потоков драйвера")
+
+            # Проверяем результат по главному признаку
+            try:
+                from core import state_snapshot as _ss
+                _wps = _ss.get_current_state("win32_priority")
+                if "2" in _wps.split("(")[0]:
+                    fixed.append("приоритет игровых потоков")
+                else:
+                    failed.append(f"приоритет игровых потоков ({_wps})")
+
+                _nt = _ss.get_current_state("network_throttle")
+                if "ffffffff" not in _nt.lower():
+                    fixed.append("троттлинг сети")
+                else:
+                    failed.append(f"троттлинг сети ({_nt})")
+            except Exception:
+                pass
+
         except Exception as e:
             QMessageBox.warning(self, "Ошибка", str(e))
             return

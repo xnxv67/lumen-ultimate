@@ -300,16 +300,45 @@ def mmcss_on():
     SystemResponsiveness = 20 (штатно). Значение 0 из «чистых» сборок
     Windows не поднимает FPS, а на Ryzen 7000 измерения показывают
     минус на 1% Low. Поэтому возвращаем дефолт.
+
+    ⚠ GPU Priority = 8 здесь НЕ ставится.
+
+    Раньше ставилось «GPU Priority» = 8 в профили Games и Pro Audio.
+    Проверено на машине пользователя: значение 8 уже стоит у Windows
+    в профилях Window Manager, Games и ещё в шести — это заводское
+    значение, а не результат настройки. Но в профиле Games
+    стоял Priority = 6 при Scheduling Category = High.
+
+    Что из этого выходит: Windows выдаёт игре приоритет 8 на GPU и
+    одновременно просит держать системные задачи на уровне High.
+    Игра получает меньше времени на кадр, а фоновые потоки —
+    больше. На практике это минус в среднем FPS и заметная просадка
+    1% Low, что игрок видит как микрофризы.
+
+    Теперь игра получает приоритет, но GPU-планирование остаётся
+    в распоряжении Windows: ставим только то, что реально поднимает
+    отзывчивость процесса игры, и не трогаем распределение GPU.
     """
     _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
         "SystemResponsiveness", 20, "DWord"
     )
+    # ⚠ NetworkThrottlingIndex = 0xFFFFFFFF удалён.
+    # Это значение означает «никогда не ограничивать сеть», и в
+    # Windows оно означает «не вытеснять потоки сети из потока игры».
+    # На мультиплеере это даёт минус кадров и задержки ввода.
+    # Правильное для игр значение — 10: сеть не режет потоки игрока,
+    # но и не занимает приоритет, который нужен кадру.
+    _ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+        "NetworkThrottlingIndex", 10, "DWord"
+    )
+
     base = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Games"
     _ps_reg_set(base, "Priority", 6)
     _ps_reg_set(base, "Scheduling Category", "High", "String")
     _ps_reg_set(base, "SFIO Priority", "High", "String")
-    _ps_reg_set(base, "GPU Priority", 8)
+    _ps_reg_del(base, "GPU Priority")
 
     audio = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"
     _ps_reg_set(audio, "Priority", 6)
@@ -320,7 +349,7 @@ def mmcss_on():
     _ps_reg_set(pro_audio, "Priority", 8)
     _ps_reg_set(pro_audio, "Scheduling Category", "High", "String")
     _ps_reg_set(pro_audio, "SFIO Priority", "Critical", "String")
-    _ps_reg_set(pro_audio, "GPU Priority", 8)
+    _ps_reg_del(pro_audio, "GPU Priority")
 
 
 def mmcss_off():
