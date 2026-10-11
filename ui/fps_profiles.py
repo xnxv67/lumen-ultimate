@@ -40,7 +40,14 @@ PROFILES = [
             "msi_mode": True,
             "iopagelock": True,
             "pagingexec": True,
-            "largesyscache": True,
+            # ⚠ "largesyscache" убран из пресета. LargeSystemCache = 1
+            # отнимает память у файлового кэша ядра. На 15 ГБ RAM
+            # это урезание заметно: система начинает подтормаживать
+            # при чтении ассетов игры. Проект и сам знает, что твик
+            # противопоказан на клиенте (manual_tweaks помечает
+            # красным, safe_master держит в BLOCKED) — но профиль
+            # всё равно его применял, потому что проверка
+            # совместимости тут не вызывалась.
 
             # Power
             "ultimate": True,
@@ -104,7 +111,13 @@ PROFILES = [
             "svchost": True,
             "large_cache": True,
             "unload_dll": True,
-            "crash_dump": True,
+            # ⚠ "crash_dump" убран из пресета. Он ставил
+            # CrashDumpEnabled = 0, то есть выключал запись дампов.
+            # Именно из-за этого на машине не оказалось ни одного
+            # дампа, и BSOD KMODE_EXCEPTION_NOT_HANDLED невозможно
+            # было разобрать. Профиль «максимум производительности»
+            # не должен отнимать у пользователя возможность понять,
+            # почему система упала.
             "lanman": True,
 
             # Службы
@@ -305,8 +318,70 @@ class ApplyThread(QThread):
         self.profile = profile
 
     def run(self):
-        result = {"ok": 0, "errors": 0, "reverted": 0}
+        result = {"ok": 0, "errors": 0, "reverted": 0, "skipped": []}
         tweaks = self.profile.get("tweaks", {})
+
+        # ⚟ ГЛАВНОЕ. Раньше здесь функции вызывались напрямую:
+        #
+        #     funcs = APPLY_MAP.get(tid)
+        #     on_func, _ = funcs
+        #     on_func()
+        #
+        # Проверка совместимости при этом не вызывалась НИ РАЗУ —
+        # она использовалась только для показа подписей в интерфейсе.
+        #
+        # Из-за этого профиль «Максимальная производительность»
+        # применял то, что сам проект держит в блоке: LargeSystemCache=1
+        # (safe_master.BLOCKED, manual_tweaks помечает красным) и
+        # отключение дампов падения. То есть галочки в профиле были
+        # обещанием, а кнопка «Применить» обходила все защиты.
+        #
+        # Теперь каждый твик проходит compat.check_tweak, и
+        # заблокированные не применяются вовсе.
+        try:
+            from core import compat as _compat
+        except Exception:
+            _compat = None
+
+        def _blocked(tid: str):
+            """
+            Вернуть причину, если твик применять нельзя.
+
+            ⚠ Раньше здесь стояла проверка только на status ==
+            "blocked". Но на практике check_tweak для этих твиков
+            возвращает "warning", а не "blocked" — на этой машине
+            ни один твик пресета не даёт blocked, зато 16 из 67
+            дают warning.
+
+            Из-за этого профиль применял power_latency и
+            thread_priority — те самые, которые уже лично
+            чинились вручную, потому что они душили FPS.
+
+            Поэтому warning тоже останавливает применение.
+            Такие твики перечисляются пользователю в отчёте, и
+            он решает сам: применить по одному из других вкладок
+            или не трогать.
+            """
+            if _compat is None:
+                return None
+            try:
+                status, reason = _compat.check_tweak(tid)
+            except Exception:
+                return None
+            if status == "blocked":
+                return f"недоступно: {reason}"
+            if status == "warning":
+                if tid in _reboot_only:
+                    return None
+                return f"помечен как рискованный: {reason}"
+            return None
+
+        # Твики, которым warning даётся только за перезагрузку.
+        # Перезагрузка — не риск, а условие применения, и блокировать
+        # их было бы неверно: boot_timeout без перезагрузки просто
+        # не вступит в силу, а пользователь так и не получит
+        # нужную настройку.
+        _reboot_only = {"boot_timeout", "bcdedit"}
 
         try:
             for name, module in master.MODULES:
@@ -326,6 +401,12 @@ class ApplyThread(QThread):
                 funcs = APPLY_MAP.get(tid)
                 if not funcs:
                     continue
+
+                why = _blocked(tid)
+                if why:
+                    result["skipped"].append(f"{tid} — {why}")
+                    continue
+
                 on_func, _ = funcs
                 try:
                     on_func()
@@ -508,6 +589,18 @@ class ProfilesTab(QWidget):
         )
         if result.get("errors"):
             msg += f"\n⚠️ Ошибок: {result['errors']}"
+
+        # ⚠ Пропущенные показываем обязательно. Раньше их не было
+        # вовсе, и профиль рапортовал «применено N твиков», хотя
+        # часть из них он обошёл стороной. Молчаливое «применено»
+        # хуже явного «не применилось»: человек думает, что
+        # настройка стоит, а она не стоит.
+        skipped = result.get("skipped") or []
+        if skipped:
+            msg += (f"\n\n🚫 Не применено, нельзя на этом железе "
+                    f"({len(skipped)}):")
+            for s in skipped:
+                msg += f"\n  · {s}"
 
         msg += "\n\n🔄 Перезагрузи ПК чтобы изменения вступили в силу."
 

@@ -26,12 +26,38 @@ _HIVES = {
 
 
 def _split(path: str):
-    """'HKLM:SOFTWARE\\Foo' -> (HKEY_LOCAL_MACHINE, 'SOFTWARE\\Foo')"""
-    if not HAS_WINREG or ":" not in path:
+    """
+    'HKLM:SOFTWARE\\Foo' -> (HKEY_LOCAL_MACHINE, 'SOFTWARE\\Foo')
+    'HKLM\\SOFTWARE\\Foo'  -> то же самое
+
+    ⚠ Раньше требовалось двоеточие, и пути без него молча
+    разваливались: _split возвращал (None, None), а get_value
+    и set_value отдавали default и False без единого звука.
+
+    В коде было 167 таких строк в 18 файлах — input_lag,
+    state_snapshot, fps_input, tab_privacy и другие. Практически
+    это означало, что переключатели читались как выключенные
+    и показывались неверно, хотя настройки могли быть применены.
+    Win32PrioritySeparation на этой машине стоит 2, а модуль
+    видел None и показывал тумблер в положении «выключено».
+
+    Теперь оба формата равнозначны, и код ниже менять не нужно.
+    """
+    if not HAS_WINREG or not path:
         return None, None
-    prefix, subpath = path.split(":", 1)
+
+    prefix, sep, subpath = path.partition(":")
+    if not sep:
+        # Без двоеточия: отделяем куст по префиксу из _HIVES.
+        head, _, tail = path.partition("\\")
+        prefix, subpath = head, tail
+    else:
+        subpath = subpath.lstrip("\\")
+
     hive_name = _HIVES.get(prefix.strip().upper())
     if hive_name is None:
+        return None, None
+    if not subpath:
         return None, None
     return getattr(winreg, hive_name), subpath.lstrip("\\")
 

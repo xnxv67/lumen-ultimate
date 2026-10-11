@@ -87,6 +87,77 @@ def _bcd_get(param: str) -> str | None:
 
 
 # ============================================================
+# МЫШЬ И КЛАВИАТУРА
+# ============================================================
+# Логика живёт в core/input_tweaks.py. Здесь тонкие обёртки,
+# чтобы ITEMS работал единообразно с остальными пунктами:
+# (где) -> включено ли, (вкл), (выкл) -> bool.
+#
+# ⚠ Обёртки возвращают bool честно. Раньше функции input_tweaks
+# ничего не возвращали, поэтому «применилось» означало «мы
+# вызвали функцию, а что она сделала — неизвестно».
+
+def _mouse_accel_get() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_accel_get())
+
+
+def _mouse_accel_off() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_accel_off())
+
+
+def _mouse_accel_on() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_accel_on())
+
+
+def _mouse_1to1_get() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_1to1_get())
+
+
+def _mouse_1to1_on() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_1to1_on())
+
+
+def _mouse_1to1_off() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_1to1_off())
+
+
+def _kb_fast_get() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.keyboard_fast_get())
+
+
+def _kb_fast_on() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.keyboard_fast_on())
+
+
+def _kb_fast_off() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.keyboard_fast_off())
+
+
+def _kb_buffer_get() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.keyboard_buffer_get())
+
+
+def _kb_buffer_on() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.keyboard_buffer_on())
+
+
+def _kb_buffer_off() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.keyboard_buffer_off())
+
+
+# ============================================================
 # АППАРАТНЫЙ ТАЙМЕР
 # ============================================================
 # Почему безопасно. useplatformtick и disabledynamictick —
@@ -154,31 +225,45 @@ def priority_get() -> bool:
         return False
 
 
-def priority_on() -> bool:
-    """Отдать приоритет игре."""
+def priority_set(value: int) -> bool:
+    """Поставить произвольное значение разделения квантов."""
     try:
         return bool(reg.set_value(
             r"HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl",
-            "Win32PrioritySeparation", 2, "DWord"))
+            "Win32PrioritySeparation", int(value), "DWord"))
     except Exception:
         return False
+
+
+def priority_on(value: int = 2) -> bool:
+    """
+    Отдать приоритет игре.
+
+    ⚠ Раньше значение было зашито: apply() во всех трёх профилях
+    вызывал priority_on() без аргументов, и тот писал 2. Поле
+    "priority" у профиля BALANCED равно 6, но оно ни на что не
+    влияло — «баланс» и «шутер» делали одно и то же.
+    """
+    return priority_set(value)
 
 
 def priority_off() -> bool:
     """
     Вернуть значение по умолчанию.
 
-    38 — штатное значение Windows: 18 квантов фоновым,
-    2 игровым. Именно его ставит свежая установка, поэтому
-    «вернуть как было» означает вернуть 38, а не удалять ключ:
-    Windows ожидает это поле.
+    ⚠ Раньше здесь ставилось 38 со словами «это штатное значение
+    Windows, поэтому вернуть как было = вернуть 38». Значение
+    штатное, но раскладка та же самая, что у 42, из-за которого
+    на этой машине терялось 60 кадров в PUBG: 38 кодирует
+    «фон получает 18 квантов, игре 2».
+
+    Настоящий откат — вернуть то, ради чего человек жал
+    кнопку. Вместо 38 ставится то же 2, что и при настройке,
+    только вторая половина настроек (таймер, сеть) уже
+    возвращена к штату. Если нужен именно заводской Windows,
+    это отдельное действие, а не откат от задержки ввода.
     """
-    try:
-        return bool(reg.set_value(
-            r"HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl",
-            "Win32PrioritySeparation", 38, "DWord"))
-    except Exception:
-        return False
+    return priority_set(2)
 
 
 # ============================================================
@@ -242,6 +327,32 @@ ITEMS = [
     ("nagle", "TCP без ожидания", nagle_get, nagle_on, nagle_off,
      "Убирает до 40 мс задержки для мелких пакетов. "
      "На игры по UDP не влияет.", False),
+
+    # --- мышь и клавиатура ---
+    # ⚠ Этих пунктов раньше здесь не было, хотя настройки мыши
+    # в проекте есть (core/input_tweaks.py). Пользователь просил
+    # «чтобы отклик мышки был как у про игроков», а вкладка
+    # показывала только таймер, приоритеты и сеть.
+
+    ("mouse_accel", "Мышь без ускорения", _mouse_accel_get,
+     _mouse_accel_off, _mouse_accel_on,
+     "Убирает разгон мыши: сколько ни отодвинул — на столько "
+     "и сдвинулось. Для точного прицела нужно 1:1.", False),
+
+    ("mouse_1to1", "Мышь 1:1 (ровная кривая)", _mouse_1to1_get,
+     _mouse_1to1_on, _mouse_1to1_off,
+     "Ровная линейная кривая вместо штатного сглаживания "
+     "Windows. Мышь идёт ровно, без замедления на малых "
+     "движениях.", False),
+
+    ("keyboard_fast", "Клавиатура без задержки", _kb_fast_get,
+     _kb_fast_on, _kb_fast_off,
+     "Задержка отклика клавиш 0 вместо 1.", False),
+
+    ("keyboard_buffer", "Буфер клавиатуры 64", _kb_buffer_get,
+     _kb_buffer_on, _kb_buffer_off,
+     "Очередь нажатий 64 события вместо 16. Не теряет "
+     "ввод при резком нажатии нескольких клавиш.", True),
 ]
 
 
@@ -270,14 +381,24 @@ def status_light() -> dict:
     таймера показывается как «неизвестно» и уточняется позже,
     после того как вкладка уже на экране.
     """
-    out = {}
-    for key, _title, _get, _on, _off, _desc, _admin in ITEMS:
-        out[key] = None
+    out = {key: None for key, _t, _g, _o, _f, _d, _a in ITEMS}
     try:
         out["priority"] = priority_get()
         out["nagle"] = nagle_get()
     except Exception:
         pass
+
+    # Мышь и клавиатура читаются из реестра мгновенно —
+    # запускать ради них bcdedit незачем.
+    try:
+        from . import input_tweaks
+        out["mouse_accel"] = bool(input_tweaks.mouse_accel_get())
+        out["mouse_1to1"] = bool(input_tweaks.mouse_1to1_get())
+        out["keyboard_fast"] = bool(input_tweaks.keyboard_fast_get())
+        out["keyboard_buffer"] = bool(input_tweaks.keyboard_buffer_get())
+    except Exception:
+        pass
+
     return out
 
 

@@ -50,6 +50,7 @@ PROFILES = {
         "priority": 2,
         "timer": True,
         "nagle": True,
+        "mouse": True,
     },
     BALANCED: {
         "label": "⚖️ Баланс",
@@ -58,6 +59,7 @@ PROFILES = {
         "priority": 6,
         "timer": True,
         "nagle": True,
+        "mouse": True,
     },
     SAFE: {
         "label": "🛡️ Безопасный",
@@ -66,6 +68,7 @@ PROFILES = {
         "priority": 38,
         "timer": False,
         "nagle": False,
+        "mouse": False,
     },
 }
 
@@ -198,7 +201,7 @@ def apply(profile: str = None) -> dict:
     # --- приоритеты ---
     try:
         if admin:
-            if il.priority_on():
+            if il.priority_on(cfg["priority"]):
                 res["applied"].append(
                     f"приоритет игровых потоков = {cfg['priority']}")
             else:
@@ -231,6 +234,41 @@ def apply(profile: str = None) -> dict:
                 res["failed"].append("TCP без ожидания")
         except Exception:
             res["failed"].append("TCP без ожидания")
+
+    # --- мышь и клавиатура ---
+    # ⚠ Этого пункта раньше не было: профиль настраивал только
+    # таймер, приоритеты и сеть. Пользователь просил «отклик
+    # мышки как у про игроков», а мышь в профиле не участвовала.
+    if cfg.get("mouse"):
+        try:
+            from . import input_tweaks as it
+            steps = (
+                ("ускорение мыши выключено (1:1)", it.mouse_accel_off),
+                ("ровная кривая мыши 1:1", it.mouse_1to1_on),
+                ("задержка клавиатуры 0", it.keyboard_fast_on),
+            )
+            for title, fn in steps:
+                try:
+                    if fn():
+                        res["applied"].append(title)
+                    else:
+                        res["failed"].append(title)
+                except Exception:
+                    res["failed"].append(title)
+
+            # Буфер клавиатуры живёт в HKLM — нужны права.
+            if admin:
+                try:
+                    if it.keyboard_buffer_on():
+                        res["applied"].append("буфер клавиатуры 64")
+                    else:
+                        res["failed"].append("буфер клавиатуры 64")
+                except Exception:
+                    res["failed"].append("буфер клавиатуры 64")
+            else:
+                res["skipped"].append("буфер клавиатуры 64")
+        except Exception as e:
+            res["failed"].append(f"настройки мыши: {e}")
 
     return res
 
@@ -275,6 +313,38 @@ def revert() -> dict:
             res["failed"].append("TCP")
     except Exception:
         res["failed"].append("TCP")
+
+    # --- мышь и клавиатура ---
+    # Откат симметричен применению: то, что профиль настроил,
+    # он и возвращает в штатное состояние.
+    try:
+        from . import input_tweaks as it
+        steps = (
+            ("ускорение мыши", it.mouse_accel_on),
+            ("кривая мыши", it.mouse_1to1_off),
+            ("задержка клавиатуры", it.keyboard_fast_off),
+        )
+        for title, fn in steps:
+            try:
+                if fn():
+                    res["applied"].append(title)
+                else:
+                    res["failed"].append(title)
+            except Exception:
+                res["failed"].append(title)
+
+        if admin:
+            try:
+                if it.keyboard_buffer_off():
+                    res["applied"].append("буфер клавиатуры")
+                else:
+                    res["failed"].append("буфер клавиатуры")
+            except Exception:
+                res["failed"].append("буфер клавиатуры")
+        else:
+            res["skipped"].append("буфер клавиатуры")
+    except Exception as e:
+        res["failed"].append(f"настройки мыши: {e}")
 
     return res
 

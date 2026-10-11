@@ -150,17 +150,46 @@ def _dpc_off() -> bool:
 
 
 def _mmcss_get() -> bool:
-    return reg.get_value(_MULTI, "GPUPriority", None) == 8
+    """
+    Настроен ли приоритет игры в MMCSS.
+
+    ⚠ Раньше здесь проверялось только GPUPriority == 8, хотя
+    _mmcss_on() писал ещё и Priority. Состояние считалось
+    настроенным, даже если записалась только половина.
+
+    Теперь проверяются оба значения, которые вообще пишет
+    функция включения, — состояние проверяемо.
+    """
+    return (reg.get_value(_MULTI, "GPUPriority", None) == 8
+            and reg.get_value(_MULTI, "Priority", None) == 8)
 
 
 def _mmcss_on() -> bool:
-    reg.set_value(_MULTI, "GPUPriority", 8, "DWord")
+    """
+    Приоритет игры в профиле Multimedia.
+
+    ⚠ GPUPriority = 8 здесь НЕ пишется, хотя раньше писался
+    при каждом старте игры (game_profiles вызывает booster.start()
+    автоматически).
+
+    Почему убран: ровно это значение power_tweaks.py помечает
+    как вредное и там же уже убрал. Windows и так выдаёт профилю
+    Games значение 8 — это заводское. Дополнительная запись в
+    Games вместе с Priority=8 заставляла Windows держать системные
+    задачи на High, и игра получала меньше времени на кадр.
+    На практике это минус в среднем FPS и просадка 1% Low.
+
+    Итог: бустер Ultimate ставил то, что основной код чинил,
+    причём молча и при каждом запуске игры.
+    """
     return reg.set_value(_MULTI, "Priority", 8, "DWord")
 
 
 def _mmcss_off() -> bool:
-    reg.delete_value(_MULTI, "GPUPriority")
-    return reg.delete_value(_MULTI, "Priority")
+    """Вернуть штатное распределение приоритетов."""
+    ok = reg.delete_value(_MULTI, "GPUPriority")
+    ok = reg.delete_value(_MULTI, "Priority") or ok
+    return ok
 
 
 def _qos_get() -> bool:
