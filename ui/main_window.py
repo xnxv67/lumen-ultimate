@@ -23,13 +23,11 @@ from .tab_interrupts import TabInterrupts
 from .tab_sysinfo import SysInfoTab
 from .tab_privacy import PrivacyTab
 from .tab_disk import DiskTab
-from .tab_services import ServicesTab
 from .tab_cleaner import CleanerTab
 from .tab_diagnostics import DiagnosticsTab
 from .tab_autostart import AutostartTab
 from .tab_sysactions import SysActionsTab
 from .tab_settings import SettingsTab
-from .tab_bloat import BloatTab
 from .tab_launch_tweaks import LaunchTweaksTab
 from .tab_nvidia import NvidiaTab
 from .tab_easy import EasyTab
@@ -167,13 +165,13 @@ class MainWindow(QMainWindow):
         self.settings_tab.tray_changed.connect(self._on_tray_changed)
         return self.settings_tab
 
-    def _make_tab_17(self):
-        """Профили NVIDIA. Позиция 17 по боковой панели."""
+    def _make_tab_15(self):
+        """Профили NVIDIA. Позиция 15 по боковой панели."""
         self.nvidia_tab = NvidiaTab()
         return self.nvidia_tab
 
-    def _make_tab_18(self):
-        """Простые настройки. Позиция 18 по боковой панели."""
+    def _make_tab_16(self):
+        """Простые настройки. Позиция 16 по боковой панели."""
         self.easy_tab = EasyTab()
         return self.easy_tab
 
@@ -187,16 +185,14 @@ class MainWindow(QMainWindow):
         lambda s: SysInfoTab(),
         lambda s: PrivacyTab(),
         lambda s: DiskTab(),
-        lambda s: ServicesTab(),
         lambda s: CleanerTab(),
         lambda s: DiagnosticsTab(),
         lambda s: AutostartTab(),
         lambda s: SysActionsTab(),
         lambda s: s._make_tab_11(),
-        lambda s: BloatTab(),
         lambda s: LaunchTweaksTab(),
-        lambda s: s._make_tab_17(),
-        lambda s: s._make_tab_18(),
+        lambda s: s._make_tab_15(),
+        lambda s: s._make_tab_16(),
     )
 
     def _build_tabs(self):

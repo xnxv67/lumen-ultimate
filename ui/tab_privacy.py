@@ -2,7 +2,7 @@
 """
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     QScrollArea, QMessageBox
 )
 from PyQt6.QtCore import Qt
@@ -51,6 +51,40 @@ PRIVACY_TWEAKS = [
      "short": "Не отправляет отчёты об ошибках",
      "path": r"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
      "default": "0 (включено)", "restart": False},
+]
+
+
+# ============================================================
+# СЛУЖБЫ — перенесено с отдельной вкладки
+# ============================================================
+# ⚠ Ни одна из этих настроек не влияет на FPS. Они убирают
+# службы, которые работают в фоне: система перестаёт ими
+# заниматься, но во время игры эти службы всё равно молчат.
+#
+# Отдельная вкладка для двух переключателей выглядела как
+# отдельное направление работы. Теперь это раздел.
+SERVICE_TWEAKS = [
+    {"id": "telemetry", "emoji": "📊", "name": "Телеметрия служб OFF",
+     "short": "Службы отправляют данные о системе",
+     "restart": True},
+    {"id": "junk", "emoji": "🗑️", "name": "Мусорные службы OFF",
+     "short": "Службы для игр Xbox и телеметрии",
+     "restart": True},
+]
+
+
+# ============================================================
+# DEBLOAT — перенесено с отдельной вкладки
+# ============================================================
+DEBLOAT_CARDS = [
+    ("🪟", "Windows",
+     "Toast-уведомления, Spotlight, подсказки в Пуске, "
+     "рекламные предложения, news feed.",
+     "debloat"),
+    ("🌐", "Microsoft Edge",
+     "Боковая панель, Copilot, телеметрия, новости на "
+     "новой вкладке, автовоспроизведение.",
+     "edge"),
 ]
 
 
@@ -132,6 +166,50 @@ class PrivacyTab(QWidget):
         scroll.setWidget(container)
         root.addWidget(scroll, 1)
 
+        # ============================================================
+        # СЛУЖБЫ
+        # ============================================================
+        # ⚠ Раньше это были две отдельные вкладки — «Службы» и
+        # «Debloat». Ни одна из настроек в них не влияет на FPS:
+        # они отключают то, что работает в фоне, а не то, что
+        # занимает процессор во время игры.
+        #
+        # Три вкладки про одно и то же в меню выглядели как три
+        # разных направления работы. Теперь это одна вкладка с
+        # разделами, и честная подпись сверху: про скорость здесь
+        # ничего нет.
+        root.addWidget(SectionTitle("Отключаемые службы"))
+
+        svc_scroll = QScrollArea()
+        svc_scroll.setWidgetResizable(True)
+        svc_scroll.setMaximumHeight(260)
+        svc_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; } "
+            "QScrollArea > QWidget > QWidget { background: transparent; }")
+
+        svc_box = QWidget()
+        svc_box.setStyleSheet("background: transparent;")
+        svc_lay = QVBoxLayout(svc_box)
+        svc_lay.setContentsMargins(0, 0, 0, 0)
+        svc_lay.setSpacing(4)
+
+        self._svc_rows = {}
+        for tweak in SERVICE_TWEAKS:
+            row = TweakRow(
+                tweak_id=tweak["id"],
+                emoji=tweak["emoji"],
+                name=tweak["name"],
+                short=tweak["short"],
+                tooltip_text=build_tooltip(tweak),
+                on_toggle=self._on_svc_toggle,
+            )
+            self._svc_rows[tweak["id"]] = row
+            svc_lay.addWidget(row)
+
+        svc_lay.addStretch()
+        svc_scroll.setWidget(svc_box)
+        root.addWidget(svc_scroll)
+
         bottom = QHBoxLayout()
         bottom.setSpacing(8)
         btn_save = PrimaryButton("Применить всё")
@@ -142,6 +220,58 @@ class PrivacyTab(QWidget):
         bottom.addWidget(btn_reset)
         root.addLayout(bottom)
 
+        # ============================================================
+        # DEBLOAT
+        # ============================================================
+        # Третья бывшая отдельная вкладка. Осталась здесь, потому
+        # что логика та же: убрать то, что Microsoft ставит по
+        # умолчанию и что никто не просил.
+        root.addWidget(SectionTitle("Debloat — убрать лишнее от Microsoft"))
+
+        deb = QHBoxLayout()
+        deb.setSpacing(8)
+        for emoji, title, desc, mod in DEBLOAT_CARDS:
+            card = QFrame()
+            card.setStyleSheet(f"""
+                QFrame {{
+                    background-color: rgba(139, 92, 246, 0.05);
+                    border: 1px solid rgba(139, 92, 246, 0.16);
+                    border-radius: {theme.RADIUS}px;
+                }}
+            """)
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(14, 10, 14, 10)
+            cl.setSpacing(6)
+
+            t = QLabel(f"{emoji}  {title}")
+            t.setStyleSheet(
+                f"color: {theme.TEXT}; font-size: {theme.FONT_MAIN}px; "
+                f"font-weight: 600; background: transparent;")
+            cl.addWidget(t)
+
+            d = QLabel(desc)
+            d.setWordWrap(True)
+            d.setStyleSheet(
+                f"color: {theme.TEXT_MUTED}; "
+                f"font-size: {theme.FONT_SMALL}px; "
+                f"background: transparent;")
+            cl.addWidget(d)
+
+            b = QHBoxLayout()
+            b.setSpacing(6)
+            b_on = PrimaryButton("Убрать")
+            b_on.clicked.connect(lambda _=None, m=mod: self._deblo(m, True))
+            b_off = LineButton("Вернуть")
+            b_off.clicked.connect(lambda _=None, m=mod: self._deblo(m, False))
+            b.addWidget(b_on)
+            b.addWidget(b_off)
+            b.addStretch()
+            cl.addLayout(b)
+
+            deb.addWidget(card, 1)
+
+        root.addLayout(deb)
+
     def _load_status(self):
         try:
             status = privacy_tweaks.get_all_status()
@@ -150,6 +280,61 @@ class PrivacyTab(QWidget):
                     row.setChecked(status[tid])
         except Exception as e:
             print(f"[privacy] {e}")
+
+        # ⚠ Статус служб читается отдельно: раньше за это
+        # отвечала отдельная вкладка, теперь она внутри этой.
+        try:
+            from core import service_tweaks as _st
+            svc_status = _st.get_all_status()
+            for tid, row in getattr(self, "_svc_rows", {}).items():
+                if tid in svc_status:
+                    row.setChecked(svc_status[tid])
+        except Exception as e:
+            print(f"[privacy] службы: {e}")
+
+    def _on_svc_toggle(self, tid, state):
+        """Переключатель службы."""
+        try:
+            from core import service_tweaks as _st
+            if state:
+                _st.apply_all()
+            else:
+                _st.revert_all()
+        except Exception as e:
+            print(f"[privacy] службы {tid}: {e}")
+
+    def _deblo(self, module: str, remove: bool):
+        """
+        Debloat. apply или revert модуля.
+
+        ⚠ Раньше это были две кнопки на отдельной вкладке.
+        Здесь то же самое, но в одном месте с остальными
+        настройками приватности — потому что задача одна:
+        убрать то, что Microsoft поставил без спроса.
+        """
+        try:
+            import importlib
+            if module == "debloat":
+                mod = importlib.import_module("core.debloat")
+            elif module == "edge":
+                mod = importlib.import_module("core.edge_tweaks")
+            else:
+                return
+
+            fn = getattr(mod, "apply_all" if remove else "revert_all", None)
+            if fn is None:
+                QMessageBox.warning(self, "Ошибка",
+                                    f"В модуле {module} нет функции "
+                                    f"для этого действия.")
+                return
+
+            fn()
+            QMessageBox.information(
+                self, "Готово",
+                ("Убрано." if remove else "Возвращено как было.")
+                + "\n\nЧасть изменений применяется после перезагрузки.")
+        except Exception as e:
+            QMessageBox.warning(self, "Ошибка", str(e))
 
     def _on_toggle(self, tid, state):
         try:
