@@ -333,6 +333,124 @@ def load_snapshot() -> dict:
         return {}
 
 
+# ============================================================
+# ВОССТАНОВЛЕНИЕ ИЗ СНИМКА
+# ============================================================
+def restore_from_snapshot(verbose: bool = False) -> dict:
+    """
+    Вернуть систему к состоянию ДО первого запуска Lumen.
+
+    ⚠ Этой функции не было в проекте, хотя снимок создавался при
+    каждом первом запуске (launcher.py:251). То есть снимок был
+    чисто декларативным: записать да, восстановить нечем.
+    reg.restore_values() существовал и тоже не вызывался.
+
+    Что восстанавливается:
+      • значение было      -> ставится обратно
+      • значения не было   -> значение УДАЛЯЕТСЯ (вернуть «не было»)
+      • твики типа CMD     -> пропускаются, их состояние в
+                              снимке не хранится
+
+    ⚠ Значения, помеченные как "<binary N>", восстановить нельзя:
+    тип потерян при сохранении в JSON. Их пропускаем и честно
+    перечисляем в отчёте.
+
+    Возвращает {ok: int, failed: int, skipped: [строки]}.
+    """
+    snapshot = load_snapshot()
+    raw = snapshot.get("raw") or {}
+
+    if not raw:
+        return {
+            "ok": 0, "failed": 0,
+            "skipped": ["Снимок не содержит исходных значений. "
+                        "Он создан старой версией программы — "
+                        "восстановить по нему нечего."],
+        }
+
+    ok = failed = 0
+    skipped = []
+
+    for tweak_id, values in raw.items():
+        for full, value in values.items():
+            # разбираем "HKLM\SYSTEM\...\Value"
+            parts = full.split("\\", 1)
+            if len(parts) != 2:
+                skipped.append(f"{full}: не разобрать путь")
+                continue
+            hive_str, rest = parts
+            path, _, name = rest.rpartition("\\")
+
+            # двоичные значения тип потерян — пропускаем честно
+            if isinstance(value, str) and value.startswith("<binary"):
+                skipped.append(f"{full}: бинарное значение, "
+                               f"восстановить нельзя")
+                continue
+
+            try:
+                if value is None:
+                    done = _reg_delete(hive_str, path, name)
+                else:
+                    done = _reg_write(hive_str, path, name, value)
+                if done:
+                    ok += 1
+                    if verbose:
+                        print(f"[restore] {full} = {value!r}")
+                else:
+                    failed += 1
+                    skipped.append(f"{full}: Windows не дала записать "
+                                   f"(нужны права администратора)")
+            except Exception as e:
+                failed += 1
+                skipped.append(f"{full}: {e}")
+
+    return {"ok": ok, "failed": failed, "skipped": skipped}
+
+
+def _hive_open(hive_str: str):
+    import winreg
+    table = {"HKLM": winreg.HKEY_LOCAL_MACHINE,
+             "HKCU": winreg.HKEY_CURRENT_USER,
+             "HKCR": winreg.HKEY_CLASSES_ROOT}
+    return table.get(hive_str.upper())
+
+
+def _reg_write(hive_str: str, path: str, name: str, value) -> bool:
+    import winreg
+    hive = _hive_open(hive_str)
+    if hive is None:
+        return False
+    try:
+        with winreg.CreateKeyEx(hive, path, 0, winreg.KEY_WRITE) as k:
+            if isinstance(value, bytes):
+                kind = winreg.REG_BINARY
+            elif isinstance(value, int):
+                kind = winreg.REG_DWORD
+            else:
+                kind = winreg.REG_SZ
+                value = str(value)
+            winreg.SetValueEx(k, name, 0, kind, value)
+        return True
+    except OSError:
+        return False
+
+
+def _reg_delete(hive_str: str, path: str, name: str) -> bool:
+    import winreg
+    hive = _hive_open(hive_str)
+    if hive is None:
+        return False
+    try:
+        with winreg.OpenKey(hive, path, 0, winreg.KEY_WRITE) as k:
+            winreg.DeleteValue(k, name)
+        return True
+    except FileNotFoundError:
+        # значения и не было — это и есть нужное состояние
+        return True
+    except OSError:
+        return False
+
+
 def reset_snapshot() -> bool:
     try:
         if SNAPSHOT_FILE.exists():

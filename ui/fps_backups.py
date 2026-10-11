@@ -83,7 +83,89 @@ class BackupsTab(QWidget):
         btn_cleanup.clicked.connect(self._cleanup)
         btns.addWidget(btn_cleanup)
 
+        # ⚠ Кнопка возврата к состоянию ДО первого запуска Lumen.
+        #
+        # Снимок создавался при каждом первом запуске (launcher.py),
+        # но функции восстановления в проекте не было: записать
+        # да, восстановить нечем. reg.restore_values() существовал
+        # и тоже не вызывался нигде.
+        #
+        # Теперь state_snapshot.restore_from_snapshot() есть, и эта
+        # кнопка его вызывает. Без неё функция была бы мёртвой.
+        btn_orig = LineButton("⟲  Вернуть как до установки")
+        btn_orig.setToolTip(
+            "Возвращает параметры к состоянию, которое было до "
+            "первого запуска Lumen. Создаётся снимок при установке.")
+        btn_orig.clicked.connect(self._restore_original)
+        btns.addWidget(btn_orig)
+
         root.addLayout(btns)
+
+    def _restore_original(self):
+        """
+        Полный откат к состоянию до первого запуска.
+
+        ⚠ Отличается от восстановления из «точки»: точка — это
+        созданный вручную момент, а здесь возвращается то, что было
+        ДО установки программы.
+        """
+        from core import state_snapshot as ss
+
+        snap = ss.load_snapshot()
+        if not snap:
+            QMessageBox.warning(
+                self, "Снимка нет",
+                "Снимок состояния не найден.\n\n"
+                "Он создаётся при первом запуске Lumen. Похоже, "
+                "файл удалён или программа запущена впервые.")
+            return
+
+        when = snap.get("created", "неизвестно")
+        if not snap.get("raw"):
+            QMessageBox.warning(
+                self, "Снимок без исходных значений",
+                f"Снимок создан {when}, но не содержит значений, "
+                "которые можно вернуть.\n\n"
+                "Так выглядит снимок, созданный старой версией "
+                "программы. Пересоздать его можно удалением файла "
+                "before_first_launch.json, но тогда он запишет уже "
+                "изменённое состояние — толку не будет.")
+            return
+
+        n = sum(len(v) for v in snap.get("raw", {}).values())
+
+        a = QMessageBox.question(
+            self, "Вернуть как до установки?",
+            f"Снимок создан {when}.\n"
+            f"Будет возвращено значений: {n}.\n\n"
+            "Параметры, которых до установки не было, будут удалены.\n"
+            "Те, что были, получат прежние значения.\n\n"
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if a != QMessageBox.StandardButton.Yes:
+            return
+
+        res = ss.restore_from_snapshot()
+
+        lines = [f"Восстановлено значений: {res['ok']}"]
+        if res["failed"]:
+            lines.append(f"Не получилось: {res['failed']}")
+        if res["skipped"]:
+            lines.append("")
+            lines.append("Пропущено:")
+            lines.extend(f"  · {s}" for s in res["skipped"][:12])
+            if len(res["skipped"]) > 12:
+                lines.append(f"  · ...ещё {len(res['skipped']) - 12}")
+
+        lines.append("")
+        lines.append("Перезагрузи ПК, чтобы изменения вступили в силу.")
+
+        if res["ok"]:
+            QMessageBox.information(self, "Готово", "\n".join(lines))
+        else:
+            QMessageBox.warning(self, "Частично", "\n".join(lines))
 
     def _refresh(self):
         while self.list_lay.count() > 1:
