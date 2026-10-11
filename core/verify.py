@@ -346,6 +346,49 @@ def _r_stereo(hw_, spec):
 
 
 # ============================================================
+# КЭШ ДОРОГИХ ПРОВЕРОК
+# ============================================================
+# ⚠ Зачем. Три правила запускают внешние программы:
+#
+#   core_parking -> powercfg,   141 мс
+#   gpu_thermal  -> nvidia-smi,  65 мс
+#   monitor_hz   -> перечисление режимов, 20 мс
+#
+# Вместе это 226 мс — и платилось КАЖДЫЙ раз при создании вкладки
+# «Простые настройки», потому что каждый ряд вызывает verify().
+# Замер: EasyTab создавался за 428 мс, из которых 206 — эти
+# три вызова.
+#
+# Данные меняются медленно: схема питания — раз в сутки, а
+# температура карты в момент создания вкладки не важна. Поэтому
+# кэш на 60 секунд. После применения настроек кэш сбрасывается
+# явно, чтобы вердикт не устарел.
+import time as _time
+
+_SLOW_CACHE = {}
+_SLOW_TTL = 60.0
+
+
+def _cached_slow(key: str, fn, *args):
+    """Результат функции с кэшем на _SLOW_TTL секунд."""
+    now = _time.monotonic()
+    hit = _SLOW_CACHE.get(key)
+    if hit is not None and now - hit[0] < _SLOW_TTL:
+        return hit[1]
+    try:
+        value = fn(*args)
+    except Exception:
+        value = None
+    _SLOW_CACHE[key] = (now, value)
+    return value
+
+
+def invalidate_slow_cache():
+    """Сбросить кэш дорогих проверок (после применения настроек)."""
+    _SLOW_CACHE.clear()
+
+
+# ============================================================
 # ПРАВИЛА: НАСТРОЙКИ ПРОСТЫХ (tab_easy)
 # ============================================================
 GFX_KEY = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
@@ -521,8 +564,10 @@ def _r_gpu_thermal(hw_, spec):
         return ("none", "Проверка только для карт NVIDIA", "")
 
     try:
+        # Кэш на 60 секунд: gpu_health зовёт nvidia-smi, это 65 мс.
+        # Температура карты в момент создания вкладки не важна.
         from . import gpu_health
-        res = gpu_health.diagnose()
+        res = _cached_slow("gpu_thermal", gpu_health.diagnose)
     except Exception as e:
         return ("unknown", f"Не удалось прочитать состояние карты: {e}", "")
 
@@ -646,8 +691,11 @@ def _r_core_parking(hw_, spec):
     зацепил соседние функции. Восстановлено.
     """
     try:
+        # Кэш на 60 секунд: core_parking_get зовёт powercfg, 141 мс.
+        # Схема питания меняется раз в сутки, перечитывать её при
+        # создании каждой вкладки незачем.
         from . import performance_tweaks as _pt
-        on = _pt.core_parking_get()
+        on = _cached_slow("core_parking", _pt.core_parking_get)
     except Exception as e:
         return ("unknown", f"Не удалось прочитать схему питания: {e}", "")
 

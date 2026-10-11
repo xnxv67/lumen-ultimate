@@ -184,7 +184,19 @@ def _card():
 
 
 def _read(spec: dict):
-    """Текущее значение настройки."""
+    """
+    Текущее значение настройки.
+
+    ⚠ Кэш на 60 секунд для kind='perf'.
+    Такие настройки читаются не из реестра, а вызывают системные
+    команды: core_parking_get() запускает powercfg, это 145–186 мс
+    на каждый вызов.
+
+    Раньше здесь кэша не было, и вкладка «Простые настройки»
+    платила за powercfg трижды на одну строку: verify() при
+    создании плюс два вызова из _refresh(). Замер: создание
+    EasyRow для core_parking занимало 421 мс.
+    """
     kind = spec["kind"]
 
     if kind == "nvidia":
@@ -205,16 +217,20 @@ def _read(spec: dict):
     # команды: парковка ядер, VRR, оконный режим. У них нет одного
     # параметра в реестре — состояние спрашивается у модуля.
     if kind == "perf":
-        try:
-            from core import performance_tweaks as _pt
-            fn = getattr(_pt, spec["fn_check"], None)
-            if fn is None:
-                return None
-            return bool(fn())
-        except Exception:
-            return None
+        from core import verify
+        fn_get = spec["fn_check"]
+        return verify._cached_slow(f"perf_read:{fn_get}", _perf_call, fn_get)
 
     return None
+
+
+def _perf_call(fn_name: str):
+    """Вызвать функцию чтения состояния из performance_tweaks."""
+    from core import performance_tweaks as _pt
+    fn = getattr(_pt, fn_name, None)
+    if fn is None:
+        return None
+    return bool(fn())
 
 
 def _write(spec: dict, value):
@@ -596,6 +612,13 @@ class EasyRow(QFrame):
         else:
             _delete(self._spec)
             self.lbl_state.setText("выключено")
+
+        # ⚠ Сброс кэша обязателен. _read() кэширует состояние на
+        # 60 секунд, и без сброса переключатель после нажатия
+        # показал бы ПРЕЖНЕЕ значение: нажал «включить» — тумблер
+        # тут же отскочил обратно.
+        from core import verify
+        verify.invalidate_slow_cache()
 
         self._refresh()
 
