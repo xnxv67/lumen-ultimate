@@ -264,6 +264,50 @@ def crash_dump_on():
                 "LogEvent", 1)
 
 
+def ensure_crash_dumps() -> bool:
+    """
+    Включает запись дампов, если она выключена.
+
+    ⚠ Зачем. Твик «Crash Dump OFF» ставит CrashDumpEnabled = 0
+    ради экономии места на диске. Экономия — несколько гигабайт,
+    цена — невозможность разобрать BSOD.
+
+    Именно так и вышло у пользователя: игра уронила систему с
+    KMODE_EXCEPTION_NOT_HANDLED, а на машине не оказалось ни
+    одного файла в Minidump и ни MEMORY.DMP. Виновник остался
+    неизвестным, потому что следов не было.
+
+    Значение 1 — полный дамп, 2 — ядро, 7 — автоматический.
+    Ставим 1: он пишет всё, что нужно для разбора, и не
+    требует нескольких гигабайт подряд.
+
+    Возвращает True, если включилось.
+    """
+    path = r"SYSTEM\CurrentControlSet\Control\CrashControl"
+
+    try:
+        cur = _reg_get(winreg.HKEY_LOCAL_MACHINE, path,
+                       "CrashDumpEnabled", 0)
+    except Exception:
+        return False
+
+    try:
+        if int(cur) != 0:
+            return False          # уже включено, ничего не трогаем
+    except (TypeError, ValueError):
+        return False
+
+    ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                     "CrashDumpEnabled", 1)
+    ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                     "DumpFile", r"%SystemRoot%\MEMORY.DMP", "ExpandString")
+    ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                     "MinidumpDir", r"%SystemRoot%\Minidump", "ExpandString")
+    ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                     "AutoReboot", 1)
+    return ok
+
+
 # ============================================================
 # LANMAN SERVER
 # ============================================================

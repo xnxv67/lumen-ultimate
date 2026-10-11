@@ -206,8 +206,11 @@ SECTIONS = [
              "short": "Группирует svchost", "restart": True},
             {"id": "unload_dll", "emoji": "🗑️", "name": "AlwaysUnloadDll = 1",
              "short": "Выгружает DLL"},
-            {"id": "crash_dump", "emoji": "🐞", "name": "Crash Dump OFF",
-             "short": "Дампы при краше", "restart": True},
+             # ⚠ «Crash Dump OFF» убран из списка.
+             # Ставил CrashDumpEnabled = 0 — из-за этого на
+             # машине не осталось ни одного дампа, и краш
+             # KMODE_EXCEPTION_NOT_HANDLED невозможно было
+             # разобрать. Пока разбираемся — дампы нужны.
             {"id": "lanman", "emoji": "🌐", "name": "LanmanServer Size = 3",
              "short": "Сетевой буфер", "restart": True},
         ],
@@ -342,7 +345,6 @@ APPLY_FUNC = {
     "wsearch": (disk_tweaks.wsearch_off, disk_tweaks.wsearch_on),
     "svchost": (disk_tweaks.svchost_on, disk_tweaks.svchost_off),
     "unload_dll": (disk_tweaks.unload_dll_on, disk_tweaks.unload_dll_off),
-    "crash_dump": (disk_tweaks.crash_dump_off, disk_tweaks.crash_dump_on),
     "lanman": (disk_tweaks.lanman_on, disk_tweaks.lanman_off),
 
     "telemetry": (service_tweaks.telemetry_off, service_tweaks.telemetry_on),

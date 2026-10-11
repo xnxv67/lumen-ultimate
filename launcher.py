@@ -214,6 +214,25 @@ def main():
     else:
         log.warning("РЕЖИМ: ограниченный (НЕТ админ-прав)")
 
+    # ⚠ Дампы при BSOD.
+    #
+    # Твик «Crash Dump OFF» отключал запись дампов ради
+    # экономии места на диске. Экономия — несколько гигабайт,
+    # цена — невозможность разобрать краш: пользователь поиграл
+    # в PUBG, система упала с KMODE_EXCEPTION_NOT_HANDLED, а на
+    # машине не оказалось ни Minidump, ни MEMORY.DMP. Виновник
+    # остался неизвестным, потому что следов не было.
+    #
+    # Поэтому если дампы выключены — включаем их. Молча, один
+    # раз, и только если прав хватает.
+    if is_admin():
+        try:
+            from core import disk_tweaks as _dt
+            if _dt.ensure_crash_dumps():
+                log.info("[dumps] запись дампов при краше включена")
+        except Exception as e:
+            log.error(f"[dumps] {e}", e)
+
     app = QApplication(sys.argv)
     app.setApplicationName("Lumen Ultimate")
     app.setQuitOnLastWindowClosed(False)

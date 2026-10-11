@@ -96,7 +96,11 @@ TWEAK_MODULE_MAP = {
     "wsearch": disk_tweaks,
     "svchost": disk_tweaks,
     "unload_dll": disk_tweaks,
-    "crash_dump": disk_tweaks,
+    # ⚠ crash_dump убран из списка. Он ставил CrashDumpEnabled = 0,
+    # и после его применения Windows переставал писать дамп при
+    # BSOD — то есть краш становилось невозможно разобрать. При
+    #чина исчезала вместе со следами. На машине пользователя
+    # именно так и пропал единственный BSOD.
     "lanman": disk_tweaks,
 
     # Launch tweaks — уникальные id, не пересекаются с disk_tweaks и game_booster
