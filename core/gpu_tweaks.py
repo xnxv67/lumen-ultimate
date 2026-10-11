@@ -174,6 +174,34 @@ def power_latency_get() -> bool:
 
 
 def power_latency_on():
+    """
+    Настройки задержки питания.
+
+    ⚠ Раньше здесь ставилось EnablePreemption = 0 безусловно,
+    всем и вся. Это отключает вытеснение потоков процессором, и
+    на Zen 3 и новее (Ryzen 5000/7000, Intel 12+) из-за этого
+    появляются микрофризы — самый известный способ испортить
+    себе FPS.
+
+    Именно это и было причиной жалоб «твики не дают FPS, а
+    только уменьшают»: настройка ставилась в комплекте с
+    пятнадцатью безобидными и портила результат.
+
+    Теперь EnablePreemption ставится только там, где он
+    безвреден. На остальных процессорах значение просто
+    пропускается, а всё остальное применяется как раньше.
+    """
+    # безопасно ли на этом процессоре
+    allow_preemption = True
+    try:
+        from . import hardware as _hw
+        _d = _hw.detect()
+        if _d.get("is_zen3_plus") or _d.get("is_intel_11_plus"):
+            allow_preemption = False
+    except Exception:
+        # если определить не удалось — не рискуем
+        allow_preemption = False
+
     vals = [
         ("ExitLatency", 1),
         ("ExitLatencyCheckEnabled", 1),
@@ -195,10 +223,22 @@ def power_latency_on():
         ("MinimumThrottlePercent", 0),
         ("MaximumThrottlePercent", 0),
         ("MaximumPerformancePercent", 100),
-        ("EnablePreemption", 0),
     ]
+
+    # ⚠ Только на процессорах, где это не вызывает микрофризы.
+    if allow_preemption:
+        vals.append(("EnablePreemption", 0))
+    else:
+        try:
+            _ps_reg_del(
+                r"HKLM:\SYSTEM\CurrentControlSet\Control\Power",
+                "EnablePreemption")
+        except Exception:
+            pass
+
     for name, val in vals:
-        _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power", name, val)
+        _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power",
+                    name, val)
 
 
 def power_latency_off():
