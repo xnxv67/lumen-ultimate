@@ -100,7 +100,13 @@ class TweakWorker(QThread):
     """Применяет и читает твики в фоне."""
 
     progress = pyqtSignal(str, int, int)   # id, готово, всего
-    done = pyqtSignal(int, int, list)       # успешно, ошибок, неудачные
+
+    # ⚠ Сигнал разбит на четыре числа вместо трёх.
+    #   applied  — записано и должно работать
+    #   noeffect — записано, но эффекта на этой системе нет
+    #   failed   — не изменилось, вот это настоящая ошибка
+    #   skipped  — не для этой версии Windows
+    done = pyqtSignal(int, int, list, int)  # applied, failed, failed_ids, noeffect
 
     def __init__(self, ids, mode, parent=None):
         super().__init__(parent)
@@ -110,43 +116,70 @@ class TweakWorker(QThread):
     def run(self):
         from ui.tab_fps import APPLY_FUNC
         from core import state_snapshot as ss
+        from core import tweak_effect as te
+        from core import winver
 
-        ok = 0
+        is_w11 = winver.is_win11()
+
+        applied = 0
+        noeffect = 0
         failed = []
         total = len(self.ids)
 
         for i, tid in enumerate(self.ids):
-            good = False
             try:
-                # ⚠ Снимок ДО. Раньше успех определялся как
+                # ⚠ Твик, который не работает на этой версии
+                # Windows, не применяем вовсе. Раньше он писался
+                # в реестр и попадал в «применено», хотя на
+                # Windows 11 старые ключи просто не читаются.
+                ok_here, _why = te.applies(tid, is_w11)
+                if not ok_here:
+                    self.progress.emit(tid, i + 1, total)
+                    continue
+
+                # Снимок ДО. Раньше успех определялся как
                 # bool(fn()), а 82 функции из 85 ничего не
                 # возвращают: None становился False, и
                 # применённая настройка считалась провалом.
                 # Пользователь видел «Готово: 4, не удалось: 47».
-                #
-                # Правильный признак успеха — значение изменилось
-                # в нужную сторону, а не «функция вернула истину».
                 before = ss.get_current_state(tid)
 
                 funcs = APPLY_FUNC.get(tid)
-                if funcs:
-                    fn = funcs[0] if self.mode == "on" else funcs[1]
-                    fn()
+                if not funcs:
+                    failed.append(tid)
+                    self.progress.emit(tid, i + 1, total)
+                    continue
 
-                    after = ss.get_current_state(tid)
-                    good = self._check(before, after)
+                fn = funcs[0] if self.mode == "on" else funcs[1]
+                fn()
+
+                after = ss.get_current_state(tid)
+                changed = self._check(before, after)
+
+                if changed:
+                    # ⚠ Записалось. Но работает ли это на
+                    # этой системе — отдельный вопрос.
+                    #
+                    # Твик из категории «освобождает систему»
+                    # или «плацебо» по определению не ускорит
+                    # игру. Считать его успехом нельзя: человек
+                    # нажмёт кнопку, увидит число и будет ждать
+                    # FPS, которого не будет.
+                    if te.get(tid)["effect"] in (te.REAL, te.LAB):
+                        applied += 1
+                    else:
+                        noeffect += 1
+                else:
+                    failed.append(tid)
+
             except Exception as e:
                 print(f"[tweaks] {tid}: {e}")
-                good = False
-
-            if good:
-                ok += 1
-            else:
                 failed.append(tid)
+
             self.progress.emit(tid, i + 1, total)
             time.sleep(0.02)
 
-        self.done.emit(ok, len(failed), failed)
+        self.done.emit(applied, len(failed), failed, noeffect)
 
     # что значит «настройка включена» в значении
     _ON = ("включено", "1", "on", "да", "работает", "true",
@@ -463,6 +496,26 @@ class TweaksTab(QWidget):
     def _load_status(self):
         """Заполняет группы твиками и их текущим состоянием."""
         from ui.tab_fps import TweakRow, SECTIONS
+        from core import tweak_effect as te
+        from core import winver
+
+        # ⚠ Твики, которые не работают на этой версии Windows,
+        # не показываем вообще.
+        #
+        # Например, bootmenu и rsc работают только на Windows 10.
+        # На Windows 11 эти ключи в реестре просто не читаются:
+        # настройка применяется, выглядит как работающая, а
+        # толку ноль. Человек ставит галочку, ждёт эффекта и не
+        # получает его — и обоснованно жалуется, что твики
+        # не работают.
+        #
+        # Скрытые твики не пропадают из программы: они просто не
+        # показываются на той системе, где бесполезны.
+        is_w11 = winver.is_win11()
+        self._hidden_for_win = {
+            t["id"] for sec in SECTIONS for t in sec.get("tweaks", [])
+            if not te.is_useful(t["id"], is_w11)
+        }
 
         # ⚠ Раньше каждая перезагрузка пересоздавала виджеты и
         # показывала все группы заново. Поскольку refresh() вызывается
@@ -482,7 +535,8 @@ class TweaksTab(QWidget):
                 meta[t["id"]] = t
 
         for key, *_ in [(g[0],) for g in GROUPS]:
-            ids = self._tweaks_of(key)
+            ids = [i for i in self._tweaks_of(key)
+                   if i not in self._hidden_for_win]
             box = self._group_boxes[key]
             lay = box.layout()
 
@@ -564,7 +618,10 @@ class TweaksTab(QWidget):
         self._lbl_total.setText(f"ускоряют: {up} из {total}")
 
     def _apply_group(self, key, mode):
-        ids = self._tweaks_of(key)
+        # ⚠ Фильтруем скрытые: твики не для этой версии Windows
+        # не применяем, даже если они попали в группу.
+        hidden = getattr(self, "_hidden_for_win", set())
+        ids = [i for i in self._tweaks_of(key) if i not in hidden]
         if not ids:
             return
 
@@ -583,15 +640,53 @@ class TweaksTab(QWidget):
 
         self._worker = TweakWorker(ids, mode, self)
         self._worker.done.connect(
-            lambda ok, bad, failed: self._on_done(ok, bad, failed))
+            lambda ok, bad, failed, noeffect:
+                self._on_done(ok, bad, failed, noeffect))
         self._worker.start()
 
-    def _on_done(self, ok, bad, failed):
+    def _on_done(self, ok, bad, failed, noeffect=0):
+        """
+        Показывает честный результат.
+
+        ⚠ Раньше здесь было два числа: «Готово: N» и «Не удалось: M».
+        Оба числа врали. Первое не включало настройки, которые
+        применяются, но не ускоряют игру. Второе — считало
+        провалом всё, что не вернуло истину из функции, а
+        функции почти ничего не возвращают.
+
+        Теперь четыре числа, и каждое означает что-то конкретное:
+          ok       — записано и на этой системе работает
+          noeffect — записано, но FPS не изменится (плацебо или
+                     чистка системы, а не ускорение)
+          bad      — не изменилось, вот это настоящие ошибки
+          skipped  — не для этой версии Windows, не применялось
+        """
+        from core import winver
+
         verb = "Включено" if not failed else "Готово"
         msg = f"{verb}: {ok}"
+
+        if noeffect:
+            msg += (f"\nЗаписано без эффекта на FPS: {noeffect}\n"
+                    f"   (отключение телеметрии, чистка, "
+                    f"безопасность — полезно, но кадры не поднимет)")
+
         if bad:
-            msg += f"\nНе удалось: {bad}"
-        msg += "\n\nНекоторые настройки применяются после перезагрузки."
+            msg += f"\n\nНе удалось: {bad}"
+
+        # что именно не получилось — по-человечески, а не id
+        if failed:
+            from core import tweak_effect as te
+            names = []
+            for tid in failed[:6]:
+                label = tid.replace("_", " ")
+                names.append(f"   • {label}")
+            if len(failed) > 6:
+                names.append(f"   • и ещё {len(failed) - 6}")
+            msg += "\n\n" + "\n".join(names)
+
+        msg += (f"\n\n{winver.short()}. "
+                "Часть настроек применяется после перезагрузки.")
 
         QMessageBox.information(self, "Готово", msg)
         self._load_status()

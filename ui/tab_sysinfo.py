@@ -88,9 +88,28 @@ class SysInfoTab(QWidget):
             data = sysinfo.get_all()
 
             w = data["windows"]
+
+            # ⚠ Раньше здесь показывалось w["name"] из реестра.
+            # На Windows 11 это поле всё ещё говорит
+            # «Windows 10 Pro» — Microsoft не обновляла его с
+            # времён десятки, чтобы старые программы не ломались.
+            #
+            # Проверено на машине пользователя: сборка 28000 —
+            # это Windows 11, а программа показывала «Windows».
+            # Теперь версия определяется по номеру сборки.
+            try:
+                from core import winver
+                wname = winver.get_info()["name"]
+                wbuild = winver.get_info()["build"]
+                if winver.get_info()["display"]:
+                    wbuild = (f"{wbuild} ({winver.get_info()['display']})")
+            except Exception:
+                wname = w["name"]
+                wbuild = w["build"]
+
             self.info_lay.addWidget(self._make_section("🪟 WINDOWS", [
-                ("Версия", w["name"]),
-                ("Сборка", w["build"]),
+                ("Версия", wname),
+                ("Сборка", str(wbuild)),
                 ("Архитектура", w["arch"]),
             ]))
 
