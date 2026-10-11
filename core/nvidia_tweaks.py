@@ -13,6 +13,25 @@ core/nvidia_tweaks.py  🌟 ULTIMATE
 ⚠ Часть параметров требует перезагрузки — UI помечает такие звёздочкой.
 """
 
+
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `perf_mode_on(); result["perf_mode"] = "OK"`.
+    Функции ничего не возвращали, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 import subprocess  # noqa
 
 from . import reg
@@ -311,12 +330,15 @@ def apply_all() -> dict:
     if not has_nvidia():
         return {"skipped": "нет NVIDIA"}
 
-    perf_mode_on();      result["perf_mode"] = "OK"
-    low_latency_on();     result["low_latency"] = "OK"
-    tdr_on();             result["tdr"] = "OK"
-    telemetry_on();       result["telemetry"] = "OK"
-    telemetry_policy_on();result["telemetry_policy"] = "OK"
-    shim_on();            result["shim"] = "OK"
+    # ⚠ Раньше здесь стояло `perf_mode_on(); result["perf_mode"] = "OK"`.
+    # Функции ничего не возвращали, поэтому отчёт всегда был
+    # «всё получилось» — даже когда запись в реестр запрещена.
+    result["perf_mode"] = _report(perf_mode_on())
+    result["low_latency"] = _report(low_latency_on())
+    result["tdr"] = _report(tdr_on())
+    result["telemetry"] = _report(telemetry_on())
+    result["telemetry_policy"] = _report(telemetry_policy_on())
+    result["shim"] = _report(shim_on())
     return result
 
 
@@ -325,12 +347,12 @@ def revert_all() -> dict:
     if not has_nvidia():
         return {"skipped": "нет NVIDIA"}
 
-    powermode_revert();   result["powermode"] = "OK"
-    low_latency_off();    result["low_latency"] = "OK"
-    tdr_off();            result["tdr"] = "OK"
-    telemetry_off();      result["telemetry"] = "OK"
-    telemetry_policy_off(); result["telemetry_policy"] = "OK"
-    shim_off();           result["shim"] = "OK"
+    result["powermode"] = _report(powermode_revert())
+    result["low_latency"] = _report(low_latency_off())
+    result["tdr"] = _report(tdr_off())
+    result["telemetry"] = _report(telemetry_off())
+    result["telemetry_policy"] = _report(telemetry_policy_off())
+    result["shim"] = _report(shim_off())
     return result
 
 

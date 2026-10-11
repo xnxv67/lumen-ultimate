@@ -1,3 +1,21 @@
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `xxx_on(); result["k"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 """
 core/gpu_tweaks.py
 ShaderCache, Thread Priority, Power Latency, HDCP, Scaling.
@@ -394,19 +412,19 @@ def get_all_status() -> dict:
 
 def apply_all() -> dict:
     result = {}
-    shader_cache_on(); result["shader_cache"] = "OK"
-    thread_priority_on(); result["thread_priority"] = "OK"
-    power_latency_on(); result["power_latency"] = "OK"
-    hdcp_off(); result["hdcp_off"] = "OK"
-    scaling_off(); result["scaling_off"] = "OK"
+    result["shader_cache"] = _report(shader_cache_on())
+    result["thread_priority"] = _report(thread_priority_on())
+    result["power_latency"] = _report(power_latency_on())
+    result["hdcp_off"] = _report(hdcp_off())
+    result["scaling_off"] = _report(scaling_off())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    shader_cache_off(); result["shader_cache"] = "OK"
-    thread_priority_off(); result["thread_priority"] = "OK"
-    power_latency_off(); result["power_latency"] = "OK"
-    hdcp_on(); result["hdcp_off"] = "OK"
-    scaling_on(); result["scaling_off"] = "OK"
+    result["shader_cache"] = _report(shader_cache_off())
+    result["thread_priority"] = _report(thread_priority_off())
+    result["power_latency"] = _report(power_latency_off())
+    result["hdcp_off"] = _report(hdcp_on())
+    result["scaling_off"] = _report(scaling_on())
     return result
