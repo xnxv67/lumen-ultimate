@@ -42,6 +42,50 @@ def _hw():
     return hw.fast()
 
 
+def _is_zen3_plus(hw_) -> bool:
+    """
+    Zen 3+ (Ryzen 5000/7000/9000) или Intel 12+.
+
+    ⚠ Флаг живёт в hardware.detect(), но не в hardware.fast() —
+    а _hw() отдаёт быструю выборку, пока полная проверка не
+    прошла. Раньше проверка читала hw_.get("is_zen3_plus"),
+    получала None и молча пропускала вредную настройку.
+
+    Поэтому здесь два пути: сперва флаг из выборки, а если его
+    нет — определение по имени процессора, которое доступно
+    всегда. Лучше опереться на имя, чем писать 0 туда, где
+    на Zen 3+ система встаёт на микрофризы.
+    """
+    for src in (hw_, hw_.get("cpu") or {}):
+        v = src.get("is_zen3_plus")
+        if v is not None:
+            if v:
+                return True
+            break
+
+    v = (hw_.get("cpu") or {}).get("is_intel_11_plus")
+    if v is not None:
+        if v:
+            return True
+        return False
+
+    name = ((hw_.get("cpu") or {}).get("name") or "").lower()
+    if not name:
+        return False
+
+    zen = ("ryzen 5" in name and any(m in name for m in
+            ("5600", "5700", "5800", "7500", "7600", "7700",
+             "7800", "7900", "7950", "9600", "9700", "9800",
+             "9900", "9950")),
+           "ryzen 7" in name and any(m in name for m in
+            ("5700", "5800", "7700", "7800", "9800", "9900")),
+           "ryzen 9" in name and any(m in name for m in
+            ("5900", "5950", "7900", "7950", "9900", "9950")))
+    intel = any(m in name for m in ("12th gen", "13th gen", "14th gen",
+                                    "i7-12", "i9-12", "i5-12"))
+    return any(zen) or intel
+
+
 def verify_hardware_full(on_done=None):
     """
     Запускает полную проверку в фоне и обновляет вердикты.
@@ -89,23 +133,38 @@ def registered_keys():
 # ============================================================
 # УТИЛИТЫ ДЛЯ ПРАВИЛ
 # ============================================================
+# ⚠ ВНИМАНИЕ, ПРОВОДАМ. Раньше эти три функции возвращали
+# ГОТОВЫЙ кортеж из трёх элементов:
+#
+#     return "blocked", "текст", ""      # ← а правила писали
+#
+#     early = _not_nvidia(hw_)
+#     if early:
+#         return early + ("",)            # ← 3 + 1 = 4 значения
+#
+# Из-за этого 42 правила из 141 возвращали четыре элемента вместо
+# трёх, verify() ловил ValueError и молча ставил «не проверено».
+# На любой машине без NVIDIA половина проверок не работала.
+#
+# Теперь утилиты возвращают ТОЛЬКО пару (статус, причина), и третий
+# элемент — текст эффекта — добавляет правило: `return early + ("",)`.
 def _no_gpu(hw_):
     if not hw_["gpu"]["name"]:
-        return "blocked", "Видеокарта не определена", ""
+        return "blocked", "Видеокарта не определена"
     return None
 
 
 def _not_nvidia(hw_):
     if not hw_["gpu"]["nvidia"]:
         return ("blocked",
-                f"Только для NVIDIA. У тебя {hw_['gpu']['name']}", "")
+                f"Только для NVIDIA. У тебя {hw_['gpu']['name']}")
     return None
 
 
 def _laptop(hw_):
     if hw_["is_laptop"]:
         return ("risky",
-                "На ноутбуке может снизить автономность или перегрев", "")
+                "На ноутбуке может снизить автономность или перегрев")
     return None
 
 
@@ -289,6 +348,35 @@ def _r_stereo(hw_, spec):
 # ============================================================
 # ПРАВИЛА: НАСТРОЙКИ ПРОСТЫХ (tab_easy)
 # ============================================================
+GFX_KEY = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
+
+
+def _low_latency_on() -> int:
+    """
+    Текущее значение LowLatencyMode как число.
+
+    Возвращает 0, если выключено. Значение 1 — это тоже включённый
+    Low Latency, просто «низкий», а не Ultra. Раньше здесь стояло
+    сравнение `== 2`, и режим 1 считался выключенным — а именно
+    на связке HAGS + LowLatencyMode=1 машина падала с
+    KMODE_EXCEPTION_NOT_HANDLED.
+    """
+    from . import reg
+    try:
+        return int(reg.get_value(GFX_KEY, "LowLatencyMode", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _hags_on() -> bool:
+    """Включён ли HwSchMode = 2."""
+    from . import reg
+    try:
+        return int(reg.get_value(GFX_KEY, "HwSchMode", 0) or 0) == 2
+    except (TypeError, ValueError):
+        return False
+
+
 @rule("power_max")
 def _r_power_max(hw_, spec):
     """Видеокарта на максимум — PowerMgt=0."""
@@ -322,6 +410,15 @@ def _r_low_latency(hw_, spec):
                 f"{hw_['gpu']['name']} слишком старая для Low Latency Ultra",
                 "")
 
+    # ⚠ Обратная сторона той же связки. Смотрим, а не гадаем:
+    # если HAGS уже включён, Low Latency включать нельзя.
+    if _hags_on():
+        return ("risky",
+                "Одновременно включён HAGS. Эта связка роняет систему "
+                "с KMODE_EXCEPTION_NOT_HANDLED во время игры — "
+                "сначала выключи HAGS",
+                "")
+
     return ("ok",
             "Работает на твоей карте. Если кадры дёргаются — выключи",
             "+2–5% FPS")
@@ -340,6 +437,22 @@ def _r_hags(hw_, spec):
         return ("blocked",
                 f"{hw_['gpu']['name']} не поддерживает HAGS", "")
 
+    # ⚠ ГЛАВНОЕ. HAGS и Low Latency нельзя включать вместе.
+    # На этой машине такая связка роняла систему с BSOD
+    # KMODE_EXCEPTION_NOT_HANDLED прямо во время игры в PUBG.
+    # Раньше правило про это молчало и ставило «ok» — то есть
+    # программа сама предлагала собрать комбинацию, которая
+    # уже доказанно крашит. Проверяем оба значения: LowLatencyMode
+    # и 2 (Ultra), и 1 (низкий) — падало на обоих.
+    ll = _low_latency_on()
+    if ll:
+        kind = "Ultra" if ll == 2 else "низкий"
+        return ("risky",
+                f"Одновременно включён Low Latency ({kind}). "
+                "Эта связка роняет систему с KMODE_EXCEPTION_NOT_HANDLED "
+                "во время игры — сначала выключи Low Latency",
+                "")
+
     if hw_["gpu"].get("vram_mb", 0) and hw_["gpu"]["vram_mb"] < 4096:
         return ("limited",
                 "Мало VRAM — эффект будет скромный", "+2–5% FPS")
@@ -351,7 +464,12 @@ def _r_hags(hw_, spec):
 @rule("tdr")
 def _r_tdr(hw_, spec):
     if not hw_["gpu"]["name"]:
-        return ("warning", "Видеокарта не определена", "")
+        # ⚠ Раньше здесь стоял статус "warning". Такого статуса нет
+        # ни в STATUS_LABELS, ни в словарях цветов интерфейса, и
+        # verify() молча превращал его в "unknown" — то есть вместо
+        # «не смогли определить видеокарту» человек видел
+        # «не проверено». Статуса-предупреждения не существует.
+        return ("unknown", "Видеокарта не определена", "")
     return ("ok",
             "Windows не будет перезагружать драйвер при долгой нагрузке",
             "защита от вылетов")
@@ -362,8 +480,22 @@ def _r_no_lag(hw_, spec):
     early = _laptop(hw_)
     if early:
         return early + ("",)
+
+    # ⚠ Это переключатель ставит EnablePreemption. На Zen 3+ и Intel 12+
+    # значение 0 даёт микрофризы — там его писать нельзя, и
+    # gpu_tweaks.py:power_latency_apply() именно так и поступает.
+    # Правило проверки про это молчало и ставило «ok», то есть
+    # обещало эффект от настройки, которую код применения
+    # на этой машине просто не выполнит.
+    if _is_zen3_plus(hw_):
+        return ("none",
+                "Твой процессор (Zen 3+ / Intel 12+) не терпит "
+                "отключения вытеснения — будут микрофризы. "
+                "Настройка намеренно не применяется",
+                "0% — не применяется на этом процессоре")
+
     return ("ok",
-            "Убирает лишние переключения планировщика GPU",
+            "Убирает лишние переключения планировка GPU",
             "+1–3%, микрофризы реже")
 
 
@@ -1220,7 +1352,18 @@ def verify(key: str, spec: dict = None) -> dict:
     except Exception as e:
         status, reason, gain = "unknown", f"Ошибка проверки: {e}", ""
 
-    icon, label, color = STATUS_LABELS.get(status, STATUS_LABELS["unknown"])
+    # ⚠ Статус, которого нет в STATUS_LABELS, раньше молча
+    # превращался в "unknown": иконка и цвет менялись, а сам
+    # статус оставался в ответе, и UI рисовал его уже не по
+    # словарю. Так в коде жил несуществующий "warning".
+    # Теперь это видно сразу и в консоли, и пользователю.
+    if status not in STATUS_LABELS:
+        print(f"[verify] {key}: неизвестный статус {status!r} — "
+              f"допустимые: {sorted(STATUS_LABELS)}")
+        reason = f"{reason} (правило вернуло неизвестный статус: {status})"
+        status = "unknown"
+
+    icon, label, color = STATUS_LABELS[status]
 
     return {
         "key": key,

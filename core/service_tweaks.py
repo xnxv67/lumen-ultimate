@@ -328,9 +328,13 @@ def biometric_on():
 # СТАТУС
 def _all_service_names() -> list:
     """Все службы, которыми интересуется модуль."""
+    # ⚠ Раньше здесь было SENSORS_SERVICES — имени с такой буквой в
+    # модуле нет, есть SENSOR_SERVICES. Исключение ловилось молча
+    # (continue), и весь список остальных служб терялся целиком:
+    # статус читался не для семи групп, а для пустого множества.
     names = set()
     for group in (TELEMETRY_SERVICES, JUNK_SERVICES, XBOX_SERVICES,
-                  PRINT_SERVICES, REMOTE_SERVICES, SENSORS_SERVICES,
+                  PRINT_SERVICES, REMOTE_SERVICES, SENSOR_SERVICES,
                   BIOMETRIC_SERVICES):
         try:
             names.update(group)

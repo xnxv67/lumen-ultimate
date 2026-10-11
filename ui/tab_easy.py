@@ -358,19 +358,34 @@ class EasyRow(QFrame):
         check = verify.verify(key, spec)
         self._check = check
 
-        gain_text = check["gain"] or spec["gain"]
+        # ⚠ Тут раньше стояло `check["gain"] or spec["gain"]`.
+        # Второй член — это захардкоженное обещание из SIMPLE,
+        # и оно как раз лезло в интерфейс, когда проверка молчала:
+        # в каталоге лежало «+5–15% FPS», хотя verify.py в комментарии
+        # прямо называет эту цифру неподтверждённой.
+        #
+        # Проверка обязана быть единственным источником. Если она
+        # ничего не сказала — значит честный ответ «не знаю»,
+        # а не выдуманный процент.
+        gain_text = check["gain"]
         gain_color = check.get("gain_color") or \
             self._gain_color(spec["gain_kind"])
 
-        gain = QLabel(f"{check['icon']} {gain_text}")
-        gain.setWordWrap(True)
-        gain.setStyleSheet(f"""
-            color: {gain_color};
-            font-size: 12px;
-            font-weight: 700;
-            background: transparent;
-        """)
-        txt.addWidget(gain)
+        # Если проверка не назвала эффект — строку не создаём вовсе.
+        # Раньше она всё равно появлялась, потому что под неё
+        # подставлялось захардкоженное обещание из SIMPLE.
+        # Именно создание, а не setVisible: скрытый виджет Qt всё
+        # равно показывает, когда родителя делают видимым.
+        if gain_text:
+            gain = QLabel(f"{check['icon']} {gain_text}".strip())
+            gain.setWordWrap(True)
+            gain.setStyleSheet(f"""
+                color: {gain_color};
+                font-size: 12px;
+                font-weight: 700;
+                background: transparent;
+            """)
+            txt.addWidget(gain)
 
         # Почему такой вердикт — только если есть что сказать.
         # Раньше цвет был молчалив: красный оттенок означал то
