@@ -45,9 +45,26 @@ class PingTab(QWidget):
     def __init__(self):
         super().__init__()
         self.rows = {}
+        self._loaded = False
         TweakRow.clear_instances()
         self._init_ui()
-        self._load_status()
+        # ⚠ Раньше здесь стоял вызов self._load_status().
+        #
+        # Он запускает netsh — это процесс, 0,7 секунды. Вкладка
+        # создаётся при первом переходе на неё, то есть уже
+        # после появления окна, но переход всё равно подвисал
+        # на секунду. При обходе всех вкладок это давало лишние
+        # 0,7 секунды.
+        #
+        # Теперь состояние читается при первом показе, то есть
+        # когда человек уже смотрит на вкладку.
+
+    def showEvent(self, event):
+        """Читает состояние только когда вкладку открыли."""
+        super().showEvent(event)
+        if not self._loaded:
+            self._loaded = True
+            self._load_status()
 
     def _init_ui(self):
         self.setStyleSheet("background: transparent;")

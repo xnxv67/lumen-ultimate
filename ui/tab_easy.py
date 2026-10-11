@@ -667,6 +667,13 @@ class EasyTab(QWidget):
         scroll.setWidget(container)
         root.addWidget(scroll, 1)
 
+        # ⚠ Блок задержки ввода. Отдельный от списка выше,
+        # потому что эти настройки не про количество кадров,
+        # а про время между нажатием клавиши и картинкой на
+        # экране. В общем списке они выглядели бы как
+        # «ускоряют FPS», а это неправда.
+        root.addWidget(self._build_input_lag())
+
         root.addWidget(self._build_bottom())
 
     def _add_row(self, lay, key):
@@ -796,6 +803,196 @@ class EasyTab(QWidget):
         v.addWidget(g)
 
         return card
+
+
+    # ============================================================
+    # ЗАДЕРЖКА ВВОДА
+    # ============================================================
+    def _build_input_lag(self) -> QWidget:
+        """
+        Блок настроек задержки ввода.
+
+        Отдельный от списка твиков, потому что здесь про то,
+        что стоит между нажатием клавиши и картинкой на
+        экране, а не про количество кадров в секунду.
+        """
+        from core import auto_tuner as at
+        from core import input_lag as il
+        from core import security_latency as sl
+
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(10)
+
+        title = QLabel("🎯  Задержка ввода")
+        title.setStyleSheet(f"""
+            QLabel {{
+                color: {theme.TEXT};
+                font-size: 15px;
+                font-weight: 800;
+            }}
+        """)
+        v.addWidget(title)
+
+        # --- что определили ---
+        prof, why = at.detect_profile()
+        info = QLabel(f"Для твоего компьютера подходит: "
+                      f"{at.PROFILES[prof]['label']}\n{why}")
+        info.setWordWrap(True)
+        info.setStyleSheet(f"""
+            QLabel {{
+                color: {theme.TEXT_DIM};
+                font-size: {theme.FONT_SMALL}px;
+            }}
+        """)
+        v.addWidget(info)
+
+        # --- выбор профиля ---
+        row = QHBoxLayout()
+        row.setSpacing(8)
+
+        for key in (at.SHOOTER, at.BALANCED, at.SAFE):
+            cfg = at.PROFILES[key]
+            btn = LineButton(cfg["label"].split("—")[-1].strip()
+                             if "—" in cfg["label"] else cfg["label"])
+            btn.setToolTip(cfg["desc"])
+            btn.clicked.connect(lambda _=None, k=key: self._apply_latency(k))
+            row.addWidget(btn)
+
+        v.addLayout(row)
+
+        # --- состояние безопасных настроек ---
+        # ⚠ Раньше здесь читалось состояние всех трёх настроек
+        # сразу, а timer_get() дёргает bcdedit — это запуск
+        # процесса. Вкладка создаётся при первом открытии, и
+        # окно открывалось на 7 секунд вместо полутора.
+        #
+        # Теперь читаем только то, что берётся из реестра
+        # (мгновенно), а состояние таймера — после показа,
+        # отдельной задачей.
+        st = il.status_light()
+        state_parts = []
+        for k, t, _g, _o, _f, d, _a in il.ITEMS:
+            val = st.get(k)
+            if val is None:
+                mark = "?"      # состояние таймера уточняется позже
+            elif val:
+                mark = "✓"
+            else:
+                mark = "·"
+            state_parts.append(f"{mark} {t}")
+        state = QLabel("Сейчас настроено:  " + "   ".join(state_parts))
+        state.setStyleSheet(f"""
+            QLabel {{ color: {theme.TEXT_DIM};
+                      font-size: {theme.FONT_SMALL}px; }}
+        """)
+        v.addWidget(state)
+
+        # --- безопасность: отдельная кнопка с предупреждением ---
+        cost, cost_why = sl.latency_cost()
+
+        sec = QHBoxLayout()
+        sec.setSpacing(8)
+
+        if sl.status()["active"]:
+            if cost == "есть":
+                sec_label = f"Изоляция ядра: ВКЛ — {cost_why}"
+            else:
+                sec_label = "Защита включена"
+        else:
+            sec_label = "Изоляция ядра и VBS выключены — по этой части задержка уже минимальна"
+
+        sl_info = QLabel(sec_label)
+        sl_info.setWordWrap(True)
+        sl_info.setStyleSheet(f"""
+            QLabel {{ color: {theme.TEXT_DIM};
+                      font-size: {theme.FONT_SMALL}px; }}
+        """)
+        sec.addWidget(sl_info, 1)
+
+        if sl.status()["active"]:
+            btn_sec = LineButton("⚠  Отключить защиту")
+            btn_sec.setToolTip(
+                "Снижает безопасность Windows.\n"
+                "Что именно теряется — спросит и покажет.")
+            btn_sec.clicked.connect(self._disable_security)
+        else:
+            btn_sec = LineButton("🛡  Вернуть защиту")
+            btn_sec.clicked.connect(self._enable_security)
+
+        sec.addWidget(btn_sec)
+        v.addLayout(sec)
+
+        v.addWidget(QLabel(
+            "Mitigations от Spectre v2 не трогаются: на Zen 4 и "
+            "Intel 12+ выигрыш от их отключения не отличается от "
+            "погрешности, а риск настоящий."))
+
+        return card
+
+    def _apply_latency(self, profile_key: str):
+        """Применяет профиль задержки ввода."""
+        from core import auto_tuner as at
+
+        cfg = at.PROFILES[profile_key]
+        reply = QMessageBox.question(
+            self, "Настроить задержку ввода?",
+            f"{cfg['label']}\n\n{cfg['desc']}\n\n"
+            "Что изменится:\n"
+            "• приоритет игровых потоков\n"
+            "• системный таймер (нужна перезагрузка)\n"
+            "• ожидание подтверждения в сети\n\n"
+            "Ничего из этого не может сломать систему — "
+            "всё обратимо кнопкой отката.\n\n"
+            "Продолжить?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        res = at.apply(profile_key)
+        QMessageBox.information(self, "Готово", at.report(res))
+        self.refresh()
+
+    def _disable_security(self):
+        """Отключение изоляции ядра — только через явное согласие."""
+        from core import security_latency as sl
+
+        if sl.hvci_locked():
+            QMessageBox.warning(
+                self, "Заблокировано",
+                "Изоляция ядра заблокирована политикой системы.\n\n"
+                "Это бывает на рабочих и школьных компьютерах. "
+                "Изменить нельзя.")
+            return
+
+        reply = QMessageBox.question(
+            self, "Отключить защиту Windows?",
+            sl.security_warning()
+            + f"\n\nОжидаемый выигрыш: {sl.latency_cost()[1]}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        ok, msg = sl.disable_both()
+        if ok:
+            QMessageBox.information(self, "Готово", msg)
+        else:
+            QMessageBox.warning(self, "Не получилось", msg)
+        self.refresh()
+
+    def _enable_security(self):
+        from core import security_latency as sl
+        ok, msg = sl.enable_both()
+        if ok:
+            QMessageBox.information(self, "Готово", msg)
+        else:
+            QMessageBox.warning(self, "Не получилось", msg)
+        self.refresh()
 
     def _build_bottom(self) -> QWidget:
         card = Card()

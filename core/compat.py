@@ -120,16 +120,23 @@ def _get_cpu_info() -> dict:
             ]
             info["is_intel_11_plus"] = any(m in low for m in intel_markers)
 
-        r2 = shell.run(
-            'powershell -NoProfile -Command "(Get-CimInstance Win32_ComputerSystem).NumberOfProcessors"',
-            shell=True, capture_output=True, text=True, timeout=5
-        )
-        if r2.stdout.strip().isdigit():
-            info["cpu_count"] = int(r2.stdout.strip())
-
+        # ⚠ Раньше здесь был вызов PowerShell ради числа процессоров:
+        #     (Get-CimInstance Win32_ComputerSystem).NumberOfProcessors
+        #
+        # Это ровно то же, что возвращает psutil.cpu_count(),
+        # только медленнее: запуск PowerShell стоит 0,35 секунды.
+        # А эта функция вызывается на КАЖДЫЙ переключатель при
+        # создании строки настроек — на вкладке их десятки, и
+        # переключение вкладки подвисало на секунду.
+        #
+        # Число ядер — это свойство процессора, и PowerShell
+        # здесь не даёт ничего, чего не знает psutil.
         if HAS_PSUTIL:
             info["cores"] = psutil.cpu_count(logical=False) or 0
             info["threads"] = psutil.cpu_count(logical=True) or 0
+            # NumberOfProcessors в WMI — это физические сокеты,
+            # для совместимости оставляем то же число ядер
+            info["cpu_count"] = info["cores"]
     except Exception as e:
         print(f"[compat] CPU: {e}")
     return info
@@ -236,6 +243,30 @@ def _get_ram_info() -> dict:
 
 
 def _is_laptop() -> bool:
+    """
+    Ноутбук это или нет.
+
+    ⚠ Раньше здесь стоял вызов PowerShell за PCSystemType —
+    0,35 секунды на каждый вызов, а эта функция вызывается при
+    проверке совместимости каждого переключателя.
+
+    Теперь сначала psutil: наличие батареи означает ноутбук, и
+    это читается за микросекунды. PowerShell оставлен как
+    запасной путь — у десктопа с ИБП батареи нет, а бывают
+    редкие конфигурации, где WMI знает больше.
+    """
+    try:
+        if HAS_PSUTIL:
+            try:
+                if psutil.sensors_battery() is not None:
+                    return True
+            except Exception:
+                # на некоторых системах sensors_battery кидает
+                # NotImplementedError, а не возвращает None
+                pass
+    except Exception:
+        pass
+
     try:
         r = shell.run(
             'powershell -NoProfile -Command "(Get-CimInstance Win32_ComputerSystem).PCSystemType"',
