@@ -44,46 +44,55 @@ def _hw():
 
 def _is_zen3_plus(hw_) -> bool:
     """
-    Zen 3+ (Ryzen 5000/7000/9000) или Intel 12+.
+    Zen 3+ (Ryzen 5000/7000/9000) или Intel 11+.
 
-    ⚠ Флаг живёт в hardware.detect(), но не в hardware.fast() —
-    а _hw() отдаёт быструю выборку, пока полная проверка не
-    прошла. Раньше проверка читала hw_.get("is_zen3_plus"),
-    получала None и молча пропускала вредную настройку.
+    ⚠ Что было не так. Функцию писал я, и в ней были две ошибки,
+    пойманные аудитом:
 
-    Поэтому здесь два пути: сперва флаг из выборки, а если его
-    нет — определение по имени процессора, которое доступно
-    всегда. Лучше опереться на имя, чем писать 0 туда, где
-    на Zen 3+ система встаёт на микрофризы.
+    1) Цикл с `break`: если в выборке есть is_zen3_plus = False,
+       цикл выходил и НЕ ДОХОДИЛ до проверки is_intel_11_plus.
+       То есть на Intel 13/14 (где флаги есть после фоновой
+       проверки) функция возвращала False, а должна True.
+
+    2) Регулярка Intel знала только «12th gen», «13th gen»,
+       «14th gen», «i7-12», «i9-12», «i5-12». Настоящие имена
+       в реестре выглядят иначе: «Intel Core i9-13900K»,
+       «Intel Core i9-14900K», «Intel Core Ultra 7 155H» —
+       ни один не подходил под «13th gen».
+
+    Теперь решение принимает сам hardware: там эти флаги уже
+    посчитаны по одной логике на всё приложение. Своя регулярка
+    не нужна и была источником расхождений.
     """
-    for src in (hw_, hw_.get("cpu") or {}):
-        v = src.get("is_zen3_plus")
-        if v is not None:
-            if v:
+    # 1) Спросить у hardware — источник истины один на проект
+    try:
+        from . import hardware as _hw_mod
+        cpu_name = (hw_.get("cpu") or {}).get("name") or ""
+        if cpu_name:
+            if (_hw_mod._is_zen3_plus(cpu_name)
+                    or _hw_mod._is_intel_11_plus(cpu_name)):
                 return True
-            break
+            return False
+    except Exception:
+        pass
 
-    v = (hw_.get("cpu") or {}).get("is_intel_11_plus")
-    if v is not None:
-        if v:
-            return True
+    # 2) Флаги из выборки (если hardware их не дал)
+    cpu = hw_.get("cpu") or {}
+    for src in (hw_, cpu):
+        for key in ("is_zen3_plus", "is_intel_11_plus"):
+            v = src.get(key)
+            if v is not None:
+                return bool(v)
+
+    # 3) Последний довод: имя процессора. Достаточно, чтобы
+    #    отличить «AMD новый» от «AMD старый», Intel не трогаем.
+    name = (cpu.get("name") or "").lower()
+    if not name or "ryzen" not in name:
         return False
-
-    name = ((hw_.get("cpu") or {}).get("name") or "").lower()
-    if not name:
-        return False
-
-    zen = ("ryzen 5" in name and any(m in name for m in
-            ("5600", "5700", "5800", "7500", "7600", "7700",
-             "7800", "7900", "7950", "9600", "9700", "9800",
-             "9900", "9950")),
-           "ryzen 7" in name and any(m in name for m in
-            ("5700", "5800", "7700", "7800", "9800", "9900")),
-           "ryzen 9" in name and any(m in name for m in
-            ("5900", "5950", "7900", "7950", "9900", "9950")))
-    intel = any(m in name for m in ("12th gen", "13th gen", "14th gen",
-                                    "i7-12", "i9-12", "i5-12"))
-    return any(zen) or intel
+    return any(m in name for m in
+               ("5600", "5700", "5800", "7500", "7600", "7700",
+                "7800", "7900", "7950", "9600", "9700", "9800",
+                "9900", "9950"))
 
 
 def verify_hardware_full(on_done=None):
@@ -616,7 +625,15 @@ def _r_monitor(hw_, spec):
                 f"этого монитора. Частота выставлена правильно.",
                 "")
 
-    return ("risk", c["reason"], c["gain"])
+    # ⚠ Раньше здесь стояло ("risk", ...). Такого статуса нет в
+    # STATUS_LABELS: там ok/limited/none/risky/blocked/unknown.
+    # verify() превращал его в "unknown" и дописывал в reason
+    # «(правило вернуло неизвестный статус: risk)».
+    #
+    # То есть на самой частой ситуации, ради которой правило и
+    # писалось (60 Гц на 144-герцевом мониторе) пользователь видел
+    # «❓ Не проверено» вместо «частота занижена».
+    return ("risky", c["reason"], c["gain"])
 
 
 
@@ -657,6 +674,18 @@ def _r_defender(hw_, spec):
 def _r_core_isolation(hw_, spec):
     threads = hw_.get("cpu_threads", 0)
 
+    # ⚠ Число потоков знает только полная проверка (detect()).
+    # Быстрая выборка hw.fast(), которую отдаёт _hw(), пока
+    # возвращает cpu_threads = 0 — и раньше правило писало
+    # пользователю «У тебя 0 потоков — слишком мало».
+    #
+    # Ноль потоков — это не характеристика машины, это «не знаю».
+    # Такое и должно показываться как «не проверено».
+    if not threads:
+        return ("unknown",
+                "Не удалось прочитать число потоков — проверь "
+                "железо в фоне, вердикт уточнится", "")
+
     if threads < 8:
         return ("none",
                 f"У тебя {threads} потоков — слишком мало, "
@@ -666,7 +695,7 @@ def _r_core_isolation(hw_, spec):
     if early:
         return early + ("",)
 
-    if not hw_.get("has_smt", True) and threads <= 8:
+    if hw_.get("has_smt") is False and threads <= 8:
         return ("limited",
                 "Без Hyper-Threading эффект минимален", "+0–1%")
 

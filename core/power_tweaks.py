@@ -198,7 +198,7 @@ def power_plan_high():
 
 
 def power_plan_balanced():
-    _run(f"powercfg /setactive {BALANCED_GUID}")
+    return bool(_run(f"powercfg /setactive {BALANCED_GUID}"))
 
 
 # ============================================================
@@ -221,10 +221,13 @@ def power_throttling_off():
 
 
 def power_throttling_on():
-    _ps_reg_set(
+    # ⚠ Раньше здесь ставилось PowerThrottlingOff = 0, то есть
+    # появлялась новая запись там, где её не было. Правильный
+    # возврат — удалить параметр: Windows применит свой дефолт.
+    return bool(_ps_reg_del(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling",
-        "PowerThrottlingOff", 0
-    )
+        "PowerThrottlingOff"
+    ))
 
 
 # ============================================================
@@ -361,17 +364,18 @@ def mmcss_off():
     возвращается и он — иначе откат был неполным.
     """
     base = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Games"
-    _ps_reg_del(base, "Priority")
-    _ps_reg_del(base, "Scheduling Category")
-    _ps_reg_del(base, "SFIO Priority")
-    _ps_reg_del(base, "GPU Priority")
+    ok = True
+    for name in ("Priority", "Scheduling Category", "SFIO Priority",
+                 "GPU Priority"):
+        ok = _ps_reg_del(base, name) or ok
 
     # Штатное значение = 20. Удалять нельзя: Windows ждёт это поле,
     # без него планировщик работает иначе.
-    _ps_reg_set(
+    ok = _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
         "SystemResponsiveness", 20, "DWord"
-    )
+    ) or ok
+    return ok
 
 
 # ============================================================
@@ -405,9 +409,9 @@ def apply_all() -> dict:
     он не входит.
     """
     result = {}
-    power_plan_ultimate(); result["power_plan"] = "OK"
-    power_throttling_off(); result["power_throttling"] = "OK"
-    mmcss_on(); result["mmcss"] = "OK"
+    result["power_plan"] = "OK" if power_plan_ultimate() else "Ошибка"
+    result["power_throttling"] = "Ошибка" if power_throttling_off() is False else "OK"
+    result["mmcss"] = "OK" if mmcss_on() else "Ошибка"
     return result
 
 
@@ -415,12 +419,28 @@ def revert_all() -> dict:
     """
     Возврат к заводским.
 
-    dpc_on() вызывается всегда: даже если пользователь включал твик
-    вручную, при откате чистим его — иначе он остался бы навсегда.
+    ⚠ Раньше здесь вызывался dpc_on() — то есть откат ЧИСТИЛ
+    вредный твик, но не трогал опасные. Асимметрия была ровно
+    наоборот нужной:
+
+      dpc            — сам проект помечает как ВРЕДНЫЙ на Ryzen
+      power_latency  — пишет 21 параметр, включая EnablePreemption
+      thread_priority — душит систему (так написано в compat.py)
+
+    То есть откат убирал безобидное и оставлял то, что реально
+    портит FPS. Здесь откатываются опасные настройки.
     """
     result = {}
-    power_plan_balanced(); result["power_plan"] = "OK"
-    power_throttling_on(); result["power_throttling"] = "OK"
-    dpc_on(); result["dpc"] = "OK"
-    mmcss_off(); result["mmcss"] = "OK"
+    try:
+        from . import gpu_tweaks as _gt
+        result["power_latency"] = "Ошибка" if _gt.power_latency_off() is False else "OK"
+        result["thread_priority"] = "Ошибка" if _gt.thread_priority_off() is False else "OK"
+    except Exception as e:
+        print(f"[power] откат GPU-настроек: {e}")
+        result["power_latency"] = "нет данных"
+        result["thread_priority"] = "нет данных"
+
+    result["power_plan"] = "OK" if power_plan_balanced() else "Ошибка"
+    result["power_throttling"] = "OK" if power_throttling_on() else "Ошибка"
+    result["mmcss"] = "OK" if mmcss_off() else "Ошибка"
     return result

@@ -3,6 +3,29 @@ core/privacy_tweaks.py
 Телеметрия, Copilot, реклама, геолокация, UWP-приватность.
 """
 
+
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `diagtrack_off(); result["ads"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт ВСЕГДА был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в HKLM запрещена.
+
+    Проверено на этой машине: reg.is_writable() = False, все
+    записи в HKLM дают «Отказано в доступе», а отчёт показывал
+    девять «OK».
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 import subprocess  # noqa
 
 from . import shell
@@ -108,14 +131,18 @@ def diagtrack_get() -> bool:
 
 
 def diagtrack_off():
-    _run("sc stop DiagTrack")
-    _run("sc config DiagTrack start= disabled")
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\DiagTrack", "Start", 4)
+    ok = bool(_run("sc stop DiagTrack"))
+    ok = _run("sc config DiagTrack start= disabled") or ok
+    ok = _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\DiagTrack", "Start", 4) or ok
+    return ok
 
 
 def diagtrack_on():
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\DiagTrack", "Start", 2)
-    _run("sc config DiagTrack start= auto")
+    ok = bool(_ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\DiagTrack", "Start", 2))
+    ok = _run("sc config DiagTrack start= auto") or ok
+    return ok
 
 
 # #2. Copilot
@@ -129,17 +156,23 @@ def copilot_get() -> bool:
 
 
 def copilot_off():
-    _ps_reg_set(r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot",
-                "TurnOffWindowsCopilot", 1)
-    _ps_reg_set(r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
-                "DisableAIDataAnalysis", 1)
+    ok = _ps_reg_set(
+        r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot",
+        "TurnOffWindowsCopilot", 1)
+    ok = _ps_reg_set(
+        r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
+        "DisableAIDataAnalysis", 1) or ok
+    return ok
 
 
 def copilot_on():
-    _ps_reg_del(r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot",
-                "TurnOffWindowsCopilot")
-    _ps_reg_del(r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
-                "DisableAIDataAnalysis")
+    ok = _ps_reg_del(
+        r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot",
+        "TurnOffWindowsCopilot")
+    ok = _ps_reg_del(
+        r"HKCU:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
+        "DisableAIDataAnalysis") or ok
+    return ok
 
 
 # #3. Location
@@ -153,21 +186,25 @@ def location_get() -> bool:
 
 
 def location_off():
-    _ps_reg_set(
+    ok = _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location",
         "Value", "Deny", "String"
     )
-    _ps_reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors",
-                "DisableLocation", 1)
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors",
+        "DisableLocation", 1) or ok
+    return ok
 
 
 def location_on():
-    _ps_reg_set(
+    ok = _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location",
         "Value", "Allow", "String"
     )
-    _ps_reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors",
-                "DisableLocation")
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors",
+        "DisableLocation") or ok
+    return ok
 
 
 # #4. Advertising ID
@@ -181,15 +218,27 @@ def ads_get() -> bool:
 
 
 def ads_off():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
-                "Enabled", 0)
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy",
-                "TailoredExperiencesWithDiagnosticDataEnabled", 0)
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
+        "Enabled", 0)
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy",
+        "TailoredExperiencesWithDiagnosticDataEnabled", 0) or ok
+    return ok
 
 
 def ads_on():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
-                "Enabled", 1)
+    # ⚠ Раньше здесь восстанавливался только AdvertisingInfo.
+    # TailoredExperiencesWithDiagnosticDataEnabled оставался в 0
+    # навсегда — это первый из пяти пунктов «Данные диагностики»
+    # в Windows, то есть откат был неполным.
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
+        "Enabled", 1)
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy",
+        "TailoredExperiencesWithDiagnosticDataEnabled", 1) or ok
+    return ok
 
 
 # #5. Content Delivery
@@ -202,41 +251,43 @@ def content_delivery_get() -> bool:
     return v == 0
 
 
+_CONTENT_DELIVERY_KEYS = [
+    "SystemPaneSuggestionsEnabled",
+    "SilentInstalledAppsEnabled",
+    "SubscribedContent-338389Enabled",
+    "SubscribedContent-338387Enabled",
+    "SubscribedContent-338393Enabled",
+    "SubscribedContent-353694Enabled",
+    "SubscribedContent-353696Enabled",
+    "SubscribedContent-310093Enabled",
+    "SoftLandingEnabled",
+    "PreInstalledAppsEnabled",
+    "OemPreInstalledAppsEnabled",
+    "ContentDeliveryAllowed",
+]
+
+_CONTENT_DELIVERY_PATH = (
+    r"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager")
+
+
 def content_delivery_off():
-    keys = [
-        "SystemPaneSuggestionsEnabled",
-        "SilentInstalledAppsEnabled",
-        "SubscribedContent-338389Enabled",
-        "SubscribedContent-338387Enabled",
-        "SubscribedContent-338393Enabled",
-        "SubscribedContent-353694Enabled",
-        "SubscribedContent-353696Enabled",
-        "SubscribedContent-310093Enabled",
-        "SoftLandingEnabled",
-        "PreInstalledAppsEnabled",
-        "OemPreInstalledAppsEnabled",
-        "ContentDeliveryAllowed",
-    ]
-    for name in keys:
-        _ps_reg_set(
-            r"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
-            name, 0
-        )
+    # ⚠ Раньше список был продублирован: 12 значений здесь и
+    # 5 в content_delivery_on(). Откат возвращал половину, и
+    # семь параметров оставались выключены навсегда — то есть
+    # после отката Windows всё ещё показывала рекламу и подсказки.
+    #
+    # Теперь список один, и откат проходит по нему целиком.
+    ok = True
+    for name in _CONTENT_DELIVERY_KEYS:
+        ok = _ps_reg_set(_CONTENT_DELIVERY_PATH, name, 0) or ok
+    return ok
 
 
 def content_delivery_on():
-    keys = [
-        "SystemPaneSuggestionsEnabled",
-        "SilentInstalledAppsEnabled",
-        "SubscribedContent-338389Enabled",
-        "SubscribedContent-353694Enabled",
-        "ContentDeliveryAllowed",
-    ]
-    for name in keys:
-        _ps_reg_set(
-            r"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
-            name, 1
-        )
+    ok = True
+    for name in _CONTENT_DELIVERY_KEYS:
+        ok = _ps_reg_set(_CONTENT_DELIVERY_PATH, name, 1) or ok
+    return ok
 
 
 # #6. Handwriting
@@ -250,18 +301,30 @@ def handwriting_get() -> bool:
 
 
 def handwriting_off():
-    _ps_reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\TabletPC",
-                "PreventHandwritingDataSharing", 1)
-    _ps_reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\HandwritingErrorReports",
-                "PreventHandwritingErrorReports", 1)
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Input\TIPC", "Enabled", 0)
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\TabletPC",
+        "PreventHandwritingDataSharing", 1)
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\HandwritingErrorReports",
+        "PreventHandwritingErrorReports", 1) or ok
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Input\TIPC", "Enabled", 0) or ok
+    return ok
 
 
 def handwriting_on():
-    _ps_reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\TabletPC",
-                "PreventHandwritingDataSharing")
-    _ps_reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\HandwritingErrorReports",
-                "PreventHandwritingErrorReports")
+    # ⚠ Раньше TIPC\Enabled не откатывался: off писал его в 0,
+    # on трогал только две ветки HKLM. То есть после отката
+    # отключение рукописного ввода оставалось включённым.
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\TabletPC",
+        "PreventHandwritingDataSharing")
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\HandwritingErrorReports",
+        "PreventHandwritingErrorReports") or ok
+    ok = _ps_reg_del(
+        r"HKCU:\Software\Microsoft\Input\TIPC", "Enabled") or ok
+    return ok
 
 
 # #7. Feedback
@@ -275,17 +338,21 @@ def feedback_get() -> bool:
 
 
 def feedback_off():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Siuf\Rules",
-                "NumberOfSIUFInPeriod", 0)
-    _ps_reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\SQMClient\Windows",
-                "CEIPEnable", 0)
+    ok = _ps_reg_set(r"HKCU:\Software\Microsoft\Siuf\Rules",
+                     "NumberOfSIUFInPeriod", 0)
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\SQMClient\Windows",
+        "CEIPEnable", 0) or ok
+    return ok
 
 
 def feedback_on():
-    _ps_reg_del(r"HKCU:\Software\Microsoft\Siuf\Rules",
-                "NumberOfSIUFInPeriod")
-    _ps_reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\SQMClient\Windows",
-                "CEIPEnable")
+    ok = _ps_reg_del(r"HKCU:\Software\Microsoft\Siuf\Rules",
+                     "NumberOfSIUFInPeriod")
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\SQMClient\Windows",
+        "CEIPEnable") or ok
+    return ok
 
 
 # #8. Activity History
@@ -299,17 +366,23 @@ def activity_get() -> bool:
 
 
 def activity_off():
-    _ps_reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-                "PublishUserActivities", 0)
-    _ps_reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-                "UploadUserActivities", 0)
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
+        "PublishUserActivities", 0)
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
+        "UploadUserActivities", 0) or ok
+    return ok
 
 
 def activity_on():
-    _ps_reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-                "PublishUserActivities")
-    _ps_reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-                "UploadUserActivities")
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
+        "PublishUserActivities")
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
+        "UploadUserActivities") or ok
+    return ok
 
 
 # #9. Windows Error Reporting
@@ -323,13 +396,15 @@ def wer_get() -> bool:
 
 
 def wer_off():
-    _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
-                "Disabled", 1)
+    return bool(_ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
+        "Disabled", 1))
 
 
 def wer_on():
-    _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
-                "Disabled")
+    return bool(_ps_reg_del(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
+        "Disabled"))
 
 
 def get_all_status() -> dict:
@@ -352,27 +427,27 @@ def get_all_status() -> dict:
 
 def apply_all() -> dict:
     result = {}
-    diagtrack_off(); result["diagtrack"] = "OK"
-    copilot_off(); result["copilot"] = "OK"
-    location_off(); result["location"] = "OK"
-    ads_off(); result["ads"] = "OK"
-    content_delivery_off(); result["content_delivery"] = "OK"
-    handwriting_off(); result["handwriting"] = "OK"
-    feedback_off(); result["feedback"] = "OK"
-    activity_off(); result["activity"] = "OK"
-    wer_off(); result["wer"] = "OK"
+    result["diagtrack"] = _report(diagtrack_off())
+    result["copilot"] = _report(copilot_off())
+    result["location"] = _report(location_off())
+    result["ads"] = _report(ads_off())
+    result["content_delivery"] = _report(content_delivery_off())
+    result["handwriting"] = _report(handwriting_off())
+    result["feedback"] = _report(feedback_off())
+    result["activity"] = _report(activity_off())
+    result["wer"] = _report(wer_off())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    diagtrack_on(); result["diagtrack"] = "OK"
-    copilot_on(); result["copilot"] = "OK"
-    location_on(); result["location"] = "OK"
-    ads_on(); result["ads"] = "OK"
-    content_delivery_on(); result["content_delivery"] = "OK"
-    handwriting_on(); result["handwriting"] = "OK"
-    feedback_on(); result["feedback"] = "OK"
-    activity_on(); result["activity"] = "OK"
-    wer_on(); result["wer"] = "OK"
+    result["diagtrack"] = _report(diagtrack_on())
+    result["copilot"] = _report(copilot_on())
+    result["location"] = _report(location_on())
+    result["ads"] = _report(ads_on())
+    result["content_delivery"] = _report(content_delivery_on())
+    result["handwriting"] = _report(handwriting_on())
+    result["feedback"] = _report(feedback_on())
+    result["activity"] = _report(activity_on())
+    result["wer"] = _report(wer_on())
     return result

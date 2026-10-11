@@ -544,6 +544,13 @@ def _is_zen3_plus(name: str) -> bool:
     if not name:
         return False
 
+    # ⚠ Регулярка ищет «ryzen» строчными, а имя процессора из
+    # реестра приходит с заглавной: «AMD Ryzen 5 7500F 6-Core
+    # Processor». Совпадения не было НИКОГДА, функция всегда
+    # возвращала False, и защита от EnablePreemption=0 на Zen 3+
+    # не срабатывала ни на одной машине.
+    name = name.lower()
+
     # ⚠ Регулярка брала ТОЛЬКО одну цифру номера:
     #    «ryzen 5 5600» -> серия 5, номер 6 -> True (верно)
     #    «ryzen 5 7500F» -> серия 7, номер 5 -> True (верно)
@@ -591,8 +598,13 @@ def _is_intel_11_plus(name: str) -> bool:
     случайно совпало с правдой. Берём номер поколения целиком
     там, где он двузначный.
     """
-    if not name or "intel" not in name:
+    if not name or "intel" not in name.lower():
         return False
+
+    # ⚠ То же, что в _is_zen3_plus: регулярка ищет «i7-» строчными,
+    # а имя из реестра приходит с заглавной. Функция всегда
+    # возвращала False.
+    name = name.lower()
 
     import re
     # ⚠ Поколение закодировано в длине и начале числа:
