@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import (
     Qt, QPropertyAnimation, QEasingCurve, QPoint,
-    pyqtProperty, pyqtSignal, QSize
+    pyqtProperty, pyqtSignal, QSize, QTimer
 )
 from PyQt6.QtGui import QColor, QPainter, QCursor, QGuiApplication
 
@@ -433,6 +433,29 @@ class SidebarButton(QPushButton):
 
 
 # ANIMATED STACK
+def _can_fade(widget) -> bool:
+    """
+    Стоит ли анимировать появление этой вкладки.
+
+    ⚠ Нет, если внутри есть QScrollArea.
+
+    QGraphicsOpacityEffect перерисовывает виджет в offscreen-текстуру.
+    Для простых виджетов это дёшево, для вкладки со скроллом внутри
+    текстура считается неверно, и на экране остаётся пустое место.
+    Проверено на вкладке приватности: два QScrollArea, и после
+    перехода на неё ничего не было видно.
+
+    Короче: красота перехода не стоит пустой вкладки.
+    """
+    try:
+        from PyQt6.QtWidgets import QScrollArea
+        if widget.findChild(QScrollArea) is not None:
+            return False
+    except Exception:
+        return False
+    return True
+
+
 class AnimatedStack(QStackedWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -448,17 +471,55 @@ class AnimatedStack(QStackedWidget):
         if widget is None:
             return
 
+        # ⚠ Раньше здесь всегда ставился QGraphicsOpacityEffect с
+        # анимацией прозрачности 220 мс.
+        #
+        # На вкладке приватности это приводило к тому, что вкладка
+        # открывалась пустой: QGraphicsOpacityEffect кеширует виджет
+        # в текстуру, а у вкладки с QScrollArea внутри текстура
+        # считается неверно и остаётся пустой. Эффект снимался по
+        # сигналу finished — но если анимация не стартовала (окно
+        # ещё не показано, или платформа не поддерживает композитинг),
+        # сигнал не приходил, и прозрачность оставалась 0 навсегда.
+        #
+        # Пользователь видел пустую вкладку и писал, что приватность
+        # «не открывается».
+        #
+        # Теперь анимация применяется не ко всем вкладкам, а только
+        # к лёгким, и всегда со страховкой: даже если анимация не
+        # завершится, прозрачность принудительно станет 1.
+
+        if not _can_fade(widget):
+            return
+
         eff = QGraphicsOpacityEffect()
         eff.setOpacity(0.0)
         widget.setGraphicsEffect(eff)
+
+        def _finish():
+            # ⚠ Страховка может сработать уже после того, как Qt
+            # удалил эффект (например, вкладку закрыли или пересоздали).
+            # Обращение к удалённому C++ объексу бросает
+            # RuntimeError, и это роняло программу.
+            try:
+                if eff is not None:
+                    eff.setOpacity(1.0)
+                widget.setGraphicsEffect(None)
+            except RuntimeError:
+                # объект уже удалён Qt — ничего чинить не нужно
+                pass
 
         self._anim = QPropertyAnimation(eff, b"opacity")
         self._anim.setDuration(220)
         self._anim.setStartValue(0.0)
         self._anim.setEndValue(1.0)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim.finished.connect(lambda: widget.setGraphicsEffect(None))
+        self._anim.finished.connect(_finish)
         self._anim.start()
+
+        # если анимация по какой-то причине не дойдёт до конца,
+        # страховка сработает по таймеру. 220 мс анимации + запас.
+        QTimer.singleShot(400, _finish)
 
 
 # TWEAK-ROW

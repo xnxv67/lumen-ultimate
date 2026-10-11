@@ -30,6 +30,7 @@ from .tab_settings import SettingsTab
 from .tab_launch_tweaks import LaunchTweaksTab
 from .tab_nvidia import NvidiaTab
 from .tab_easy import EasyTab
+from .tab_input_lag import InputLagTab
 from .tab_home import HomeTab
 
 from .profile_selector import ProfileSelector
@@ -169,8 +170,8 @@ class MainWindow(QMainWindow):
         self.nvidia_tab = NvidiaTab()
         return self.nvidia_tab
 
-    def _make_tab_15(self):
-        """Простые настройки. Позиция 15 по боковой панели."""
+    def _make_tab_17(self):
+        """Простые настройки. Позиция 17 по боковой панели."""
         self.easy_tab = EasyTab()
         return self.easy_tab
 
@@ -190,7 +191,8 @@ class MainWindow(QMainWindow):
         lambda s: s._make_tab_11(),
         lambda s: LaunchTweaksTab(),
         lambda s: s._make_tab_14(),
-        lambda s: s._make_tab_15(),
+        lambda s: InputLagTab(),
+        lambda s: s._make_tab_17(),
     )
 
     def _build_tabs(self):
@@ -328,7 +330,7 @@ class MainWindow(QMainWindow):
         # создана — счётчика не будет, он появится, когда
         # пользователь туда зайдёт.
         try:
-            tab = self.tabs.widget(18)      # Простые настройки
+            tab = self.tabs.widget(16)      # Простые настройки (Easy)
             if tab is not None and hasattr(tab, "_rows"):
                 n = 0
                 for row in tab._rows:
@@ -337,16 +339,16 @@ class MainWindow(QMainWindow):
                             n += 1
                     except Exception:
                         pass
-                counts[18] = n
+                counts[16] = n
         except Exception:
             pass
 
         try:
-            tab = self.tabs.widget(17)      # Профили NVIDIA
+            tab = self.tabs.widget(14)      # Профили NVIDIA
             if tab is not None and hasattr(tab, "_rows"):
                 n = sum(1 for k, row in tab._rows.items()
                         if not getattr(row, "_is_default", True))
-                counts[17] = n
+                counts[14] = n
         except Exception:
             pass
 
