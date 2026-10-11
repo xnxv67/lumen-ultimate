@@ -372,8 +372,43 @@ def fast() -> dict:
         "cpu_threads": 0,
         "has_smt": True,
         "has_battery": None,
+        # ⚠ раньше носителя в картине не было, и правила superfetch
+        # / prefetch обещали разный результат на SSD и HDD, не имея
+        # данных, чтобы его дать.
+        #
+        # Здесь НЕ None: _is_ssd_fast() смотрит только на наличие
+        # драйвера stor в реестре и стоит меньше миллисекунды,
+        # тогда как версия с WMI тянет полсекунды и не годится для
+        # быстрой выборки.
+        "is_ssd": _is_ssd_fast(),
         "partial": True,            # признак неполноты
     }
+
+
+def _is_ssd_fast() -> bool:
+    """
+    Быстрый ответ без WMI: есть ли драйвер твердотельного накопителя.
+
+    ⚠ Это НЁТОЧНЫЙ признак: драйвер stor стоит и на machines, где
+    часть дисков HDD. Но он отвечает за миллисекунды, а правила
+    проверки вызываются при каждом открытии вкладки — медленный
+    WMI там означал бы заметную задержку интерфейса.
+
+    Точная проверка (WMI, MediaType) живёт в _is_ssd() и
+    выполняется в полной картине железа.
+    """
+    try:
+        import winreg
+        for svc in (r"SYSTEM\CurrentControlSet\Services\storahci",
+                    r"SYSTEM\CurrentControlSet\Services\stornvme"):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, svc):
+                    return True
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return False
 
 
 def _detect_ram_fast() -> dict:
@@ -519,7 +554,47 @@ def _detect_platform() -> dict:
         "has_battery": _has_battery(),
         "is_zen3_plus": _is_zen3_plus(name),
         "is_intel_11_plus": _is_intel_11_plus(name),
+        "is_ssd": _is_ssd(),
     }
+
+
+def _is_ssd() -> bool | None:
+    """
+    SSD ли системный диск. None — определить не удалось.
+
+    ⚠ Зачем это здесь. Правила проверки superfetch и prefetch
+    обещают разный результат на SSD и HDD («на SSD бесполезно»),
+    но самих данных о носителе в картине железа не было: вердикт
+    получался одинаковым на любой машине.
+
+    MediaType по WMI: 3 = Fixed hard disk media (HDD),
+    4 = Removable, 5 = Fixed removable, 12 = SSD (flash).
+    """
+    try:
+        import wmi  # type: ignore
+        c = wmi.WMI()
+        for disk in c.Win32_DiskDrive():
+            # системный диск обычно первый, и у него PartitionStyle
+            # не пустой на GPT-дисках
+            try:
+                partitions = disk.Partitions
+            except Exception:
+                continue
+            if not partitions:
+                continue
+            media = int(getattr(disk, "MediaType", 0) or 0)
+            if media == 12:
+                return True
+            if media == 3:
+                return False
+    except Exception:
+        pass
+
+    # запасной путь: драйвер твердотельного накопителя
+    if _is_ssd_fast():
+        return True
+
+    return None
 
 
 def _is_zen3_plus(name: str) -> bool:
