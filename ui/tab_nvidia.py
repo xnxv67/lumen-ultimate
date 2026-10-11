@@ -388,6 +388,13 @@ class NvidiaTab(QWidget):
         self._search = None
         self._list_lay = None
 
+        # По умолчанию — только основные параметры. Расширенные
+        # появляются по кнопке, а поиск видит их в любом случае.
+        self._show_extended = False
+        self._extended_btn = None
+        self._extended_count = sum(
+            1 for s in np.PARAMETERS.values() if not np.is_basic(s))
+
         # ⚠ Раньше поиск, пресеты и список стояли каждый в своём
         # месте: скролл был только у списка. Из-за этого колесо мыши
         # двигало одну нижнюю часть, а верх оставался на месте —
@@ -399,6 +406,7 @@ class NvidiaTab(QWidget):
         pv.setContentsMargins(0, 0, 4, 0)
         pv.setSpacing(8)
         pv.addWidget(self._build_search())
+        pv.addWidget(self._build_extended_toggle(), 0)
         pv.addWidget(self._build_presets(), 0)
         pv.addWidget(self._build_list(), 0)
         pv.addStretch()
@@ -565,6 +573,39 @@ class NvidiaTab(QWidget):
         box.textChanged.connect(lambda _: self._rebuild_list())
         return box
 
+    def _build_extended_toggle(self) -> QWidget:
+        """
+        Кнопка «показать расширенные настройки».
+
+        ⚠ Зачем. В каталоге 32 параметра, но на кадры влияют
+        десять, а остальные описывают качество картинки и
+        устаревшие технологии. Когда все 32 в одной ленте,
+        нужное и ненужное выглядят одинаково — пользователь
+        жаловался, что «ничего не понятно».
+
+        Поэтому по умолчанию видно только то, что влияет на
+        кадры или отзывчивость. Остальное появляется по
+        нажатию: кому нужно отключить оверлей или задать
+        P-State вручную — тот ищет и находит, а кому просто
+        нужен FPS — это не мешает.
+
+        Поиск работает по всем 32 всегда: набрал название —
+        нашёл, даже если группа спрятана.
+        """
+        self._extended_btn = LineButton("⚙  Показать расширенные (20)")
+        self._extended_btn.setToolTip(
+            "Настройки качества картинки, устаревшие параметры и "
+            "то, что игра обычно делает сама. На FPS не влияет.")
+        self._extended_btn.clicked.connect(self._toggle_extended)
+        return self._extended_btn
+
+    def _toggle_extended(self):
+        self._show_extended = not self._show_extended
+        self._extended_btn.setText(
+            "⚙  Скрыть расширенные" if self._show_extended
+            else f"⚙  Показать расширенные ({self._extended_count})")
+        self._rebuild_list()
+
     # ---- список параметров ----
     def _build_list(self) -> QWidget:
         """
@@ -621,18 +662,17 @@ class NvidiaTab(QWidget):
             query = ""
 
         shown = 0
-        for group_name, params in np.groups():
+        # ⚠ Правило показа:
+        #   • пустой поиск  -> только основные (или все, если
+        #     пользователь нажал кнопку расширенных);
+        #   • есть поиск    -> ищем по ВСЕМ параметрам, включая
+        #     скрытые: человек ищет конкретное название и не
+        #     обязан знать, в какой оно группе.
+        show_all = self._show_extended or bool(query)
+
+        for group_name, params in np.groups(basic_only=not show_all):
             picked = []
             for name, spec in params:
-                # ⚠ Раньше здесь стояло `useful = spec.get("fps")
-                # == "up"` и всё остальное скрывалось. Пользователь
-                # попросил вернуть настройки: «добавь в нвидиа ещё
-                # дохуя настроек».
-                #
-                # Показываем все параметры, но метка слева уже
-                # объясняет каждый: ✅ поднимает FPS, ➖ не влияет,
-                # ❌ снижает. Раньше метки были, а самих строк
-                # не было — польза терялась.
                 if query:
                     hay = f"{spec['label']} {spec['desc']} {name}".lower()
                     if query not in hay:

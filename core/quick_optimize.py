@@ -36,38 +36,6 @@ def get_ram_info() -> dict:
         return {"percent": 0, "used_gb": 0, "total_gb": 0, "free_gb": 0}
 
 
-def empty_standby_list() -> tuple:
-    """
-    Чистит Standby List через EmptyStandbyList.exe.
-    Возвращает (успех, сообщение).
-    """
-    if not EMPTY_STANDBY.exists():
-        return False, f"Файл не найден: {EMPTY_STANDBY}"
-
-    before = get_ram_info()
-
-    try:
-        shell.run(
-            [str(EMPTY_STANDBY), "standbylist", "modifiedpagelist", "priority0standbylist"],
-            capture_output=True,
-            timeout=30,
-            check=False
-        )
-
-        after = get_ram_info()
-        freed = after["free_gb"] - before["free_gb"]
-
-        if freed > 0:
-            return True, f"Освобождено ~{freed:.1f} ГБ RAM"
-        else:
-            return True, "RAM очищена (изменений мало)"
-
-    except subprocess.TimeoutExpired:
-        return False, "Timeout: утилита не ответила за 30 сек"
-    except Exception as e:
-        return False, f"Ошибка: {e}"
-
-
 def clean_temp() -> tuple:
     """
     Чистит %TEMP% и C:\\Windows\\Temp.
@@ -263,7 +231,6 @@ def run_all(options: dict) -> dict:
     """
     Запускает все выбранные оптимизации.
     options = {
-        "ram": True/False,
         "temp": True/False,
         "browser": True/False,
         "thumbnails": True/False,
@@ -275,9 +242,12 @@ def run_all(options: dict) -> dict:
     """
     results = {}
 
-    if options.get("ram"):
-        ok, msg = empty_standby_list()
-        results["ram"] = {"ok": ok, "msg": msg}
+    # ⚠ Опции "ram" больше нет. Принудительная чистка standby-кэша
+    # вытесняет закэшированные страницы и заставляет систему
+    # перечитывать файлы с диска. На 15 ГБ RAM, где порог
+    # достигается в играх постоянно, это давало регулярные
+    # микрофризы. Дефолтная очистка Windows Standby Cache
+    # освобождает память сама и без вытеснения.
 
     if options.get("temp"):
         ok, msg, _ = clean_temp()

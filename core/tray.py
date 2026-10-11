@@ -113,9 +113,22 @@ class Tray:
                 print(f"[tray] telegram: {e}")
 
     def _quick_opt(self):
+        """
+        Быстрая очистка из трея.
+
+        ⚠ Раньше здесь вызывалась quick_optimize.empty_standby_list()
+        — принудительная чистка standby-кэша. Она удалена из
+        проекта: вытеснение закэшированных страниц заставляет
+        систему перечитывать файлы с диска и даёт микрофризы.
+
+        Теперь трей чистит только временные файлы — это безопасно
+        и не трогает то, что Windows держит в памяти.
+        """
         try:
             from core import quick_optimize
-            ok, msg = quick_optimize.empty_standby_list()
+            ok, msg, freed = quick_optimize.clean_temp()
+            if freed:
+                msg = f"{msg} (~{freed / (1024 ** 2):.0f} МБ)"
             self.notify("Lumen Ultimate", msg if ok else f"Ошибка: {msg}")
         except Exception as e:
             self.notify("Lumen Ultimate", f"Ошибка: {e}")

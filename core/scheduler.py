@@ -3,12 +3,27 @@ core/scheduler.py  🌟 ULTIMATE
 Планировщик фоновых задач.
 
 Следит за состоянием системы и реагирует на пороги:
-  • RAM заполнена выше X%  → сброс standby-кэша (через EmptyStandbyList)
   • CPU горячее X°C       → уведомление / переход в сбалансированный план
   • DNS не отвечает       → сброс DNS-кэша
+  • старые файлы в %TEMP% → удаление
 
 Работает отдельным потоком, не грузит UI.
 Каждая задача может быть включена/выключена и имеет период.
+
+⚠ Задачи «Сброс standby-кэша RAM» здесь больше нет.
+
+Она была включена по умолчанию, срабатывала каждые 60 секунд
+при 85% занятой памяти и запускала EmptyStandbyList.exe.
+
+На 15 ГБ RAM порог в играх превышался постоянно. Сброс standby-
+кэша ПРИНУДИТЕЛЬНО вытесняет закэшированные страницы, и системе
+приходится заново читать файлы с диска. Это не «приложения
+получили память», это регулярные микрофризы на ровном месте —
+ровно тот симптом, из-за которого жалуются на просадку FPS.
+
+Если памяти реально не хватает, дефолтная очистка Windows
+(Standby Cache) освобождает её сама. Принудительная чистка
+вреднее той проблемы, которую решает.
 
 Настройки живут в scheduler.json рядом с другими данными Ultimate.
 """
@@ -33,30 +48,14 @@ def _state_path() -> Path:
 # interval — как часто проверять (секунды)
 # threshold — порог срабатывания
 TASKS = {
-    "ram_cleanup": {
-        "label": "🧹 Сброс standby-кэша RAM",
-        "desc": "Когда память забита, Windows не отдаёт её обратно. "
-                "Сбрасываем кэш — приложения получают RAM без перезагрузки.",
-        "unit": "%",
-        "threshold": 85,
-        "interval": 60,
-        # ⚠ Раньше стояло True. Задача была включена по умолчанию
-        # и срабатывала каждые 60 секунд при 85% памяти.
-        #
-        # На 15 ГБ RAM порог 85% в играх превышается постоянно, то
-        # есть очистка шла каждые 60 секунд. Сброс standby-кэша
-        # ПРИНУДИТЕЛЬНО вытесняет закэшированные страницы, и системе
-        # приходится заново читать файлы с диска.
-        #
-        # Это не «приложения получают RAM», это регулярные
-        # микрофризы на ровном месте — ровно тот симптом, с которым
-        # приходят и жалуются на просадку FPS.
-        #
-        # Теперь выключено по умолчанию. Если память реально кончается
-        # и нужна разовая помощь, задачу можно включить руками.
-        "enabled": False,
-        "action": "clear_standby",
-    },
+    # ⚠ "ram_cleanup" удалён из каталога целиком. Раньше он был
+    # здесь с enabled=True и срабатывал каждые 60 секунд при 85%
+    # памяти, запуская EmptyStandbyList.exe. Принудительный сброс
+    # standby-кэша вытесняет закэшированные страницы и заставляет
+    # систему перечитывать файлы с диска — на 15 ГБ RAM это были
+    # регулярные микрофризы во время игры. Причина разбора в
+    # шапке модуля.
+
     "temp_watch": {
         "label": "🌡 Слежение за температурой CPU",
         "desc": "Если CPU держится выше порога — переходим на "
@@ -233,28 +232,6 @@ def _is_admin() -> bool:
         return False
 
 
-def _clear_standby() -> dict:
-    """Сброс standby-кэша через EmptyStandbyList.exe."""
-    if not _is_admin():
-        return {"ok": False, "msg": "нужны права администратора"}
-    try:
-        from . import config
-        exe = config.BASE_DIR / "assets" / "EmptyStandbyList.exe"
-        if not exe.exists():
-            return {"ok": False, "msg": "EmptyStandbyList.exe не найден"}
-
-        from . import shell
-        r = shell.run(
-            f'"{exe}" standbylist',
-            shell=True, capture_output=True, timeout=20
-        )
-        if r.returncode == 0:
-            return {"ok": True, "msg": "Standby-кэш сброшен"}
-        return {"ok": False, "msg": f"код {r.returncode}"}
-    except Exception as e:
-        return {"ok": False, "msg": str(e)}
-
-
 def _flush_dns() -> dict:
     try:
         from . import shell
@@ -308,7 +285,6 @@ def _clean_temp() -> dict:
 
 
 ACTIONS = {
-    "clear_standby": _clear_standby,
     "flush_dns": _flush_dns,
     "cooldown": _cooldown,
     "clean_temp": _clean_temp,
@@ -398,8 +374,8 @@ def _should_run(task_id: str, spec: dict) -> bool:
 
     action = spec["action"]
 
-    if action == "clear_standby":
-        return get_ram_percent() >= spec["threshold"]
+    # ⚠ Ветки clear_standby больше нет — задача удалена из
+    # каталога вместе с функцией и из ACTIONS.
 
     if action == "flush_dns":
         return True   # чистим по расписанию
