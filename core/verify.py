@@ -733,60 +733,39 @@ def _r_core_isolation(hw_, spec):
             "только 1% Low, средний FPS почти не меняется")
 
 
-@rule("resizable_bar")
 def _r_rebar(hw_, spec):
     """
     Resizable BAR.
 
-    ⚠ Раньше на этом ключе висел обработчик _r_core_isolation
-    вместе с core_isolation — два разных правила на одну функцию.
-    То есть ReBAR (настройка видеокарты) получал текст «12 потоков
-    — фоновые процессы уйдут с ядра 0», то есть про CPU.
+    ⚠ Правило было написано, но функции применения нет нигде:
+    поиск по всему проекту не нашёл ни rebar_on, ни rebar_off,
+    ни записи BarOffset — параметр только читается.
 
-    Теперь у ReBAR своё правило, и оно проверяет то, на чём
-    ReBAR реально зависит: поддержку видеокарты и настройку
-    в реестре. На встроенной графике и на старых картах он
-    недоступен.
+    На этой машине раздел DeviceParameters ключа 0000 вообще не
+    содержит BarOffset.
+
+    То есть настройки в программе нет, а правило проверки
+    выглядело так, будто она есть: статус «Видеокарта
+    поддерживает ReBAR. Включение требует перезагрузки».
+
+    Удалено вместе с проверкой BarOffset в реестре и добавлением
+    gpu.class_key в картину железа — читать было нечего.
+
+    Если ReBAR понадобится, нужны обе части: функция записи
+    BarOffset и проверка, которая её зовёт.
     """
     gpu = hw_["gpu"]
     if not gpu.get("nvidia") and not gpu.get("amd"):
         return ("none", "ReBAR работает только с NVIDIA и AMD",
                 "не измерялось")
-
     if not gpu.get("rebar_capable"):
         return ("none",
                 f"{gpu.get('name', 'Эта видеокарта')} не поддерживает "
                 "Resizable BAR. Настройка бесполезна", "не измерялось")
-
-    from . import reg as _reg
-    cur = None
-    try:
-        import winreg
-        keys = (hw_.get("gpu") or {}).get("class_key") or []
-        base = (r"SYSTEM\CurrentControlSet\Control\Class"
-                r"\{4d36e968-e325-11ce-bfc1-08002be10318}")
-        for key in keys:
-            try:
-                with winreg.OpenKey(
-                    winreg.HKEY_LOCAL_MACHINE,
-                    rf"{base}\{key}\Device Parameters",
-                    0, winreg.KEY_READ) as k:
-                    cur, _ = winreg.QueryValueEx(k, "BarOffset")
-                    break
-            except FileNotFoundError:
-                continue
-    except Exception:
-        cur = None
-
-    if cur is None:
-        return ("limited",
-                "Видеокарта поддерживает ReBAR. Включение требует "
-                "перезагрузки и поддержки со стороны материнской "
-                "платы", "не измерялось")
-
-    return ("ok",
-            "Resizable BAR включён — видеопамять доступна процессору "
-            "целиком", "не измерялось")
+    return ("none",
+            "Функции включения Resizable BAR в программе нет — "
+            "настройка только проверялась, но не применялась",
+            "не измерялось")
 
 
 # ============================================================
