@@ -840,7 +840,10 @@ def check_hags() -> tuple:
     if not d["windows"]["is_win11"]:
         return "blocked", "HAGS есть только в Windows 11"
 
-    return "ok", "HAGS поддерживается. +3–8% FPS и ровнее 1% Low"
+    return ("ok",
+            "HAGS поддерживается. ⚠ Не включай вместе с Low "
+            "Latency: эта связка роняет систему с "
+            "KMODE_EXCEPTION_NOT_HANDLED во время игры")
 
 
 def check_low_latency() -> tuple:
@@ -850,7 +853,9 @@ def check_low_latency() -> tuple:
     if d["gpu"]["series"] not in ("20", "30", "40", "50"):
         return "blocked", (f"{d['gpu']['name']} слишком старая для "
                            "Low Latency Ultra")
-    return "ok", "Low Latency Ultra поддерживается. +2–5% FPS"
+    return ("ok",
+            "Low Latency Ultra поддерживается. ⚠ Не включай вместе "
+            "с HAGS — эта связка роняет систему")
 
 
 def check_core_parking() -> tuple:
