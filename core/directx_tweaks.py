@@ -142,8 +142,11 @@ def d3d_mt_on():
         ("D3D12_MAP_HEAP_ALLOCATIONS", 1),
         ("D3D12_RESIDENCY_MANAGEMENT_ENABLED", 1),
     ]
+    ok = False
     for name, val in vals:
-        _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\DirectX", name, val)
+        ok = _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\DirectX",
+                         name, val) or ok
+    return ok
 
 
 def d3d_mt_off():
@@ -163,8 +166,10 @@ def d3d_mt_off():
         "D3D12_MAP_HEAP_ALLOCATIONS",
         "D3D12_RESIDENCY_MANAGEMENT_ENABLED",
     ]
+    ok = False
     for name in vals:
-        _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\DirectX", name)
+        ok = _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\DirectX", name) or ok
+    return ok
 
 
 # #2. DXGKrnl
@@ -193,8 +198,12 @@ def dxgkrnl_on():
         "SwapChainBackBuffer",
         "TdrResetFromTimeoutAsync",
     ]
+    ok = False
     for name in vals:
-        _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\DXGKrnl", name, 1)
+        ok = _ps_reg_set(
+            r"HKLM:\SYSTEM\CurrentControlSet\Services\DXGKrnl",
+            name, 1) or ok
+    return ok
 
 
 def dxgkrnl_off():
@@ -213,8 +222,11 @@ def dxgkrnl_off():
         "SwapChainBackBuffer",
         "TdrResetFromTimeoutAsync",
     ]
+    ok = False
     for name in vals:
-        _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\DXGKrnl", name)
+        ok = _ps_reg_del(
+            r"HKLM:\SYSTEM\CurrentControlSet\Services\DXGKrnl", name) or ok
+    return ok
 
 
 # #3. VSync OFF
@@ -228,13 +240,19 @@ def vsync_get() -> bool:
 
 
 def vsync_off():
-    _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Direct3D", "FlipNoVsync", 1)
-    _ps_reg_set(r"HKLM:\SOFTWARE\Wow6432Node\Microsoft\Direct3D", "FlipNoVsync", 1)
+    ok = bool(_ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Direct3D", "FlipNoVsync", 1))
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Wow6432Node\Microsoft\Direct3D",
+        "FlipNoVsync", 1) or ok
+    return ok
 
 
 def vsync_on():
-    _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Direct3D", "FlipNoVsync")
-    _ps_reg_del(r"HKLM:\SOFTWARE\Wow6432Node\Microsoft\Direct3D", "FlipNoVsync")
+    ok = bool(_ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Direct3D", "FlipNoVsync"))
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Wow6432Node\Microsoft\Direct3D",
+        "FlipNoVsync") or ok
+    return ok
 
 
 # #4. Hardware Acceleration
@@ -256,8 +274,10 @@ def hwaccel_on():
         (r"HKLM:\SOFTWARE\Microsoft\Direct3D\Drivers", "ForceRgbRasterizer", 0),
         (r"HKLM:\SOFTWARE\Microsoft\DirectMusic", "DisableHWAcceleration", 0),
     ]
+    ok = False
     for path, name, val in pairs:
-        _ps_reg_set(path, name, val)
+        ok = _ps_reg_set(path, name, val) or ok
+    return ok
 
 
 def hwaccel_off():
@@ -269,8 +289,10 @@ def hwaccel_off():
         (r"HKLM:\SOFTWARE\Microsoft\Direct3D\Drivers", "ForceRgbRasterizer"),
         (r"HKLM:\SOFTWARE\Microsoft\DirectMusic", "DisableHWAcceleration"),
     ]
+    ok = False
     for path, name in pairs:
-        _ps_reg_del(path, name)
+        ok = _ps_reg_del(path, name) or ok
+    return ok
 
 
 def get_all_status() -> dict:

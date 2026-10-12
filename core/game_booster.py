@@ -175,14 +175,24 @@ def gamebar_get() -> bool:
 
 
 def gamebar_off():
-    _ps_reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_Enabled", 0)
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0)
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR", "GameDVR_Enabled", 0)
+    ok = bool(_ps_reg_set(
+        r"HKCU:\System\GameConfigStore", "GameDVR_Enabled", 0))
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR",
+        "AppCaptureEnabled", 0) or ok
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR",
+        "GameDVR_Enabled", 0) or ok
+    return ok
 
 
 def gamebar_on():
-    _ps_reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_Enabled", 1)
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 1)
+    ok = bool(_ps_reg_set(
+        r"HKCU:\System\GameConfigStore", "GameDVR_Enabled", 1))
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR",
+        "AppCaptureEnabled", 1) or ok
+    return ok
 
 
 # ============================================================
@@ -198,13 +208,19 @@ def gamemode_get() -> bool:
 
 
 def gamemode_on():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", 1)
-    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AllowAutoGameMode", 1)
+    ok = bool(_ps_reg_set(
+        r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", 1))
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\GameBar", "AllowAutoGameMode", 1) or ok
+    return ok
 
 
 def gamemode_off():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", 0)
-    _ps_reg_set(r"HKCU:\Software\Microsoft\GameBar", "AllowAutoGameMode", 0)
+    ok = bool(_ps_reg_set(
+        r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", 0))
+    ok = _ps_reg_set(
+        r"HKCU:\Software\Microsoft\GameBar", "AllowAutoGameMode", 0) or ok
+    return ok
 
 
 # ============================================================
@@ -220,11 +236,15 @@ def notif_get() -> bool:
 
 
 def notif_off():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", 0)
+    return bool(_ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications",
+        "ToastEnabled", 0))
 
 
 def notif_on():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", 1)
+    return bool(_ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications",
+        "ToastEnabled", 1))
 
 
 # ============================================================
@@ -252,22 +272,26 @@ def power_get() -> bool:
 def power_max():
     try:
         from . import power_tweaks as pt
-        pt.power_plan_ultimate()
+        return bool(pt.power_plan_ultimate())
     except Exception as e:
         print(f"[booster] power_max fallback: {e}")
-        _run("powercfg /setactive SCHEME_MIN")
+        # ⚠ Запасной вариант — это схема «максимальная производительность»
+        # по умолчанию, а не High Performance из настроек. Если она не
+        # создана, команда молча ничего не делает.
+        return bool(_run("powercfg /setactive SCHEME_MIN"))
 
 
 def power_balanced():
-    _run("powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e")
+    return bool(_run(
+        "powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e"))
 
 
-def start_power_watchdog():
-    pass
-
-
-def stop_power_watchdog():
-    pass
+# ⚠ Раньше здесь стояли две пустые функции:
+#     def start_power_watchdog(): pass
+#     def stop_power_watchdog(): pass
+# То есть «сторож» питания не делал ровно ничего, а интерфейс
+# вызывал его после каждого применения и показывал «Готово».
+# Сторож, которого нет, удалён целиком вместе с вызовами.
 
 
 # ============================================================
@@ -283,11 +307,13 @@ def anim_get() -> bool:
 
 
 def anim_off():
-    _ps_reg_set(r"HKCU:\Control Panel\Desktop\WindowMetrics", "MinAnimate", 0, "String")
+    return bool(_ps_reg_set(
+        r"HKCU:\Control Panel\Desktop\WindowMetrics", "MinAnimate", 0, "String"))
 
 
 def anim_on():
-    _ps_reg_set(r"HKCU:\Control Panel\Desktop\WindowMetrics", "MinAnimate", 1, "String")
+    return bool(_ps_reg_set(
+        r"HKCU:\Control Panel\Desktop\WindowMetrics", "MinAnimate", 1, "String"))
 
 
 # ============================================================
@@ -346,11 +372,15 @@ def startupdelay_get() -> bool:
 
 
 def startupdelay_off():
-    _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0)
+    return bool(_ps_reg_set(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+        "StartupDelayInMSec", 0))
 
 
 def startupdelay_on():
-    _ps_reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec")
+    return bool(_ps_reg_del(
+        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize",
+        "StartupDelayInMSec"))
 
 
 # ============================================================
@@ -467,13 +497,19 @@ def mpo_get() -> bool:
 
 def mpo_off():
     """⚠ Ломает скрины/alt-tab/HDR у части GPU. Ручной."""
-    _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode", 5)
-    _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS", 0)
+    ok = bool(_ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode", 5))
+    ok = _ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS", 0) or ok
+    return ok
 
 
 def mpo_on():
-    _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode")
-    _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS")
+    ok = bool(_ps_reg_del(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode"))
+    ok = _ps_reg_del(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS") or ok
+    return ok
 
 
 # ============================================================
@@ -521,9 +557,9 @@ def iopagelock_on():
 
 
 def iopagelock_off():
-    _ps_reg_del(
+    return bool(_ps_reg_del(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
-        "IoPageLockLimit")
+        "IoPageLockLimit"))
 
 
 def pagingexec_get() -> bool:
@@ -567,9 +603,9 @@ def pagingexec_on():
 
 
 def pagingexec_off():
-    _ps_reg_set(
+    return bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
-        "DisablePagingExecutive", 0)
+        "DisablePagingExecutive", 0))
 
 
 def largesyscache_get() -> bool:
@@ -583,9 +619,9 @@ def largesyscache_get() -> bool:
 
 def largesyscache_on():
     """⚠ Противопоказан на клиенте. Ручной."""
-    _ps_reg_set(
+    return bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
-        "LargeSystemCache", 1)
+        "LargeSystemCache", 1))
 
 
 def largesyscache_off():
@@ -603,9 +639,9 @@ def largesyscache_off():
     применит своё штатное значение. Если параметра нет, он
     получает то, что считает нужным, а не 0.
     """
-    _ps_reg_del(
+    return bool(_ps_reg_del(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
-        "LargeSystemCache")
+        "LargeSystemCache"))
 
 
 # ============================================================
@@ -706,7 +742,7 @@ def msi_off():
 # СИСТЕМНЫЕ
 # ============================================================
 def flush_dns():
-    _run("ipconfig /flushdns")
+    return bool(_run("ipconfig /flushdns"))
 
 
 def kill_junk_processes() -> int:

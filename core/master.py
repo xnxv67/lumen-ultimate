@@ -249,10 +249,9 @@ def revert_all(progress_callback=None) -> dict:
             results["errors"].append((name, str(e)))
             log.error(f"[REVERT] {name}: {e}", e)
 
-    try:
-        game_booster.stop_power_watchdog()
-    except Exception:
-        pass
+    # ⚠ Раньше здесь вызывался game_booster.stop_power_watchdog() —
+    # функция была пустой (pass) и не делала ровно ничего. Вызов
+    # удалён вместе с ней.
 
     # Восстанавливаем обход блокировок
     try:

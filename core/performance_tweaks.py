@@ -122,27 +122,31 @@ def core_parking_get() -> bool:
 
 
 def core_parking_off():
+    ok = False
     try:
-        _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100')
-        _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100')
-        _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100')
-        _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100')
-        _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFEPP 0')
-        _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2')
-        _run('powercfg /setactive SCHEME_CURRENT')
+        ok = _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100') or ok
+        ok = _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 100') or ok
+        ok = _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100') or ok
+        ok = _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 100') or ok
+        ok = _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFEPP 0') or ok
+        ok = _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE 2') or ok
+        ok = _run('powercfg /setactive SCHEME_CURRENT') or ok
     except Exception as e:
         print(f"[perf] core_parking_off: {e}")
+    return ok
 
 
 def core_parking_on():
+    ok = False
     try:
-        _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5')
-        _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5')
-        _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 10')
-        _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 10')
-        _run('powercfg /setactive SCHEME_CURRENT')
+        ok = _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5') or ok
+        ok = _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN 5') or ok
+        ok = _run('powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 10') or ok
+        ok = _run('powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR CPMINCORES 10') or ok
+        ok = _run('powercfg /setactive SCHEME_CURRENT') or ok
     except Exception:
         pass
+    return ok
 
 
 # ============================================================
@@ -219,6 +223,9 @@ def msi_priority_on():
 
 def msi_priority_off():
     ids = _get_gpu_instance_ids()
+    if not ids:
+        return False
+    ok = 0
     for iid in ids:
         try:
             path = (
@@ -232,12 +239,15 @@ def msi_priority_off():
                 f'Remove-ItemProperty -Path "{path}" '
                 f'-Name "DevicePriority" -Force -ErrorAction SilentlyContinue'
             )
-            shell.run(
+            r = shell.run(
                 ["powershell", "-NoProfile", "-Command", ps],
                 shell=True, capture_output=True, text=True, timeout=10
             )
+            if r.returncode == 0:
+                ok += 1
         except Exception:
             continue
+    return ok > 0
 
 
 # ============================================================
@@ -265,7 +275,7 @@ def vrr_on():
             current_str += ";"
         current_str += "VRROptimizeEnable=1;"
 
-    _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
+    return _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
 
 
 def vrr_off():
@@ -277,7 +287,7 @@ def vrr_off():
 
     import re
     current_str = re.sub(r"VRROptimizeEnable=\d;?", "", current_str)
-    _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
+    return _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
 
 
 # ============================================================
@@ -305,7 +315,7 @@ def windowed_games_on():
             current_str += ";"
         current_str += "SwapEffectUpgradeEnable=1;"
 
-    _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
+    return _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
 
 
 def windowed_games_off():
@@ -317,7 +327,7 @@ def windowed_games_off():
 
     import re
     current_str = re.sub(r"SwapEffectUpgradeEnable=\d;?", "", current_str)
-    _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
+    return _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
 
 
 # ============================================================
@@ -345,7 +355,7 @@ def high_perf_gpu_on():
             current_str += ";"
         current_str += "GpuPreference=2;"
 
-    _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
+    return _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
 
 
 def high_perf_gpu_off():
@@ -357,7 +367,7 @@ def high_perf_gpu_off():
 
     import re
     current_str = re.sub(r"GpuPreference=\d;?", "", current_str)
-    _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
+    return _reg_set(path, "DirectXUserGlobalSettings", current_str, "String")
 
 
 # ============================================================

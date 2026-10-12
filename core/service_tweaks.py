@@ -207,14 +207,18 @@ def hyperv_get() -> bool:
 
 def hyperv_off():
     _run("bcdedit /set hypervisorlaunchtype off")
+    ok = False
     for svc in HYPERV_SERVICES:
-        _svc_set(svc, "disabled")
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def hyperv_on():
     _run("bcdedit /set hypervisorlaunchtype auto")
+    ok = False
     for svc in HYPERV_SERVICES:
-        _svc_set(svc, "demand")
+        ok = _svc_set(svc, "demand") or ok
+    return ok
 
 
 # ТЕЛЕМЕТРИЯ
@@ -224,15 +228,19 @@ def telemetry_get() -> bool:
 
 
 def telemetry_off():
+    ok = False
     for svc in TELEMETRY_SERVICES:
-        _run(f"sc.exe stop {svc}")
-        _svc_set(svc, "disabled")
+        ok = _run(f"sc.exe stop {svc}") or ok
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def telemetry_on():
+    ok = False
     for svc in TELEMETRY_SERVICES:
-        _svc_set(svc, "auto")
-    _run("sc.exe start DiagTrack")
+        ok = _svc_set(svc, "auto") or ok
+    ok = _run("sc.exe start DiagTrack") or ok
+    return ok
 
 
 # МУСОРНЫЕ СЛУЖБЫ
@@ -249,13 +257,17 @@ def junk_get() -> bool:
 
 
 def junk_off():
+    ok = False
     for svc in JUNK_SERVICES:
-        _svc_set(svc, "disabled")
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def junk_on():
+    ok = False
     for svc in JUNK_SERVICES:
-        _svc_set(svc, "demand")
+        ok = _svc_set(svc, "demand") or ok
+    return ok
 
 
 # XBOX
@@ -265,14 +277,18 @@ def xbox_get() -> bool:
 
 
 def xbox_off():
+    ok = False
     for svc in XBOX_SERVICES:
-        _run(f"sc.exe stop {svc}")
-        _svc_set(svc, "disabled")
+        ok = _run(f"sc.exe stop {svc}") or ok
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def xbox_on():
+    ok = False
     for svc in XBOX_SERVICES:
-        _svc_set(svc, "demand")
+        ok = _svc_set(svc, "demand") or ok
+    return ok
 
 
 # ПЕЧАТЬ
@@ -282,14 +298,18 @@ def print_get() -> bool:
 
 
 def print_off():
+    ok = False
     for svc in PRINT_SERVICES:
-        _run(f"sc.exe stop {svc}")
-        _svc_set(svc, "disabled")
+        ok = _run(f"sc.exe stop {svc}") or ok
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def print_on():
+    ok = False
     for svc in PRINT_SERVICES:
-        _svc_set(svc, "demand")
+        ok = _svc_set(svc, "demand") or ok
+    return ok
 
 
 # УДАЛЁННЫЙ ДОСТУП
@@ -299,14 +319,18 @@ def remote_get() -> bool:
 
 
 def remote_off():
+    ok = False
     for svc in REMOTE_SERVICES:
-        _run(f"sc.exe stop {svc}")
-        _svc_set(svc, "disabled")
+        ok = _run(f"sc.exe stop {svc}") or ok
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def remote_on():
+    ok = False
     for svc in REMOTE_SERVICES:
-        _svc_set(svc, "demand")
+        ok = _svc_set(svc, "demand") or ok
+    return ok
 
 
 # СЕНСОРЫ
@@ -316,14 +340,18 @@ def sensors_get() -> bool:
 
 
 def sensors_off():
+    ok = False
     for svc in SENSOR_SERVICES:
-        _run(f"sc.exe stop {svc}")
-        _svc_set(svc, "disabled")
+        ok = _run(f"sc.exe stop {svc}") or ok
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def sensors_on():
+    ok = False
     for svc in SENSOR_SERVICES:
-        _svc_set(svc, "demand")
+        ok = _svc_set(svc, "demand") or ok
+    return ok
 
 
 # БИОМЕТРИЯ
@@ -333,14 +361,18 @@ def biometric_get() -> bool:
 
 
 def biometric_off():
+    ok = False
     for svc in BIOMETRIC_SERVICES:
-        _run(f"sc.exe stop {svc}")
-        _svc_set(svc, "disabled")
+        ok = _run(f"sc.exe stop {svc}") or ok
+        ok = _svc_set(svc, "disabled") or ok
+    return ok
 
 
 def biometric_on():
+    ok = False
     for svc in BIOMETRIC_SERVICES:
-        _svc_set(svc, "demand")
+        ok = _svc_set(svc, "demand") or ok
+    return ok
 
 
 # СТАТУС

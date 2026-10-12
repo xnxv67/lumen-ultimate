@@ -211,13 +211,11 @@ def bing_search_get() -> bool:
 
 
 def bing_search_off():
-    _reg_set(r"HKCU:\Software\Policies\Microsoft\Windows\Explorer",
-             "DisableSearchBoxSuggestions", 1)
+    return _reg_set('HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer', 'DisableSearchBoxSuggestions', 1)
 
 
 def bing_search_on():
-    _reg_del(r"HKCU:\Software\Policies\Microsoft\Windows\Explorer",
-             "DisableSearchBoxSuggestions")
+    return _reg_del('HKCU:\\Software\\Policies\\Microsoft\\Windows\\Explorer', 'DisableSearchBoxSuggestions')
 
 
 def widgets_get() -> bool:
@@ -237,8 +235,7 @@ def widgets_off():
              "AllowNewsAndInterests", 0)
     _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
              "TaskbarDa", 0)
-    _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
-             "TaskbarMn", 0)
+    return _reg_set('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', 'TaskbarMn', 0)
 
 
 def widgets_on():
@@ -250,8 +247,7 @@ def widgets_on():
              "AllowNewsAndInterests")
     _reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
              "TaskbarDa")
-    _reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
-             "TaskbarMn")
+    return _reg_del('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', 'TaskbarMn')
 
 
 def onedrive_explorer_get() -> bool:
@@ -264,15 +260,13 @@ def onedrive_explorer_get() -> bool:
 def onedrive_explorer_off():
     _reg_set(r"HKCR:\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
              "System.IsPinnedToNameSpaceTree", 0)
-    _reg_set(r"HKCR:\Wow6432Node\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
-             "System.IsPinnedToNameSpaceTree", 0)
+    return _reg_set('HKCR:\\Wow6432Node\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}', 'System.IsPinnedToNameSpaceTree', 0)
 
 
 def onedrive_explorer_on():
     _reg_set(r"HKCR:\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
              "System.IsPinnedToNameSpaceTree", 1)
-    _reg_set(r"HKCR:\Wow6432Node\CLSID\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
-             "System.IsPinnedToNameSpaceTree", 1)
+    return _reg_set('HKCR:\\Wow6432Node\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}', 'System.IsPinnedToNameSpaceTree', 1)
 
 
 def menu_delay_get() -> bool:
@@ -282,11 +276,11 @@ def menu_delay_get() -> bool:
 
 
 def menu_delay_off():
-    _reg_set(r"HKCU:\Control Panel\Desktop", "MenuShowDelay", "0", "String")
+    return _reg_set(r"HKCU:\Control Panel\Desktop", "MenuShowDelay", "0", "String")
 
 
 def menu_delay_on():
-    _reg_set(r"HKCU:\Control Panel\Desktop", "MenuShowDelay", "400", "String")
+    return _reg_set(r"HKCU:\Control Panel\Desktop", "MenuShowDelay", "400", "String")
 
 
 def drag_full_windows_get() -> bool:
@@ -296,11 +290,11 @@ def drag_full_windows_get() -> bool:
 
 
 def drag_full_windows_off():
-    _reg_set(r"HKCU:\Control Panel\Desktop", "DragFullWindows", "0", "String")
+    return _reg_set(r"HKCU:\Control Panel\Desktop", "DragFullWindows", "0", "String")
 
 
 def drag_full_windows_on():
-    _reg_set(r"HKCU:\Control Panel\Desktop", "DragFullWindows", "1", "String")
+    return _reg_set(r"HKCU:\Control Panel\Desktop", "DragFullWindows", "1", "String")
 
 
 def autorun_get() -> bool:
@@ -313,15 +307,13 @@ def autorun_get() -> bool:
 def autorun_off():
     _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers",
              "DisableAutoplay", 1)
-    _reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer",
-             "NoDriveTypeAutoRun", 0xFF)
+    return _reg_set('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', 'NoDriveTypeAutoRun', 255)
 
 
 def autorun_on():
     _reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers",
              "DisableAutoplay")
-    _reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer",
-             "NoDriveTypeAutoRun", 0x95)
+    return _reg_set('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', 'NoDriveTypeAutoRun', 149)
 
 
 # ============================================================
@@ -347,11 +339,11 @@ def hibernate_get() -> bool:
 
 
 def hibernate_off():
-    _run("powercfg /h off")
+    return _run("powercfg /h off")
 
 
 def hibernate_on():
-    _run("powercfg /h on")
+    return _run("powercfg /h on")
 
 
 def usb_suspend_get() -> bool:
@@ -361,12 +353,12 @@ def usb_suspend_get() -> bool:
 def usb_suspend_off():
     _run('powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0')
     _run('powercfg /setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0')
-    _run("powercfg /setactive SCHEME_CURRENT")
+    return _run("powercfg /setactive SCHEME_CURRENT")
 
 
 def usb_suspend_on():
     _run('powercfg /setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1')
-    _run("powercfg /setactive SCHEME_CURRENT")
+    return _run("powercfg /setactive SCHEME_CURRENT")
 
 
 def boot_timeout_get() -> bool:
@@ -387,11 +379,11 @@ def boot_timeout_get() -> bool:
 
 
 def boot_timeout_off():
-    _run("bcdedit /timeout 3")
+    return _run("bcdedit /timeout 3")
 
 
 def boot_timeout_on():
-    _run("bcdedit /timeout 30")
+    return _run("bcdedit /timeout 30")
 
 
 def numlock_get() -> bool:
@@ -402,13 +394,11 @@ def numlock_get() -> bool:
 
 
 def numlock_on():
-    _reg_set(r"HKU:\.DEFAULT\Control Panel\Keyboard",
-             "InitialKeyboardIndicators", "2", "String")
+    return _reg_set('HKU:\\.DEFAULT\\Control Panel\\Keyboard', 'InitialKeyboardIndicators', '2', 'String')
 
 
 def numlock_off():
-    _reg_set(r"HKU:\.DEFAULT\Control Panel\Keyboard",
-             "InitialKeyboardIndicators", "0", "String")
+    return _reg_set('HKU:\\.DEFAULT\\Control Panel\\Keyboard', 'InitialKeyboardIndicators', '0', 'String')
 
 
 def auto_reboot_get() -> bool:
@@ -419,13 +409,11 @@ def auto_reboot_get() -> bool:
 
 
 def auto_reboot_off():
-    _reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU",
-             "NoAutoRebootWithLoggedOnUsers", 1)
+    return _reg_set('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU', 'NoAutoRebootWithLoggedOnUsers', 1)
 
 
 def auto_reboot_on():
-    _reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU",
-             "NoAutoRebootWithLoggedOnUsers")
+    return _reg_del('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU', 'NoAutoRebootWithLoggedOnUsers')
 
 
 # ============================================================
@@ -439,11 +427,11 @@ def tcp_chimney_get() -> bool:
 
 
 def tcp_chimney_off():
-    _run("netsh int tcp set global chimney=disabled")
+    return _run("netsh int tcp set global chimney=disabled")
 
 
 def tcp_chimney_on():
-    _run("netsh int tcp set global chimney=default")
+    return _run("netsh int tcp set global chimney=default")
 
 
 def ecn_get() -> bool:
@@ -455,11 +443,11 @@ def ecn_get() -> bool:
 
 def ecn_off():
     """⚠ Ломает обход блокировок — ручной тумблер."""
-    _run("netsh int tcp set global ecncapability=disabled")
+    return _run("netsh int tcp set global ecncapability=disabled")
 
 
 def ecn_on():
-    _run("netsh int tcp set global ecncapability=enabled")
+    return _run("netsh int tcp set global ecncapability=enabled")
 
 
 def tcp_timestamps_get() -> bool:
@@ -471,11 +459,11 @@ def tcp_timestamps_get() -> bool:
 
 def tcp_timestamps_off():
     """⚠ Ломает Zapret — ручной тумблер."""
-    _run("netsh int tcp set global timestamps=disabled")
+    return _run("netsh int tcp set global timestamps=disabled")
 
 
 def tcp_timestamps_on():
-    _run("netsh int tcp set global timestamps=enabled")
+    return _run("netsh int tcp set global timestamps=enabled")
 
 
 def rss_get() -> bool:
@@ -486,11 +474,11 @@ def rss_get() -> bool:
 
 
 def rss_on():
-    _run("netsh int tcp set global rss=enabled")
+    return _run("netsh int tcp set global rss=enabled")
 
 
 def rss_off():
-    _run("netsh int tcp set global rss=disabled")
+    return _run("netsh int tcp set global rss=disabled")
 
 
 def rsc_get() -> bool:
@@ -501,11 +489,11 @@ def rsc_get() -> bool:
 
 
 def rsc_off():
-    _run("netsh int tcp set global rsc=disabled")
+    return _run("netsh int tcp set global rsc=disabled")
 
 
 def rsc_on():
-    _run("netsh int tcp set global rsc=enabled")
+    return _run("netsh int tcp set global rsc=enabled")
 
 
 def dns_cloudflare_on():
@@ -517,7 +505,7 @@ def dns_cloudflare_on():
         '-ServerAddresses ("1.1.1.1","1.0.0.1") '
         '}'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def dns_google_on():
@@ -529,7 +517,7 @@ def dns_google_on():
         '-ServerAddresses ("8.8.8.8","8.8.4.4") '
         '}'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def dns_reset():
@@ -540,7 +528,7 @@ def dns_reset():
         '-ResetServerAddresses '
         '}'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def _dns_servers() -> list:
@@ -607,13 +595,11 @@ def llmnr_get() -> bool:
 
 
 def llmnr_off():
-    _reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient",
-             "EnableMulticast", 0)
+    return _reg_set('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient', 'EnableMulticast', 0)
 
 
 def llmnr_on():
-    _reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient",
-             "EnableMulticast")
+    return _reg_del('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient', 'EnableMulticast')
 
 
 def netbios_get() -> bool:
@@ -631,12 +617,11 @@ def netbios_off():
         '-Filter "IPEnabled=true" | '
         'ForEach-Object { $_.SetTcpipNetbios(2) }'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def netbios_on():
-    _reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters",
-             "NodeType", 8)
+    return _reg_set('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NetBT\\Parameters', 'NodeType', 8)
 
 
 def smb1_get() -> bool:
@@ -653,8 +638,7 @@ def smb1_get() -> bool:
 
 def smb1_off():
     _run('powershell -NoProfile -Command "Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force"')
-    _reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters",
-             "SMB1", 0)
+    return _reg_set('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters', 'SMB1', 0)
 
 
 def smb1_on():
@@ -663,8 +647,7 @@ def smb1_on():
     # LanmanServer\Parameters\SMB1 = 0, и это значение оставалось
     # после отката. PowerShell-команда меняет состояние службы, но
     # не убирает запись, которую сделал off.
-    _reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters",
-             "SMB1")
+    return _reg_del('HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters', 'SMB1')
 
 
 def wpad_get() -> bool:
@@ -675,13 +658,11 @@ def wpad_get() -> bool:
 
 
 def wpad_off():
-    _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\Wpad",
-             "WpadOverride", 1)
+    return _reg_set('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Wpad', 'WpadOverride', 1)
 
 
 def wpad_on():
-    _reg_del(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings\Wpad",
-             "WpadOverride")
+    return _reg_del('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\Wpad', 'WpadOverride')
 
 
 def teredo_get() -> bool:
@@ -699,11 +680,11 @@ def teredo_get() -> bool:
 
 def teredo_off():
     """⚠ Ломает обход блокировок — ручной тумблер."""
-    _run("netsh interface teredo set state disabled")
+    return _run("netsh interface teredo set state disabled")
 
 
 def teredo_on():
-    _run("netsh interface teredo set state default")
+    return _run("netsh interface teredo set state default")
 
 
 def ipv6_get() -> bool:
@@ -726,7 +707,7 @@ def ipv6_off():
         'Disable-NetAdapterBinding -Name "*" '
         '-ComponentID ms_tcpip6 -ErrorAction SilentlyContinue'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def ipv6_on():
@@ -736,7 +717,7 @@ def ipv6_on():
         'Enable-NetAdapterBinding -Name "*" '
         '-ComponentID ms_tcpip6 -ErrorAction SilentlyContinue'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def recall_get() -> bool:
@@ -749,8 +730,7 @@ def recall_get() -> bool:
 def recall_off():
     _reg_set(r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI",
              "DisableAIDataAnalysis", 1)
-    _reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
-             "DisableAIDataAnalysis", 1)
+    return _reg_set('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI', 'DisableAIDataAnalysis', 1)
 
 
 def recall_on():
@@ -758,8 +738,7 @@ def recall_on():
     # (HKLM) оставалась навсегда, то есть откат был неполным.
     _reg_del(r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI",
              "DisableAIDataAnalysis")
-    _reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI",
-             "DisableAIDataAnalysis")
+    return _reg_del('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI', 'DisableAIDataAnalysis')
 
 
 def camera_privacy_get() -> bool:
@@ -772,17 +751,11 @@ def camera_privacy_get() -> bool:
 
 def camera_privacy_off():
     """⚠ Ручной — блокирует вебку во всех приложениях (Discord/OBS/Zoom)."""
-    _reg_set(
-        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam",
-        "Value", "Deny", "String"
-    )
+    return _reg_set('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam', 'Value', 'Deny', 'String')
 
 
 def camera_privacy_on():
-    _reg_set(
-        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam",
-        "Value", "Allow", "String"
-    )
+    return _reg_set('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\webcam', 'Value', 'Allow', 'String')
 
 
 def mic_privacy_get() -> bool:
@@ -795,17 +768,11 @@ def mic_privacy_get() -> bool:
 
 def mic_privacy_off():
     """⚠ Ручной — блокирует микрофон во всех приложениях."""
-    _reg_set(
-        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone",
-        "Value", "Deny", "String"
-    )
+    return _reg_set('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone', 'Value', 'Deny', 'String')
 
 
 def mic_privacy_on():
-    _reg_set(
-        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone",
-        "Value", "Allow", "String"
-    )
+    return _reg_set('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone', 'Value', 'Allow', 'String')
 
 
 def fullscreen_opt_get() -> bool:
@@ -819,14 +786,14 @@ def fullscreen_opt_off():
     _reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_FSEBehaviorMode", 2)
     _reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode", 1)
     _reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_DXGIHonorFSEWindowsCompatible", 1)
-    _reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_EFSEFeatureFlags", 0)
+    return _reg_set(r"HKCU:\System\GameConfigStore", "GameDVR_EFSEFeatureFlags", 0)
 
 
 def fullscreen_opt_on():
     _reg_del(r"HKCU:\System\GameConfigStore", "GameDVR_FSEBehaviorMode")
     _reg_del(r"HKCU:\System\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode")
     _reg_del(r"HKCU:\System\GameConfigStore", "GameDVR_DXGIHonorFSEWindowsCompatible")
-    _reg_del(r"HKCU:\System\GameConfigStore", "GameDVR_EFSEFeatureFlags")
+    return _reg_del(r"HKCU:\System\GameConfigStore", "GameDVR_EFSEFeatureFlags")
 
 
 def delivery_opt_get() -> bool:
@@ -837,13 +804,11 @@ def delivery_opt_get() -> bool:
 
 
 def delivery_opt_off():
-    _reg_set(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization",
-             "DODownloadMode", 0)
+    return _reg_set('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization', 'DODownloadMode', 0)
 
 
 def delivery_opt_on():
-    _reg_del(r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization",
-             "DODownloadMode")
+    return _reg_del('HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization', 'DODownloadMode')
 
 
 def gamebar_tips_get() -> bool:
@@ -855,14 +820,14 @@ def gamebar_tips_get() -> bool:
 
 def gamebar_tips_off():
     _reg_set(r"HKCU:\Software\Microsoft\GameBar", "ShowStartupPanel", 0)
-    _reg_set(r"HKCU:\Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0)
+    return _reg_set(r"HKCU:\Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0)
 
 
 def gamebar_tips_on():
     # ⚠ Раньше возвращался только ShowStartupPanel, а
     # UseNexusForGameBarEnabled оставался в 0 навсегда.
     _reg_del(r"HKCU:\Software\Microsoft\GameBar", "ShowStartupPanel")
-    _reg_del(r"HKCU:\Software\Microsoft\GameBar", "UseNexusForGameBarEnabled")
+    return _reg_del(r"HKCU:\Software\Microsoft\GameBar", "UseNexusForGameBarEnabled")
 
 
 _ps_cache = {}
@@ -900,7 +865,7 @@ def _ps_get(cmd: str):
 
 def invalidate_ps_cache():
     """Сбросить кэш PowerShell-проверок."""
-    _ps_cache.clear()
+    return _ps_cache.clear()
 
 
 def qos_get() -> bool:
@@ -921,7 +886,7 @@ def qos_off():
         'Disable-NetAdapterBinding -Name "*" '
         '-ComponentID ms_pacer -ErrorAction SilentlyContinue'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def qos_on():
@@ -929,7 +894,7 @@ def qos_on():
         'Enable-NetAdapterBinding -Name "*" '
         '-ComponentID ms_pacer -ErrorAction SilentlyContinue'
     )
-    _run(f'powershell -NoProfile -Command "{ps}"')
+    return _run(f'powershell -NoProfile -Command "{ps}"')
 
 
 def clipboard_sync_get() -> bool:
@@ -942,8 +907,7 @@ def clipboard_sync_get() -> bool:
 def clipboard_sync_off():
     _reg_set(r"HKCU:\Software\Microsoft\Clipboard",
              "EnableClipboardHistory", 0)
-    _reg_set(r"HKCU:\Software\Microsoft\Clipboard",
-             "CloudClipboardAutomaticUpload", 0)
+    return _reg_set('HKCU:\\Software\\Microsoft\\Clipboard', 'CloudClipboardAutomaticUpload', 0)
 
 
 def clipboard_sync_on():
@@ -953,8 +917,7 @@ def clipboard_sync_on():
     # устройствами навсегда.
     _reg_set(r"HKCU:\Software\Microsoft\Clipboard",
              "EnableClipboardHistory", 1)
-    _reg_set(r"HKCU:\Software\Microsoft\Clipboard",
-             "CloudClipboardAutomaticUpload", 1)
+    return _reg_set('HKCU:\\Software\\Microsoft\\Clipboard', 'CloudClipboardAutomaticUpload', 1)
 
 
 def nearby_sharing_get() -> bool:
@@ -967,8 +930,7 @@ def nearby_sharing_get() -> bool:
 def nearby_sharing_off():
     _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP",
              "NearShareChannelUserAuthzPolicy", 0)
-    _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP",
-             "RomeSdkChannelUserAuthzPolicy", 0)
+    return _reg_set('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CDP', 'RomeSdkChannelUserAuthzPolicy', 0)
 
 
 def nearby_sharing_on():
@@ -976,8 +938,7 @@ def nearby_sharing_on():
     # а RomeSdkChannelUserAuthzPolicy оставался в 0.
     _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP",
              "NearShareChannelUserAuthzPolicy", 2)
-    _reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\CDP",
-             "RomeSdkChannelUserAuthzPolicy", 2)
+    return _reg_set('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CDP', 'RomeSdkChannelUserAuthzPolicy', 2)
 
 
 # ============================================================

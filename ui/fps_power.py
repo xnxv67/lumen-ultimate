@@ -125,39 +125,23 @@ class PowerTab(QWidget):
             for tid, row in self.rows.items():
                 if tid in status:
                     row.setChecked(status[tid])
-
-            if status.get("ultimate"):
-                self._start_watchdog()
         except Exception as e:
             print(f"[power] {e}")
 
-    def _start_watchdog(self):
-        try:
-            from core import game_booster
-            game_booster.start_power_watchdog()
-        except Exception as e:
-            print(f"[power] watchdog: {e}")
-
-    def _stop_watchdog(self):
-        try:
-            from core import game_booster
-            game_booster.stop_power_watchdog()
-        except Exception as e:
-            print(f"[power] watchdog: {e}")
+    # ⚠ Раньше здесь стояли _start_watchdog() / _stop_watchdog(),
+    # вызывавшие game_booster.start/stop_power_watchdog(). Обе эти
+    # функции были пустыми (pass) и не делали ничего. Удалены
+    # вместе с вызовами — «сторож питания» не существует.
 
     def _on_toggle(self, tid, state):
         try:
             on_func, off_func = APPLY_FUNC[tid]
-            if state:
-                on_func()
-            else:
-                off_func()
-
-            if tid == "ultimate":
-                if state:
-                    self._start_watchdog()
-                else:
-                    self._stop_watchdog()
+            done = on_func() if state else off_func()
+            if done is False:
+                QMessageBox.warning(
+                    self, "Не получилось",
+                    f"{tid}: не удалось изменить. Скорее всего, "
+                    f"нет прав администратора.")
         except Exception as e:
             QMessageBox.warning(self, "Ошибка", str(e))
 
@@ -181,24 +165,43 @@ class PowerTab(QWidget):
 
         backup_manager.create_backup("Power: применить всё")
 
+        # ⚠ Раньше здесь стояло `on_func()` без проверки, а в
+        # конце безусловно QMessageBox «Power твики применены».
+        # Функции возвращают bool, но результат игнорировался:
+        # при отказе в доступе к реестру пользователю сообщалось,
+        # что всё применилось.
+        ok_list, fail_list = [], []
         for tid, is_on in selected.items():
             on_func, off_func = APPLY_FUNC[tid]
             try:
-                if is_on:
-                    on_func()
-                else:
-                    off_func()
+                done = on_func() if is_on else off_func()
             except Exception as e:
                 print(f"[power] {tid}: {e}")
-
-        if selected.get("ultimate"):
-            self._start_watchdog()
+                fail_list.append(f"{tid} — {e}")
+                continue
+            if done is False:
+                fail_list.append(tid)
+            else:
+                ok_list.append(tid)
 
         settings = config.load_settings()
         settings["power_tweaks"] = selected
         config.save_settings(settings)
 
-        QMessageBox.information(self, "Готово", "Power твики применены.")
+        if fail_list:
+            # ⚠ Раньше «сторож питания» вызывался здесь, хотя такой
+            # функции не было — она была пустой. Удалено.
+            QMessageBox.warning(
+                self, "Применено частично",
+                f"Успешно: {len(ok_list)} из {len(selected)}\n\n"
+                f"Не получилось:\n" + "\n".join(fail_list[:12]) +
+                ("\n…" if len(fail_list) > 12 else "") +
+                "\n\nСкорее всего, программа запущена без прав "
+                "администратора.")
+        else:
+            QMessageBox.information(
+                self, "Готово",
+                f"Применено: {len(ok_list)} из {len(selected)}")
 
     def _reset_all(self):
         a = QMessageBox.question(
@@ -210,7 +213,6 @@ class PowerTab(QWidget):
 
         try:
             power_tweaks.revert_all()
-            self._stop_watchdog()
         except Exception as e:
             print(f"[power reset] {e}")
 
