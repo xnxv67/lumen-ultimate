@@ -108,19 +108,30 @@ def detect() -> dict:
 def _detect_gpu() -> dict:
     name = ""
     vram_mb = 0
+    # ⚠ Раньше здесь стоял break на первой найденной карте, и
+    # количество видеокарт никогда не считалось. При этом в
+    # verify.py два правила читают hw_["gpu"].get("count", 1) —
+    # ключа не было, поэтому обе ветки для двух карт были
+    # недостижимы: правило всегда отвечало «у тебя одна карта».
+    found = []
 
     for sub in reg.display_subkeys():
         path = f"{reg.DISPLAY_CLASS}\\{sub}"
         desc = reg.get_value(path, "DriverDesc", "")
         if isinstance(desc, str) and desc.strip() and \
                 "microsoft basic" not in desc.lower():
-            name = desc.strip()
-            raw = reg.get_value(path, "HardwareInformation.qwMemorySize", 0)
-            try:
-                vram_mb = int(raw) // (1024 * 1024)
-            except (TypeError, ValueError):
-                vram_mb = 0
-            break
+            found.append((desc.strip(), sub))
+
+    count = len(found)
+
+    if found:
+        name, sub = found[0]
+        raw = reg.get_value(f"{reg.DISPLAY_CLASS}\\{sub}",
+                            "HardwareInformation.qwMemorySize", 0)
+        try:
+            vram_mb = int(raw) // (1024 * 1024)
+        except (TypeError, ValueError):
+            vram_mb = 0
 
     low = name.lower()
     is_nv = "nvidia" in low or "geforce" in low
@@ -135,6 +146,9 @@ def _detect_gpu() -> dict:
                 series = s
                 break
 
+    # список всех карт — нужно для вердиктов про две видеокарты
+    all_names = [f[0] for f in found]
+
     return {
         "name": name,
         "vram_mb": vram_mb,
@@ -142,6 +156,8 @@ def _detect_gpu() -> dict:
         "amd": is_amd,
         "intel": is_intel,
         "series": series,
+        "count": count,
+        "all_names": all_names,
         # ReBAR требует: NVIDIA/AMD + это НЕ GTX 10/16 и не встроенная
         "rebar_capable": (is_nv and series in ("20", "30", "40", "50"))
                          or is_amd,
@@ -337,6 +353,45 @@ def total_gb_fallback() -> int:
     return _total_gb_fallback()
 
 
+def _thread_count() -> int:
+    """
+    Число логических потоков. 0 — определить не удалось.
+
+    ⚠ Раньше здесь стояло жёсткое "cpu_threads": 0, и правило
+    проверки писало пользователю «У тебя 0 потоков — слишком
+    мало». Число потоков берётся из psutil, это микросекунды.
+    """
+    try:
+        import psutil
+        return psutil.cpu_count(logical=True) or 0
+    except Exception:
+        return 0
+
+
+def _has_smt() -> bool:
+    """
+    Есть ли логические ядра (SMT / Hyper-Threading).
+
+    ⚠ Раньше здесь стояло жёсткое "has_smt": True. Поле всегда
+    утверждало, что Hyper-Threading есть, и ветка правила «Без
+    Hyper-Threading эффект минимален» была недостижима на любой
+    машине.
+
+    Если определить не удалось — считаем, что есть: лучше
+    лишняя рекомендация, чем заблокированная настройка на
+    процессоре, где Hyper-Threading как раз работает.
+    """
+    try:
+        import psutil
+        logical = psutil.cpu_count(logical=True) or 0
+        cores = psutil.cpu_count(logical=False) or 0
+        if cores and logical:
+            return logical > cores
+    except Exception:
+        pass
+    return True
+
+
 def fast() -> dict:
     """
     Быстрая проверка — ТОЛЬКО реестр, без WMI. ~5 мс.
@@ -358,8 +413,7 @@ def fast() -> dict:
     name = cpu["name"].lower()
     return {
         "board": board,
-        "cpu": cpu,
-        "gpu": gpu,
+        "cpu": cpu,        "gpu": gpu,
         "ram": ram,
         "windows": {
             "release": _quick_windows_release(),
@@ -369,8 +423,8 @@ def fast() -> dict:
         "chipset": _chipset(),
         "is_laptop": None,          # нужен WMI
         "is_amd_cpu": "amd" in name or "ryzen" in name,
-        "cpu_threads": 0,
-        "has_smt": True,
+        "cpu_threads": _thread_count(),
+        "has_smt": _has_smt(),
         "has_battery": None,
         # ⚠ раньше носителя в картине не было, и правила superfetch
         # / prefetch обещали разный результат на SSD и HDD, не имея
