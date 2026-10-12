@@ -203,6 +203,14 @@ class CompatToggle(QWidget):
         except Exception:
             self._status, self._reason = "ok", "Подходит"
 
+        # ⚠ Раньше предупреждение пряталось только в подсказке
+        # при наведении на кружок 8×8 пикселей. На практике это
+        # значит «пользователь не узнает»: специально наводить
+        # мышь на точку и ждать — никто этого не делает.
+        #
+        # Из 27 настроек с риском или блокировкой на этой машине
+        # почти все показывались просто зелёным кружком.
+        # Теперь причина видна сразу, без наведения.
         self.setFixedHeight(24)
 
         h = QHBoxLayout(self)
@@ -213,6 +221,26 @@ class CompatToggle(QWidget):
         self.indicator.setFixedSize(8, 8)
         self.indicator.setStyleSheet(self._indicator_style())
         h.addWidget(self.indicator)
+
+        if self._status == "warning":
+            # короткая метка рядом с переключателем
+            self._badge = QLabel("⚠")
+            self._badge.setFixedWidth(16)
+            self._badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._badge.setStyleSheet(
+                "color: #f59e0b; font-size: 13px; background: transparent;")
+            self._badge.setToolTip(self._reason)
+            h.addWidget(self._badge)
+        elif self._status == "blocked":
+            self._badge = QLabel("🚫")
+            self._badge.setFixedWidth(16)
+            self._badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._badge.setStyleSheet(
+                "color: #ef4444; font-size: 12px; background: transparent;")
+            self._badge.setToolTip(self._reason)
+            h.addWidget(self._badge)
+        else:
+            self._badge = None
 
         self.toggle = ToggleSwitch()
         self.toggle.toggled.connect(self._on_toggle)
@@ -236,6 +264,27 @@ class CompatToggle(QWidget):
         return f"QLabel {{ background-color: {color}; border-radius: 4px; }}"
 
     def _on_toggle(self, state: bool):
+        # ⚠ Раньше статус warning просто пропускался: переключатель
+        # взводился, настройка применялась, а причина риска жила
+        # в подсказке кружка 8×8.
+        #
+        # Настройка не скрывается — правило проекта: вредное
+        # исправляем, а не прячем. Но пользователь должен узнать
+        # о риске до применения, а не после.
+        if state and self._status == "warning":
+            from PyQt6.QtWidgets import QMessageBox
+            ans = QMessageBox.warning(
+                self, "Внимание",
+                f"{self._reason}\n\nПрименить всё равно?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                self.toggle.blockSignals(True)
+                self.toggle.setChecked(False)
+                self.toggle.blockSignals(False)
+                return
+
         self.toggled.emit(state)
 
     def isChecked(self) -> bool:
