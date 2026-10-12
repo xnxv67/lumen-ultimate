@@ -213,6 +213,21 @@ class InputLagTab(QWidget):
 
         st = il.status_light()
 
+        # ⚠ Раньше таймер здесь не читался вовсе: status_light()
+        # отдаёт для него None, то есть «неизвестно». Значит
+        # строка с аппаратным таймером всегда показывала «…».
+        #
+        # Теперь читаем, но только если есть права: bcdedit без
+        # прав администратора отвечает кодом 1 и пустым выводом,
+        # и timer_get() вернул бы False — то есть «выключено»
+        # вместо «неизвестно». Это выглядело бы как выключенная
+        # настройка, которую никто не трогал.
+        if st.get("timer") is None and il.is_admin():
+            try:
+                st["timer"] = il.timer_get()
+            except Exception:
+                pass
+
         for key, title, _g, _o, _f, desc, _a in il.ITEMS:
             val = st.get(key)
             if val is None:

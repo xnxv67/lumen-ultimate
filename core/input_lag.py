@@ -65,13 +65,38 @@ def is_admin() -> bool:
 
 
 def _run(cmd: str) -> tuple[bool, str]:
-    """Запуск команды, ничего не бросает."""
+    """
+    Запуск команды, ничего не бросает.
+
+    ⚠ Возвращает True только если команда отработала без ошибки.
+
+    Раньше здесь стояло безусловное `return True` — то есть любой
+    запуск считался успешным, если процесс вообще стартовал.
+    Проверено на этой машине:
+
+        _run("bcdedit /deletevalue несуществующий_параметр")
+        -> ok = True, вывод: «The boot configuration data store
+           could not be opened.»
+
+    То есть timer_on() и timer_off() сообщали «аппаратный таймер
+    применён», хотя bcdedit прямо сказал, что не смог открыть
+    хранилище. То же и без прав администратора.
+
+    Теперь учитывается код возврата и stderr.
+    """
     try:
         r = subprocess.run(cmd, shell=True, capture_output=True,
                            text=True, timeout=20)
-        return True, (r.stdout or "").strip()
     except Exception as e:
         return False, str(e)
+
+    out = (r.stdout or "").strip()
+    err = (r.stderr or "").strip()
+    if r.returncode == 0:
+        return True, out
+    # bcdedit и netsh пишут об ошибке в stderr, но иногда и в
+    # stdout — берём то, что не пустое
+    return False, (err or out or f"код {r.returncode}")
 
 
 def _bcd_get(param: str) -> str | None:

@@ -343,6 +343,13 @@ def bootmenu_get() -> bool:
     try:
         r = shell.run("bcdedit /enum {current}", shell=True,
                       capture_output=True, timeout=5)
+        if r.returncode != 0:
+            # bcdedit требует прав администратора. Без них он не
+            # отдаёт список, и поиск подстроки давал False — то
+            # есть «меню выключено», хотя на самом деле
+            # неизвестно. Проверено на этой машине: bcdedit
+            # отвечает кодом 1 и пустым выводом.
+            return False
         out = (r.stdout or b"").decode("cp866", errors="ignore").lower()
         if not out:
             out = (r.stdout or b"").decode("utf-8", errors="ignore").lower()
