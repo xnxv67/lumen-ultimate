@@ -255,13 +255,21 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
             log.error(f"[APPLY] {name}: {e}", e)
 
     # Финальный шаг: чиним обход блокировок на случай конфликтов
+    #
+    # ⚠ restore_all() проверяет has_conflicts() сама и, если
+    # конфликтов нет, ничего не делает. Раньше вызов был
+    # безусловным, и кнопка «Оптимизировать» молча сбрасывала
+    # DNS всех адаптеров и меняла 6 глобальных параметров TCP
+    # человеку, который ничего этого не просил.
+    # Проверено на машине пользователя: конфликтов 0.
     if progress_callback:
         progress_callback("Проверка обхода блокировок", total, total + 1)
     try:
-        fixed = bypass_guard.restore_all()
-        if fixed:
-            log.info(f"[BYPASS] восстановлено: {fixed}")
-            results["bypass_fixed"] = fixed
+        if bypass_guard.has_conflicts():
+            fixed = bypass_guard.restore_all()
+            if fixed:
+                log.info(f"[BYPASS] восстановлено: {fixed}")
+                results["bypass_fixed"] = fixed
     except Exception as e:
         log.error(f"[BYPASS] {e}", e)
 
@@ -333,9 +341,12 @@ def revert_all(progress_callback=None) -> dict:
     # функция была пустой (pass) и не делала ровно ничего. Вызов
     # удалён вместе с ней.
 
-    # Восстанавливаем обход блокировок
+    # Восстанавливаем обход блокировок — но только если он реально
+    # сломан. Иначе откат молча трогал бы DNS и TCP-параметры
+    # (см. комментарий в apply_all).
     try:
-        bypass_guard.restore_all()
+        if bypass_guard.has_conflicts():
+            bypass_guard.restore_all()
     except Exception:
         pass
 

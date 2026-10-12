@@ -148,6 +148,9 @@ def apply_profile(name: str, progress_callback=None) -> dict:
 
     if profile.get("safe_after"):
         try:
+            # ⚠ restore_all() проверяет конфликты сама и без них
+            # ничего не делает: DNS всех адаптеров и 6 глобальных
+            # параметров TCP менялись даже когда ломать было нечего.
             fixed = bypass_guard.restore_all()
             if fixed:
                 result["bypass_fixed"] = fixed

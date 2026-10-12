@@ -199,11 +199,38 @@ def _restore_ipv6_binding():
         pass
 
 
-def restore_all():
+def restore_all(only_if_conflicts: bool = True):
     """
     Возвращает все конфликтные значения в дефолт.
     Возвращает список id, которые были исправлены.
+
+    ⚠ only_if_conflicts — важнее, чем кажется.
+
+    Даже когда конфликтов нет, функция делала:
+      • DNS всех адаптеров → dhcp (netsh interface ip/ipv6 set dns)
+      • привязку ms_tcpip6 на всех адаптерах (PowerShell)
+      • 6 глобальных параметров netsh: autotuninglevel=normal,
+        ecncapability, timestamps, rss, chimney, teredo
+      • ipconfig /flushdns
+
+    То есть «Оптимизировать всё» молча трогал сеть у человека,
+    который ничего не просил: он не включал Zapret, не ставил
+    Cloudflare DNS и не менял TCP-параметры.
+
+    Проверено на машине пользователя: конфликтов 0, а
+    restore_all() всё равно сбрасывал DNS на всех адаптерах.
+
+    Теперь по умолчанию функция сначала проверяет, есть ли
+    хоть один конфликт, и если нет — возвращает пустой список,
+    ничего не меняя. Прямой вызов с only_if_conflicts=False
+    оставлен для кнопки «Починить обход блокировок» в
+    настройках: там человек сам нажал и знает, что получит.
     """
+    if only_if_conflicts:
+        broken = [i for i in get_all_status() if i.get("broken")]
+        if not broken:
+            return []
+
     fixed = []
     for key_id, label, hive, path, name, safe in _TARGETS:
         cur = _read(hive, path, name)
@@ -242,7 +269,9 @@ def restore_all():
 # --- совместимость с core/master.py ---
 
 def apply_all():
-    return restore_all()
+    # применяется вместе с остальными твиками — только если
+    # кто-то из них действительно сломал обход блокировок
+    return restore_all(only_if_conflicts=True)
 
 
 def revert_all():
