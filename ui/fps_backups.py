@@ -319,7 +319,14 @@ class BackupsTab(QWidget):
                 f"Перезагрузи ПК для полного эффекта."
             )
         else:
-            QMessageBox.warning(self, "Ошибка", msg)
+            # ⚠ Раньше здесь стояло QMessageBox.warning(self,
+            # "Ошибка", msg) — но msg приходит из функции как
+            # «Восстановлено с ошибками: N», то есть часть
+            # настроек вернулась, часть нет. Заголовок «Ошибка»
+            # противоречил тексту: человек видел «Восстановлено
+            # с ошибками» и думал, что не восстановилось ничего.
+            QMessageBox.warning(
+                self, "Восстановлено частично", msg)
 
     def _delete(self, filename: str):
         a = QMessageBox.question(

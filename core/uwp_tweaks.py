@@ -14,8 +14,28 @@ except ImportError:
 
 
 def _run(cmd: str) -> bool:
+    """
+    Запуск команды.
+
+    ⚠ Раньше здесь стояло безусловное `return True` — то есть
+    успехом считалось то, что процесс стартовал. Проверено на
+    этой машине:
+
+        _run("cmd /c exit 42") -> True
+
+    Команда, завершившаяся с ошибкой, отдавалась как успешная, и
+    отчёт модуля говорил «применено» при полном отказе — то же,
+    что было в input_lag._run и уже исправлено там.
+    """
     try:
-        shell.run(cmd, shell=True, capture_output=True, timeout=15)
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=15)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            if not err:
+                err = (r.stdout or b"").decode("cp866", errors="ignore")
+            print(f"[uwp] {cmd}: код {r.returncode}"
+                  f"{', ' + err.strip() if err.strip() else ''}")
+            return False
         return True
     except Exception as e:
         print(f"[uwp] {e}")

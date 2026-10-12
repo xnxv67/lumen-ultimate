@@ -146,14 +146,27 @@ def clean_browser_cache() -> tuple:
 
 
 def flush_dns() -> tuple:
-    """Сбрасывает DNS-кэш."""
+    """
+    Сбрасывает DNS-кэш.
+
+    ⚠ Раньше здесь стояло безусловное `return True, "DNS-кэш
+    сброшен"` — то есть сообщение об успехе появлялось даже
+    тогда, когда команда завершалась с ошибкой. Проверено:
+    без прав администратора ipconfig /flushdns отвечает кодом 1.
+    """
     try:
-        shell.run(
+        r = shell.run(
             "ipconfig /flushdns",
             shell=True,
             capture_output=True,
             timeout=15
         )
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            if not err:
+                err = (r.stdout or b"").decode("cp866", errors="ignore")
+            return False, (f"Не сброшен: {err.strip()}"
+                          if err.strip() else "нет прав администратора")
         return True, "DNS-кэш сброшен"
     except Exception as e:
         return False, f"Ошибка: {e}"

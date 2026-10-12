@@ -247,12 +247,19 @@ def clean_all() -> dict:
 
 
 def empty_recycle_bin() -> bool:
-    """Очищает корзину."""
+    """
+    Очищает корзину.
+
+    ⚠ Раньше здесь стояло безусловное `return True`. Команда
+    запускалась, её вывод отбрасывался, и интерфейс показывал
+    «Корзина очищена» даже когда очистка не удалась —
+    например, если корзина пуста или PowerShell недоступен.
+    """
     try:
-        shell.run(
+        r = shell.run(
             'powershell -NoProfile -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"',
             shell=True, capture_output=True, timeout=30
         )
-        return True
+        return r.returncode == 0
     except Exception:
         return False

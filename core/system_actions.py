@@ -6,8 +6,23 @@ from . import shell
 
 
 def _run(cmd: str) -> bool:
+    """
+    Запуск команды.
+
+    ⚠ Раньше здесь стояло безусловное `return True`. Проверено:
+        _run("cmd /c exit 42") -> True
+    То есть перезагрузка, снятие с задачи или запуск любой
+    команды, завершившейся с ошибкой, отдавались как успех.
+    """
     try:
-        shell.run(cmd, shell=True, capture_output=True, timeout=10)
+        r = shell.run(cmd, shell=True, capture_output=True, timeout=10)
+        if r.returncode != 0:
+            err = (r.stderr or b"").decode("cp866", errors="ignore")
+            if not err:
+                err = (r.stdout or b"").decode("cp866", errors="ignore")
+            print(f"[sysaction] {cmd}: код {r.returncode}"
+                  f"{', ' + err.strip() if err.strip() else ''}")
+            return False
         return True
     except Exception as e:
         print(f"[sysaction] {e}")

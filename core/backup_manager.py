@@ -173,13 +173,29 @@ def create_backup(name: str = "") -> str:
 
 
 def create_windows_restore_point(description: str = "Lumen backup"):
-    """Пытается создать точку восстановления Windows."""
+    """
+    Пытается создать точку восстановления Windows.
+
+    ⚠ Раньше здесь стояло безусловное `return True`. Checkpoint-
+    Computer требует включённой защиты системы и прав
+    администратора; без них PowerShell завершается с ошибкой,
+    а функция отдавала True. То есть интерфейс сообщал
+    «точка отката создана», когда её не было.
+    """
     try:
         ps = f'Checkpoint-Computer -Description "{description}" -RestorePointType "MODIFY_SETTINGS"'
-        shell.run(
+        r = shell.run(
             ["powershell", "-NoProfile", "-Command", ps],
             capture_output=True, timeout=60
         )
+        code = getattr(r, "returncode", 0)
+        if code != 0:
+            err = (getattr(r, "stderr", b"") or b"")
+            if isinstance(err, bytes):
+                err = err.decode("cp866", errors="ignore")
+            print(f"[backup] точка восстановления не создана: "
+                  f"код {code}, {err.strip()[:70]}")
+            return False
         return True
     except Exception as e:
         print(f"[backup] Windows restore point: {e}")
@@ -258,13 +274,25 @@ def restore(filename: str) -> tuple[bool, str]:
     plan = data.get("power_plan", "")
     if plan:
         try:
-            shell.run(f"powercfg /setactive {plan}",
-                           shell=True, capture_output=True, timeout=5)
+            r = shell.run(f"powercfg /setactive {plan}",
+                          shell=True, capture_output=True, timeout=5)
+            code = getattr(r, "returncode", 0)
+            if code != 0:
+                err = (getattr(r, "stderr", b"") or b"")
+                if isinstance(err, bytes):
+                    err = err.decode("cp866", errors="ignore")
+                errors.append(f"План питания: код {code}"
+                              f"{', ' + err.strip()[:50] if err.strip() else ''}")
         except Exception as e:
             errors.append(f"План питания: {e}")
 
+    # ⚠ Раньше здесь стояло `return True` в обоих случаях, то
+    # есть даже при списке ошибок отдавалось True, а сообщение
+    # «Восстановлено с ошибками: N» — это «сработало». Проверка
+    # в интерфейсе смотрела именно на первый элемент кортежа:
+    # на экране появлялось «Точка восстановлена».
     if errors:
-        return True, f"Восстановлено с ошибками: {len(errors)}"
+        return False, f"Восстановлено с ошибками: {len(errors)}"
     return True, "OK"
 
 
