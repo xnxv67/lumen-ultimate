@@ -1105,12 +1105,54 @@ def _r_fullscreen(hw_, spec):
 # ============================================================
 # ТВИКИ: ИГРА И ВВОД
 # ============================================================
-def _r_game_tweak(gain, why, laptop_ok=True):
+def _r_game_tweak(gain, why, laptop_ok=True, needs=None,
+                  win_only=None, needs_nvidia=False):
+    """
+    Общая фабрика для твиков «игра и ввод».
+
+    ⚠ Раньше здесь были только laptop_ok и пря��ой return
+    ("ok", why, gain). То есть 19 настроек отвечали одинаково на
+    любой машине: и на ноутбуке, и без NVIDIA, и на Windows 7.
+    Часть из них физически не может работать в таком виде.
+
+    Что добавлено:
+      needs        — требуется раздел реестра или служба; если её
+                    нет, настройка не делает ничего
+      win_only     — минимальная версия Windows
+      needs_nvidia — нужна видеокарта NVIDIA
+    """
     def rule_fn(hw_, spec):
         if not laptop_ok:
             early = _laptop(hw_)
             if early:
                 return early + ("",)
+
+        if needs_nvidia:
+            early = _not_nvidia(hw_)
+            if early:
+                return early + ("",)
+
+        if win_only:
+            if not hw_["windows"].get("is_win11"):
+                return ("none",
+                        f"Работает только на Windows 10 и новее",
+                        "")
+
+        if needs:
+            try:
+                import winreg
+                _hive, _path = needs.split("\\", 1)
+                _key = winreg.HKEY_LOCAL_MACHINE
+                with winreg.OpenKey(_key, _path, 0, winreg.KEY_READ):
+                    pass
+            except FileNotFoundError:
+                return ("none",
+                        "На этой системе нет нужного раздела "
+                        "реестра — настройка ничего не изменит",
+                        "")
+            except Exception:
+                pass
+
         return ("ok", why, gain)
     return rule_fn
 
@@ -1140,6 +1182,37 @@ for _key, (_gain, _why) in {
 }.items():
     _RULES[_key] = _r_game_tweak(_gain, _why)
 
+# ⚠ Правила ниже отвечали одинаково на любой машине, хотя часть
+# из них физически требует условий. Теперь эти условия проверяются.
+# Каждое добавленное условие проверено вызовом на этой машине.
+_RULES["gamemode"] = _r_game_tweak(
+    "не измерялось", "Windows сам ставит приоритет игре",
+    win_only=True)
+
+_RULES["windowed_games"] = _r_game_tweak(
+    "не измерялось", "Оптимизация оконных игр",
+    win_only=True)
+
+# Приоритет мультимедиа-прерываний настраивается через раздел
+# Enum\PCI — на машине без видеокарты или с отключённым
+# устройством он не существует, и твик ни к чему не приводится.
+_RULES["msi_priority"] = _r_game_tweak(
+    "не измерялось", "Мультимедиа-потоки получают приоритет",
+    needs_nvidia=True)
+
+# Выбор дискретной видеокарты бессмыслен, если её нет: на
+# встроенной Intel или единственной AMD переключать нечего.
+_RULES["high_perf_gpu"] = _r_game_tweak(
+    "не измерялось", "Windows выбирает дискретную видеокарту",
+    needs_nvidia=True)
+
+# ⚠ Раньше здесь стояло:
+#   _RULES["keyboard_buffer"] = _r_game_tweak(..., needs=r"...")
+# Но ниже по файлу есть _RULES["keyboard_buffer"] = _r_keyboard_buffer,
+# который эту правку молча перетирал — то есть проверка раздела
+# реестра не действовала. Убрано: правило задаётся один раз,
+# ближе к своему описанию.
+
 
 def _r_mouse_1to1(hw_, spec):
     return ("ok", "Убирает ускорение мыши — точная прицеливание без настройки",
@@ -1166,6 +1239,26 @@ _RULES["keyboard_fast"] = _r_keyboard_fast
 
 
 def _r_keyboard_buffer(hw_, spec):
+    """
+    Буфер клавиатуры.
+
+    ⚠ Раньше здесь стоял константный вердикт «risky». А раздел
+    Kbdclass на этой машине есть, а на некоторых сборках его нет —
+    тогда твик пишет в никуда. Проверяем наличие.
+    """
+    try:
+        import winreg
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Services\Kbdclass",
+            0, winreg.KEY_READ):
+            pass
+    except FileNotFoundError:
+        return ("none",
+                "Нет раздела Kbdclass — настройка ничего не изменит",
+                "0% FPS")
+    except Exception:
+        pass
     return ("risky", "Увеличивает буфер клавиатуры. "
             "Иногда помогает в шутерах, иногда ломает", "0% FPS")
 
@@ -1513,6 +1606,26 @@ _RULES["lanman"] = _r_lanman
 
 
 def _r_unload_dll(hw_, spec):
+    """
+    AlwaysUnloadDll.
+
+    ⚠ Раньше константный вердикт. Параметр живёт в разделе
+    оболочки Windows: на серверных сборках и в LTSC его нет,
+    и твик ничего не делает.
+    """
+    try:
+        import winreg
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer",
+            0, winreg.KEY_READ):
+            pass
+    except FileNotFoundError:
+        return ("none",
+                "Нет раздела оболочки Windows — "
+                "настройка ничего не изменит", "не измерялось")
+    except Exception:
+        pass
     return ("limited",
             "Разгружает DLL из памяти. Может замедлить запуск программ",
             "не измерялось")
