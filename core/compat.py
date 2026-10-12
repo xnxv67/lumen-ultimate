@@ -355,6 +355,39 @@ def invalidate_compat_cache():
     _compat_cache.clear()
 
 
+def _other_latency_tweak_on(tweak_id: str) -> bool:
+    """
+    Включена ли вторая из связки HAGS + Low Latency.
+
+    ⚠ Здесь не было ни одной проверки: обе настройки получали
+    одинаковый ответ, хотя вместе они роняют систему.
+
+    Связка приводит к BSOD с KMODE_EXCEPTION_NOT_HANDLED прямо
+    в игре: как только планировщик видеозадач начинает работать
+    вместе с минимизацией задержки, правильного контекста
+    не выделяется.
+    """
+    try:
+        import winreg
+        path = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path,
+                            0, winreg.KEY_READ) as k:
+            # ⚠ Читаем параметр ВТОРОЙ настройки, а не своей.
+            # Сначала здесь стояло наоборот, и предупреждение
+            # срабатывало не на ту настройку: на машине с
+            # LowLatencyMode=2 и HwSchMode=1 оно писало
+            # «уже включено HAGS», хотя HAGS был выключен.
+            if tweak_id == "hags":
+                v, _ = winreg.QueryValueEx(k, "LowLatencyMode")
+                return int(v) == 2
+            v, _ = winreg.QueryValueEx(k, "HwSchMode")
+            return int(v) == 2
+    except FileNotFoundError:
+        return False
+    except Exception:
+        return False
+
+
 def _check_tweak_uncached(tweak_id: str) -> tuple:
     sys_info = detect_system()
     cpu = sys_info["cpu"]
@@ -434,7 +467,20 @@ def _check_tweak_uncached(tweak_id: str) -> tuple:
         if not win["is_win11"]:
             return "blocked", "Только Windows 11"
         if not gpu["supports_hags"]:
-            return "blocked", "Требует RTX 20xx+ / RX 6000+"
+            return "blocked", "Требуется RTX 20xx+ / RX 6000+"
+
+        # ⚠ Раньше здесь стояло безусловное «Поддерживается» —
+        # и для HAGS, и для Low Latency. То есть программа
+        # предлагала включить обе настройки и молчала, что вместе
+        # они роняют систему. На этой машине так и случилось: игра
+        # уронила Windows с KMODE_EXCEPTION_NOT_HANDLED прямо во
+        # время игры.
+        if _other_latency_tweak_on(tweak_id):
+            other = "Low Latency" if tweak_id == "hags" else "HAGS"
+            return "warning", (
+                f"Уже включено {other}. Вместе эти две настройки "
+                f"роняют систему с KMODE_EXCEPTION_NOT_HANDLED "
+                f"во время игры — сначала выключи вторую")
         return "ok", "Поддерживается"
 
     # 11. Interrupt Affinity
