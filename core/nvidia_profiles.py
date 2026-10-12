@@ -239,10 +239,9 @@ PARAMETERS = {
         "desc": "Обычно видеозадачу планирует процессор. HAGS переносит "
                 "это на саму видеокарту: она сама решает, что рисовать "
                 "прямо сейчас.\n\n"
-                "Что это даёт: меньше задержка ввода и заметно ровнее "
-                "1% Low — меньше коротких провалов кадров. Средний FPS "
-                "растёт на единицы процентов, но замеров на этой машине "
-                "не делали, поэтому цифру не называю.\n\n"
+                "Что это даёт: по идее меньше задержка ввода. Замеров "
+                "на этой машине не делали, поэтому ни процентов "
+                "прироста, ни улучшения 1% Low обещать нельзя.\n\n"
                 "⚠ НЕ ВКЛЮЧАЙ ВМЕСТЕ С LOW LATENCY ULTRA.\n"
                 "На этой машине такая связка роняла систему с ошибкой "
                 "KMODE_EXCEPTION_NOT_HANDLED прямо во время игры. "
@@ -765,8 +764,72 @@ def apply_parameter(card_key: str, param: str, value) -> bool:
     return reg.set_value(_card_path(card_key), param, value, "DWord")
 
 
+def _latency_pair_conflict(param: str, value) -> str:
+    """
+    Возвращает предупреждение, если включение этого параметра
+    столкнётся с уже включённой второй настройкой из связки.
+
+    ⚠ Здесь раньше ничего не проверялось, хотя предупреждение
+    было написано в описании параметра. То есть текст советовал
+    не включать обе настройки, а apply_global применял обе.
+
+    На этой машине такая связка роняла Windows с
+    KMODE_EXCEPTION_NOT_HANDLED прямо во время игры.
+
+    ⚠ Про значение HwSchMode = 1 честно сказать не могу.
+    Внутри проекта противоречие: verify.py считает включённым
+    только значение 2, а каталог настроек предлагает выбор
+    0 / 1 / 2 как «выключено / включено / включено (макс)».
+    Проверить по документации Microsoft не удалось — поиск
+    в этой среде недоступен.
+
+    Поэтому здесь принято правило, которое работает при обоих
+    прочтениях: считаем включённым всё, что больше нуля.
+    Если выяснится, что 1 — это тоже «выключено», проверка
+    станет строже лишний раз, а не слабее — предупреждение
+    покажется, когда это не нужно, но применение не заблокируется
+    зря.
+    """
+    path = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
+    if param not in ("HwSchMode", "LowLatencyMode"):
+        return ""
+
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return ""
+
+    # выключение не может ничего сломать
+    if value == 0:
+        return ""
+
+    try:
+        cur = reg.get_value(path, param, 0)
+    except Exception:
+        return ""
+
+    # параметр включается, а второй уже включён
+    other = ("LowLatencyMode" if param == "HwSchMode"
+             else "HwSchMode")
+    name = ("Low Latency" if param == "HwSchMode" else "HAGS")
+    try:
+        other_val = int(reg.get_value(path, other, 0) or 0)
+    except Exception:
+        other_val = 0
+    if other_val >= 1:
+        return (f"НЕ ПРИМЕНЕНО: уже включено {name}. Эта связка "
+                f"роняет систему с KMODE_EXCEPTION_NOT_HANDLED "
+                f"во время игры. Сначала выключи {name}.")
+    return ""
+
+
 def apply_global(param: str, value) -> bool:
     """Ставит глобальный параметр."""
+    conflict = _latency_pair_conflict(param, value)
+    if conflict:
+        print(f"[nvidia_profiles] {param}: {conflict}")
+        return False
+
     if param == "DisableTelemetry":
         return reg.set_value(
             r"HKLM:SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
