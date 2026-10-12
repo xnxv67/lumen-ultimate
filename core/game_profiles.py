@@ -175,6 +175,11 @@ def apply_game_profile(game_id: str) -> dict:
     from . import nvidia_tweaks as nv
     s = game["settings"]
     applied = []
+    # ⚠ Добавлено: список того, что не применилось. Раньше
+    # отчёт состоял только из applied, и «применённые»
+    # показывались как полный успех даже когда часть настроек
+    # упала из-за отсутствия прав администратора.
+    failed = []
 
     if s.get("gpu_p0") and nv.has_nvidia():
         nv.perf_mode_on()
@@ -190,11 +195,22 @@ def apply_game_profile(game_id: str) -> dict:
         applied.append("tdr_10s")
 
     if s.get("power_ultimate"):
-        shell.run(
-            "powercfg /setactive e9a42b02-d5df-448d-aa00-03f14749eb61",
-            shell=True, capture_output=True, timeout=10
-        )
-        applied.append("power_ultimate")
+        # ⚠ Раньше здесь стояло `shell.run(...)` без проверки, а
+        # следом безусловно applied.append("power_ultimate") и
+        # в конце `return {"ok": True}`. То есть профиль игры
+        # отчитывался о применении максимального плана питания,
+        # хотя без прав админа powercfg отвечает кодом 1.
+        try:
+            r = shell.run(
+                "powercfg /setactive e9a42b02-d5df-448d-aa00-03f14749eb61",
+                shell=True, capture_output=True, timeout=10
+            )
+            if getattr(r, "returncode", 0) == 0:
+                applied.append("power_ultimate")
+            else:
+                failed.append("план питания — нет прав администратора")
+        except Exception as e:
+            failed.append(f"план питания: {e}")
 
     if s.get("network_boost"):
         reg.set_value(
@@ -204,11 +220,16 @@ def apply_game_profile(game_id: str) -> dict:
         applied.append("network_boost")
 
     return {
-        "ok": True,
+        "ok": not failed,
         "game": game_id,
         "label": game["label"],
         "applied": applied,
-        "msg": f"Профиль «{game['label']}» применён",
+        "failed": failed,
+        "msg": (f"Профиль «{game['label']}» применён"
+                if not failed else
+                f"Профиль «{game['label']}» применён частично: "
+                f"не получилось — " + ", ".join(failed)
+                + ". Скорее всего, нет прав администратора."),
     }
 
 
@@ -218,8 +239,31 @@ def revert_game_profile() -> dict:
     if nv.has_nvidia():
         nv.perf_mode_off()
     reg.delete_value(r"HKLM:SOFTWARE\Policies\Microsoft\QoS", "DoNotUseNPS")
-    shell.run("powercfg /setactive SCHEME_BALANCED",
-              shell=True, capture_output=True, timeout=10)
+    # ⚠ Раньше здесь стояло `shell.run("powercfg /setactive
+    # SCHEME_BALANCED", ...)` без проверки, а следом
+    # безусловно `return {"ok": True}`. То есть без прав
+    # администратора powercfg отвечает кодом 1, а сообщение
+    # всё равно было «Игровой профиль снят» — хотя система
+    # осталась на игровом плане питания.
+    try:
+        r = shell.run("powercfg /setactive SCHEME_BALANCED",
+                      shell=True, capture_output=True, timeout=10)
+        code = getattr(r, "returncode", 0)
+    except Exception as e:
+        return {"ok": False, "msg": f"План питания: {e}"}
+
+    if code != 0:
+        err = (getattr(r, "stderr", b"") or b"")
+        if isinstance(err, bytes):
+            err = err.decode("cp866", errors="ignore")
+        return {
+            "ok": False,
+            "msg": ("Профиль снят, но план питания остался "
+                    "игровым: нет прав администратора"
+                    if not err.strip() else
+                    f"Профиль снят, план питания не вернулся: "
+                    f"{err.strip()[:60]}"),
+        }
     return {"ok": True, "msg": "Игровой профиль снят"}
 
 

@@ -243,14 +243,35 @@ def _flush_dns() -> dict:
 
 
 def _cooldown() -> dict:
-    """Переход на сбалансированный план при высокой температуре."""
+    """
+    Переход на сбалансированный план при высокой температуре.
+
+    ⚠ Раньше здесь стояло безусловное `return {"ok": True}` —
+    вывод команды отбрасывался. То есть при перегреве
+    сообщалось «охлаждение применено», хотя без прав
+    администратора powercfg отвечает кодом 1 и план оставался
+    прежним. Само сообщение об охлаждении — ложное обещание
+    в худшем месте: человек ждёт, что температура упадёт.
+    """
     try:
         from . import shell
-        shell.run("powercfg /setactive SCHEME_BALANCED",
-                  shell=True, capture_output=True, timeout=10)
-        return {"ok": True, "msg": "План питания → Сбалансированный (охлаждение)"}
+        r = shell.run("powercfg /setactive SCHEME_BALANCED",
+                      shell=True, capture_output=True, timeout=10)
+        code = getattr(r, "returncode", 0)
     except Exception as e:
         return {"ok": False, "msg": str(e)}
+
+    if code != 0:
+        err = (getattr(r, "stderr", b"") or b"")
+        if isinstance(err, bytes):
+            err = err.decode("cp866", errors="ignore")
+        return {"ok": False,
+                "msg": ("План питания не переключился — нет прав "
+                        "администратора" if not err.strip()
+                        else f"План питания не переключился: "
+                             f"{err.strip()[:60]}")}
+    return {"ok": True,
+            "msg": "План питания → Сбалансированный (охлаждение)"}
 
 
 def _clean_temp() -> dict:

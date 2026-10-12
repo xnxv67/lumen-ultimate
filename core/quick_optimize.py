@@ -227,14 +227,23 @@ def clean_prefetch() -> tuple:
 
 
 def empty_recycle_bin() -> tuple:
-    """Очищает корзину."""
+    """
+    Очищает корзину.
+
+    ⚠ Раньше здесь стояло безусловное `return True, "Корзина
+    очищена"`. То же, что в disk_cleaner.empty_recycle_bin — там
+    уже исправлено. Пустая корзина или недоступный PowerShell
+    давали сообщение об успехе.
+    """
     try:
-        shell.run(
+        r = shell.run(
             'powershell -NoProfile -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"',
             shell=True,
             capture_output=True,
             timeout=60
         )
+        if getattr(r, "returncode", 0) != 0:
+            return False, "Корзина не очищена: команда вернула ошибку"
         return True, "Корзина очищена"
     except Exception as e:
         return False, f"Ошибка: {e}"
