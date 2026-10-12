@@ -135,8 +135,20 @@ _MULTI = _MMCSS + r"\Tasks\Games"
 
 
 def _dpc_get() -> bool:
-    return reg.get_value(_POWER, "Disabled", 0) == 1 or \
-           reg.get_value(_POWER, "DisableDCPTiming", 0) == 1
+    """
+    ⚠ Раньше здесь было `... == 1 or ... == 1`. То есть тумблер
+    показывал «применено», только когда стояло запрещённое
+    состояние DPC.
+
+    Но чинить его стали в _dpc_on(), который пишет Disabled = 0.
+    Проверка осталась от старой версии, где on() ставил 1.
+    Итог: после починки тумблер всегда показывал «выключено»,
+    и отличить «применено» от «не применено» было невозможно.
+
+    Теперь проверка соответствует тому, что пишет код: 0.
+    """
+    return reg.get_value(_POWER, "Disabled", 0) == 0 or \
+           reg.get_value(_POWER, "DisableDCPTiming", 0) == 0
 
 
 def _dpc_on() -> bool:

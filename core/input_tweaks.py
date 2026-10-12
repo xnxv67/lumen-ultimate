@@ -281,12 +281,16 @@ def keyboard_fast_off() -> bool:
 
 # #4. Keyboard Buffer = 32
 def keyboard_buffer_get() -> bool:
+    # ⚠ Раньше здесь было `return v == 32`, но keyboard_buffer_on()
+    # пишет 64 — значение 32 заменили осознанно (см. докстринг
+    # функции). То есть проверка искала старую версию настройки,
+    # и после применения тумблер показывал «выключено».
     if not HAS_WINREG:
         return False
     v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
                  r"SYSTEM\CurrentControlSet\Services\Kbdclass\Parameters",
                  "KeyboardDataQueueSize", 16)
-    return v == 32
+    return v == 64
 
 
 def keyboard_buffer_on() -> bool:
