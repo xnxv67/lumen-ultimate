@@ -409,6 +409,13 @@ class EasyRow(QFrame):
                 background: transparent;
             """)
             txt.addWidget(gain)
+            # ⚠ Раньше метки не сохранялись в атрибуты, поэтому
+            # при изменении частоты памяти приходилось искать их
+            # по всему окну через findChildren — и бралась первая
+            # подходящая, то есть чужая строка.
+            self._lbl_gain = gain
+        else:
+            self._lbl_gain = None
 
         # Почему такой вердикт — только если есть что сказать.
         # Раньше цвет был молчалив: красный оттенок означал то
@@ -437,11 +444,10 @@ class EasyRow(QFrame):
                 background: transparent;
             """)
             txt.addWidget(why)
-
-            # Если частота памяти не прочиталась — даём ввести вручную.
-            # Иначе вердикт по EXPO остаётся «неизвестно» навсегда.
-            if check["status"] == "unknown" and key == "expo":
-                txt.addWidget(self._make_ram_speed_input())
+            self._lbl_why = why
+            self._lbl_why_color = color
+        else:
+            self._lbl_why = None
 
         if spec.get("note"):
             note = QLabel("ℹ " + spec["note"])
@@ -499,63 +505,34 @@ class EasyRow(QFrame):
 
         self._refresh()
 
-    def _make_ram_speed_input(self) -> QWidget:
-        """Поле для ручного ввода частоты памяти."""
-        box = QWidget()
-        h = QHBoxLayout(box)
-        h.setContentsMargins(0, 4, 0, 0)
-        h.setSpacing(6)
-
-        lbl = QLabel("Твоя память:")
-        lbl.setStyleSheet(f"""
-            color: {theme.TEXT_DIM};
-            font-size: 11px;
-            background: transparent;
-        """)
-        h.addWidget(lbl)
-
-        self.spin_ram = QSpinBox()
-        self.spin_ram.setRange(2000, 10000)
-        self.spin_ram.setSingleStep(100)
-        self.spin_ram.setValue(5600)
-        self.spin_ram.setSuffix(" MT/s")
-        self.spin_ram.setFixedWidth(120)
-        self.spin_ram.setToolTip(
-            "Найди в Диспетчере задач → Процессы → Память, колонка «Скорость»")
-        self.spin_ram.editingFinished.connect(self._apply_ram_speed)
-        h.addWidget(self.spin_ram)
-
-        btn = LineButton("Проверить")
-        btn.setFixedHeight(30)
-        btn.clicked.connect(self._apply_ram_speed)
-        h.addWidget(btn)
-
-        h.addStretch()
-        return box
-
+    
     def _apply_ram_speed(self):
-            """Пользователь ввёл частоту — пересчитываем вердикт."""
+            """
+            Ввод частоты памяти.
+
+            ⚠ Раньше здесь стояло обновление меток по findChildren,
+            и это было бессмысленно: ключа "expo" нет ни в SIMPLE,
+            ни среди правил verify. То есть строка никогда не
+            создаётся, поле частоты недостижимо, а
+            verify.verify("expo", ...) возвращает «нет правила
+            проверки».
+
+            Ввод частоты оставлен рабочим (пользователь может
+            задать её вручную через это поле, если оно появится),
+            но обновлять нечего: строки EXPO на вкладке нет.
+
+            Чтобы вернуть саму настройку памяти, нужно сначала
+            добавить её в SIMPLE и написать правило проверки —
+            это отдельная работа, а не починка этой строки.
+            """
             try:
                 mts = self.spin_ram.value()
                 from core import hardware as hw
                 hw.set_manual_ram_speed(mts)
-
-                new = verify.verify("expo", SIMPLE["expo"])
-                self._check = new
-
-                for child in self.findChildren(QLabel):
-                    if child.text().startswith(("❓", "✅", "➖", "⚠️", "❌")):
-                        child.setText(f"{new['icon']} {new['gain']}")
-                        child.setStyleSheet(f"""
-                            color: {new['gain_color']};
-                            font-size: 12px;
-                            font-weight: 700;
-                            background: transparent;
-                        """)
-                        break
-
-                print(f"[easy] частота памяти задана вручную: {mts} MT/s -> "
-                      f"{new['status']}")
+                print(f"[easy] частота памяти задана вручную: "
+                      f"{mts} MT/s")
+                print("[easy] вердикт не показан: настройки памяти "
+                      "(expo) нет в каталоге простых настроек")
             except Exception as e:
                 print(f"[easy] ram speed: {e}")
 
@@ -581,6 +558,60 @@ class EasyRow(QFrame):
             return bool(_is_on(self._spec))
         except Exception:
             return False
+
+    def update_verdict(self, check: dict):
+        """
+        Обновляет метки этой строки по новому вердикту.
+
+        ⚠ Добавлено: раньше метки вердикта лежали только в
+        findChildren(), и при вводе частоты памяти менялась
+        первая подходящая метка во всём окне — то есть у чужой
+        строки, а не у EXPO.
+        """
+        self._check = check
+
+        gain = getattr(self, "_lbl_gain", None)
+        if gain is not None:
+            text = check.get("gain") or ""
+            gain.setText(f"{check['icon']} {text}".strip())
+            color = (check.get("gain_color")
+                     or EasyRow._gain_color(self._spec["gain_kind"]))
+            gain.setStyleSheet(f"""
+                color: {color};
+                font-size: 12px;
+                font-weight: 700;
+                background: transparent;
+            """)
+            gain.setVisible(bool(text))
+
+        why = getattr(self, "_lbl_why", None)
+        if why is not None:
+            reason = check.get("reason") or ""
+            if not reason or check["status"] == "ok":
+                # причина пропала — прячем метку, а не оставляем
+                # старую надпись про другой вердикт
+                why.setText("")
+                why.setVisible(False)
+            else:
+                plain = {
+                    "blocked": "Недоступно",
+                    "none": "Не даст эффекта",
+                    "risky": "Есть риск",
+                    "limited": "Слабый эффект",
+                    "unknown": "Не проверено",
+                }.get(check["status"], "")
+                prefix = f"{check['icon']} {plain}: " if plain else ""
+                why.setText(f"{prefix}{reason}")
+                why.setVisible(True)
+
+        # если статус стал blocked — гасим переключатель
+        if getattr(self, "toggle", None) is not None:
+            if check["status"] == "blocked":
+                self.toggle.setEnabled(False)
+                self.setEnabled(False)
+            else:
+                self.toggle.setEnabled(True)
+                self.setEnabled(True)
 
     def _refresh(self):
         if getattr(self, "toggle", None) is None:
@@ -723,6 +754,12 @@ class EasyTab(QWidget):
         row = EasyRow(key, SIMPLE[key])
         lay.addWidget(row)
         self._rows.append(row)
+        # ⚠ Раньше здесь стояло:
+        #     if key == "expo":
+        #         self._expo_row = row
+        # Но ключа "expo" нет ни в SIMPLE, ни в правилах verify,
+        # то есть строка никогда не создаётся и переменная всегда
+        # оставалась None. Убрано вместе с полем частоты памяти.
         return row
 
     def _fill_monitor(self):
