@@ -253,25 +253,27 @@ def prefetch_get() -> bool:
 
 
 def prefetch_off():
-    _reg_set(
+    ok = bool(_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnablePrefetcher", 0
-    )
-    _reg_set(
+    ))
+    ok = _reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnableSuperfetch", 0
-    )
+    ) or ok
+    return ok
 
 
 def prefetch_on():
-    _reg_set(
+    ok = bool(_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnablePrefetcher", 3
-    )
-    _reg_set(
+    ))
+    ok = _reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnableSuperfetch", 3
-    )
+    ) or ok
+    return ok
 
 
 def prefetch_auto():
