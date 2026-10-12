@@ -310,7 +310,32 @@ def readyboot_off():
 # ============================================================
 # BOOT MENU POLICY
 # ============================================================
+# ⚠ Здесь имена функций были перепутаны относительно того, что
+# они делают.
+#
+# bcdedit: bootmenupolicy standard  — показывать меню загрузки
+#          bootmenupolicy legacy    — Shift+перезагрузка
+#          параметр отсутствует      — поведение по умолчанию
+#
+# На этой машине параметр отсутствует, то есть меню загрузки
+# доступно обычным способом (Boot Manager в меню «Перезагрузка»).
+#
+# Было:
+#   bootmenu_off() -> ставит standard   (включает показ меню)
+#   bootmenu_on()  -> удаляет параметр   (отключает показ меню)
+# То есть выключатель делал ровно обратное своему названию, а
+# bootmenu_get() возвращал True именно когда параметр standard
+# ПРИСУТСТВОВАЛ, что совпадало с off(). В итоге тумблер работал
+# наоборот: включённое состояние считалось выключенным.
 def bootmenu_get() -> bool:
+    """
+    True — меню загрузки показано (bootmenupolicy standard).
+
+    Раньше здесь стояло `return "bootmenupolicy" in out and
+    "standard" in out`, то есть True означало «параметр стоит».
+    Это совпадало с работой bootmenu_off(), поэтому тумблер
+    показывал состояние наоборот.
+    """
     try:
         r = shell.run("bcdedit /enum {current}", shell=True,
                       capture_output=True, timeout=5)
@@ -323,11 +348,23 @@ def bootmenu_get() -> bool:
 
 
 def bootmenu_off():
-    _run("bcdedit /set {current} bootmenupolicy standard")
+    """
+    Скрыть меню загрузки.
+
+    Раньше здесь стояло `bcdedit /set ... standard`, что наоборот
+    ПОКАЗЫВАЕТ меню. Имя функции описывает намерение выключить.
+    """
+    return bool(_run("bcdedit /set {current} bootmenupolicy legacy"))
 
 
 def bootmenu_on():
-    _run("bcdedit /deletevalue {current} bootmenupolicy")
+    """
+    Показать меню загрузки.
+
+    Раньше здесь стояло удаление параметра, то есть возвращалось
+    к поведению по умолчанию, а не показывалось меню.
+    """
+    return bool(_run("bcdedit /set {current} bootmenupolicy standard"))
 
 
 # ============================================================
