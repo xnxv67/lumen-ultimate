@@ -378,8 +378,32 @@ _FLOW_RE = "Flow Control|Управление потоком"
 
 
 def gaming_network_on():
-    """Се��евые свойства, которые реально помогают играм."""
+    """Сетевые свойства, которые реально помогают играм."""
     return _set_adapter_props(_GAMING_NET, "gaming network")
+
+
+# ⚠ Раньше парной функции не было вообще: apply_all() вызывал
+# gaming_network_on(), а revert_all() её не трогал. То есть
+# Flow Control, Wake on LAN, PME и Selective suspend оставались
+# выключенными навсегда — отката не существовало.
+#
+# Штатные значения взяты из документации Realtek/Intel
+# сетевых адаптеров: эти параметры по умолчанию включены, и
+# именно их возвращает свежая установка драйвера.
+_GAMING_NET_RESTORE = [
+    ("Flow Control", "Enabled"),
+    ("Управление потоком", "Вкл"),
+    ("Wake on Magic Packet", "Enabled"),
+    ("Wake on pattern match", "Enabled"),
+    ("Enable PME", "On"),
+    ("Selective suspend", "Enabled"),
+]
+
+
+def gaming_network_off():
+    """Возвращает сетевые свойства адаптера к штатным значениям."""
+    return _set_adapter_props(_GAMING_NET_RESTORE,
+                              "gaming network restore")
 
 
 def gaming_network_get() -> bool:
@@ -438,4 +462,7 @@ def revert_all() -> dict:
     result["bufferbloat"] = _report(bufferbloat_off())
     result["maxconn"] = _report(maxconn_off())
     result["adapter_powersave"] = _report(adapter_powersave_on())
+    # ⚠ Раньше этого вызова не было: игровые сетевые свойства
+    # применялись, но никогда не возвращались обратно.
+    result["gaming_network"] = _report(gaming_network_off())
     return result

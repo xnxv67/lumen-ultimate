@@ -347,7 +347,11 @@ def revert_all() -> dict:
     if not has_nvidia():
         return {"skipped": "нет NVIDIA"}
 
-    result["powermode"] = _report(powermode_revert())
+    # ⚠ Ключ был "powermode", а apply_all писал "perf_mode".
+    # Откат при этом срабатывал (powermode_revert ставит PState),
+    # но отчёт показывал разные имена для одного и того же
+    # параметра. Теперь имя совпадает с тем, что применялось.
+    result["perf_mode"] = _report(powermode_revert())
     result["low_latency"] = _report(low_latency_off())
     result["tdr"] = _report(tdr_off())
     result["telemetry"] = _report(telemetry_off())
