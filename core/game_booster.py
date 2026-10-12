@@ -320,12 +320,24 @@ def anim_on():
 # NETWORK THROTTLING
 # ============================================================
 def netthrottle_get() -> bool:
+    """
+    ⚠ Раньше здесь было `return v == 0xFFFFFFFF` — то есть
+    «настройка применена» означало «стоит старое вредное
+    значение 4294967295».
+
+    Но чинить его стали в netthrottle_off(), который пишет 10.
+    То есть код проверял одно значение, а записывал другое:
+    после исправления тумблер всегда показывал «не применено»,
+    хотя настройка как раз была применена.
+
+    Теперь проверка соответствует тому, что пишет код: 10.
+    """
     if not HAS_WINREG:
         return False
     v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
                  r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
                  "NetworkThrottlingIndex", 10)
-    return v == 0xFFFFFFFF
+    return v == 10
 
 
 def netthrottle_off():
@@ -387,12 +399,23 @@ def startupdelay_on():
 # ПРОДВИНУТЫЕ
 # ============================================================
 def win32_get() -> bool:
+    """
+    ⚠ Раньше здесь было `return v == 42` — то есть тумблер
+    показывал «применено», только когда стояло значение, которое
+    сам проект признал вредным (оно стояло у пользователя и стоило
+    60 кадров в PUBG).
+
+    Теперь применяется 2, и проверка ищет 2. Дефолт тоже 2, то
+    есть при чистой системе тумблер покажет «выключено» — это
+    верно: настройка совпадает с исходным состоянием и ничего не
+    меняет.
+    """
     if not HAS_WINREG:
         return False
     v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
                  r"SYSTEM\CurrentControlSet\Control\PriorityControl",
                  "Win32PrioritySeparation", 2)
-    return v == 42
+    return v == 2
 
 
 def win32_on():
@@ -422,12 +445,22 @@ def win32_off():
 
 
 def sysresp_get() -> bool:
+    """
+    ⚠ Раньше здесь было `return v == 0`, то есть «применено»
+    означало «SystemResponsiveness = 0». А чинит это
+    sysresp_on(), который пишет штатное 20.
+
+    Проверка и запись указывали на разные значения, поэтому
+    тумблер не мог показать правду ни в одном состоянии.
+
+    Теперь проверка соответствует записи: 20.
+    """
     if not HAS_WINREG:
         return False
     v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
                  r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
                  "SystemResponsiveness", 20)
-    return v == 0
+    return v == 20
 
 
 def sysresp_on():
