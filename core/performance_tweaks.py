@@ -1,3 +1,21 @@
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `xxx_on(); result["k"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 """
 core/performance_tweaks.py
 Core Parking, MSI Priority, VRR, Windowed Games, Force High Perf GPU.
@@ -361,19 +379,19 @@ def get_all_status() -> dict:
 
 def apply_all() -> dict:
     result = {}
-    core_parking_off(); result["core_parking"] = "OK"
-    msi_priority_on(); result["msi_priority"] = "OK"
-    vrr_on(); result["vrr"] = "OK"
-    windowed_games_on(); result["windowed_games"] = "OK"
-    high_perf_gpu_on(); result["high_perf_gpu"] = "OK"
+    result["core_parking"] = _report(core_parking_off())
+    result["msi_priority"] = _report(msi_priority_on())
+    result["vrr"] = _report(vrr_on())
+    result["windowed_games"] = _report(windowed_games_on())
+    result["high_perf_gpu"] = _report(high_perf_gpu_on())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    core_parking_on(); result["core_parking"] = "OK"
-    msi_priority_off(); result["msi_priority"] = "OK"
-    vrr_off(); result["vrr"] = "OK"
-    windowed_games_off(); result["windowed_games"] = "OK"
-    high_perf_gpu_off(); result["high_perf_gpu"] = "OK"
+    result["core_parking"] = _report(core_parking_on())
+    result["msi_priority"] = _report(msi_priority_off())
+    result["vrr"] = _report(vrr_off())
+    result["windowed_games"] = _report(windowed_games_off())
+    result["high_perf_gpu"] = _report(high_perf_gpu_off())
     return result

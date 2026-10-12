@@ -1,3 +1,21 @@
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `xxx_on(); result["k"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 """
 core/service_tweaks.py
 Расширенное отключение служб. Bluetooth НЕ трогаем.
@@ -384,24 +402,24 @@ def apply_all() -> dict:
     систему в комплекте с побочными разрушениями.
     """
     result = {}
-    telemetry_off(); result["telemetry"] = "OK"
-    junk_off(); result["junk"] = "OK"
-    xbox_off(); result["xbox"] = "OK"
-    print_off(); result["print"] = "OK"
-    remote_off(); result["remote"] = "OK"
-    sensors_off(); result["sensors"] = "OK"
-    biometric_off(); result["biometric"] = "OK"
+    result["telemetry"] = _report(telemetry_off())
+    result["junk"] = _report(junk_off())
+    result["xbox"] = _report(xbox_off())
+    result["print"] = _report(print_off())
+    result["remote"] = _report(remote_off())
+    result["sensors"] = _report(sensors_off())
+    result["biometric"] = _report(biometric_off())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    hyperv_on(); result["hyperv"] = "OK"
-    telemetry_on(); result["telemetry"] = "OK"
-    junk_on(); result["junk"] = "OK"
-    xbox_on(); result["xbox"] = "OK"
-    print_on(); result["print"] = "OK"
-    remote_on(); result["remote"] = "OK"
-    sensors_on(); result["sensors"] = "OK"
-    biometric_on(); result["biometric"] = "OK"
+    result["hyperv"] = _report(hyperv_on())
+    result["telemetry"] = _report(telemetry_on())
+    result["junk"] = _report(junk_on())
+    result["xbox"] = _report(xbox_on())
+    result["print"] = _report(print_on())
+    result["remote"] = _report(remote_on())
+    result["sensors"] = _report(sensors_on())
+    result["biometric"] = _report(biometric_on())
     return result

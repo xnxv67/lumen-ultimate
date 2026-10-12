@@ -1,3 +1,21 @@
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `xxx_on(); result["k"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 """
 core/extra_tweaks.py
 Дополнительные твики.
@@ -1010,43 +1028,43 @@ def apply_all() -> dict:
     камеру, микрофон, autotuning.
     """
     result = {}
-    bing_search_off(); result["bing_search"] = "OK"
-    widgets_off(); result["widgets"] = "OK"
-    onedrive_explorer_off(); result["onedrive_explorer"] = "OK"
-    menu_delay_off(); result["menu_delay"] = "OK"
-    drag_full_windows_off(); result["drag_full_windows"] = "OK"
-    autorun_off(); result["autorun"] = "OK"
-    llmnr_off(); result["llmnr"] = "OK"
-    netbios_off(); result["netbios"] = "OK"
-    smb1_off(); result["smb1"] = "OK"
-    wpad_off(); result["wpad"] = "OK"
-    recall_off(); result["recall"] = "OK"
-    fullscreen_opt_off(); result["fullscreen_opt"] = "OK"
-    delivery_opt_off(); result["delivery_opt"] = "OK"
-    gamebar_tips_off(); result["gamebar_tips"] = "OK"
-    clipboard_sync_off(); result["clipboard_sync"] = "OK"
-    nearby_sharing_off(); result["nearby_sharing"] = "OK"
+    result["bing_search"] = _report(bing_search_off())
+    result["widgets"] = _report(widgets_off())
+    result["onedrive_explorer"] = _report(onedrive_explorer_off())
+    result["menu_delay"] = _report(menu_delay_off())
+    result["drag_full_windows"] = _report(drag_full_windows_off())
+    result["autorun"] = _report(autorun_off())
+    result["llmnr"] = _report(llmnr_off())
+    result["netbios"] = _report(netbios_off())
+    result["smb1"] = _report(smb1_off())
+    result["wpad"] = _report(wpad_off())
+    result["recall"] = _report(recall_off())
+    result["fullscreen_opt"] = _report(fullscreen_opt_off())
+    result["delivery_opt"] = _report(delivery_opt_off())
+    result["gamebar_tips"] = _report(gamebar_tips_off())
+    result["clipboard_sync"] = _report(clipboard_sync_off())
+    result["nearby_sharing"] = _report(nearby_sharing_off())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    bing_search_on(); result["bing_search"] = "OK"
-    widgets_on(); result["widgets"] = "OK"
-    onedrive_explorer_on(); result["onedrive_explorer"] = "OK"
-    menu_delay_on(); result["menu_delay"] = "OK"
-    drag_full_windows_on(); result["drag_full_windows"] = "OK"
-    autorun_on(); result["autorun"] = "OK"
-    llmnr_on(); result["llmnr"] = "OK"
-    netbios_on(); result["netbios"] = "OK"
-    smb1_on(); result["smb1"] = "OK"
-    wpad_on(); result["wpad"] = "OK"
-    recall_on(); result["recall"] = "OK"
-    fullscreen_opt_on(); result["fullscreen_opt"] = "OK"
-    delivery_opt_on(); result["delivery_opt"] = "OK"
-    gamebar_tips_on(); result["gamebar_tips"] = "OK"
-    clipboard_sync_on(); result["clipboard_sync"] = "OK"
-    nearby_sharing_on(); result["nearby_sharing"] = "OK"
+    result["bing_search"] = _report(bing_search_on())
+    result["widgets"] = _report(widgets_on())
+    result["onedrive_explorer"] = _report(onedrive_explorer_on())
+    result["menu_delay"] = _report(menu_delay_on())
+    result["drag_full_windows"] = _report(drag_full_windows_on())
+    result["autorun"] = _report(autorun_on())
+    result["llmnr"] = _report(llmnr_on())
+    result["netbios"] = _report(netbios_on())
+    result["smb1"] = _report(smb1_on())
+    result["wpad"] = _report(wpad_on())
+    result["recall"] = _report(recall_on())
+    result["fullscreen_opt"] = _report(fullscreen_opt_on())
+    result["delivery_opt"] = _report(delivery_opt_on())
+    result["gamebar_tips"] = _report(gamebar_tips_on())
+    result["clipboard_sync"] = _report(clipboard_sync_on())
+    result["nearby_sharing"] = _report(nearby_sharing_on())
     # На всякий случай возвращаем DPI-совместимые настройки
     ipv6_on(); teredo_on(); ecn_on(); tcp_timestamps_on()
     qos_on(); dns_reset()

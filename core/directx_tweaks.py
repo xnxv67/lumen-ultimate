@@ -1,3 +1,21 @@
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `xxx_on(); result["k"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 """
 core/directx_tweaks.py
 D3D11/D3D12 Multithreaded, DXGKrnl, VSync, HW Acceleration.
@@ -270,17 +288,17 @@ def get_all_status() -> dict:
 
 def apply_all() -> dict:
     result = {}
-    d3d_mt_on(); result["d3d_mt"] = "OK"
-    dxgkrnl_on(); result["dxgkrnl"] = "OK"
-    vsync_off(); result["vsync_off"] = "OK"
-    hwaccel_on(); result["hwaccel"] = "OK"
+    result["d3d_mt"] = _report(d3d_mt_on())
+    result["dxgkrnl"] = _report(dxgkrnl_on())
+    result["vsync_off"] = _report(vsync_off())
+    result["hwaccel"] = _report(hwaccel_on())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    d3d_mt_off(); result["d3d_mt"] = "OK"
-    dxgkrnl_off(); result["dxgkrnl"] = "OK"
-    vsync_on(); result["vsync_off"] = "OK"
-    hwaccel_off(); result["hwaccel"] = "OK"
+    result["d3d_mt"] = _report(d3d_mt_off())
+    result["dxgkrnl"] = _report(dxgkrnl_off())
+    result["vsync_off"] = _report(vsync_on())
+    result["hwaccel"] = _report(hwaccel_off())
     return result

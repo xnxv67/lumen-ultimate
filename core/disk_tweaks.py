@@ -3,6 +3,25 @@ core/disk_tweaks.py
 Твики диска, памяти, prefetch.
 """
 
+
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `prefetch_off(); result["prefetch"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в HKLM запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 import subprocess  # noqa
 
 from . import shell
@@ -114,17 +133,17 @@ def prefetch_get() -> bool:
 
 
 def prefetch_off():
-    _ps_reg_set(
+    return bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnablePrefetcher", 0
-    )
+    ))
 
 
 def prefetch_on():
-    _ps_reg_set(
+    return bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnablePrefetcher", 3
-    )
+    ))
 
 
 # ============================================================
@@ -140,21 +159,23 @@ def superfetch_get() -> bool:
 
 
 def superfetch_off():
-    _ps_reg_set(
+    ok = bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnableSuperfetch", 0
-    )
-    _run("sc stop SysMain")
-    _run("sc config SysMain start= disabled")
+    ))
+    ok = _run("sc stop SysMain") or ok
+    ok = _run("sc config SysMain start= disabled") or ok
+    return ok
 
 
 def superfetch_on():
-    _ps_reg_set(
+    ok = bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",
         "EnableSuperfetch", 3
-    )
-    _run("sc config SysMain start= auto")
-    _run("sc start SysMain")
+    ))
+    ok = _run("sc config SysMain start= auto") or ok
+    ok = _run("sc start SysMain") or ok
+    return ok
 
 
 # ============================================================
@@ -170,9 +191,11 @@ def wsearch_get() -> bool:
 
 
 def wsearch_off():
-    _run("sc stop WSearch")
-    _run("sc config WSearch start= disabled")
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\WSearch", "Start", 4)
+    ok = bool(_run("sc stop WSearch"))
+    ok = _run("sc config WSearch start= disabled") or ok
+    ok = _ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\WSearch", "Start", 4) or ok
+    return ok
 
 
 def wsearch_on():
@@ -181,9 +204,11 @@ def wsearch_on():
     # навсегда. Служба запускалась вручную, но реестр продолжал
     # говорить «отключена» — рассинхрон, который всплывает при
     # следующей загрузке.
-    _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\WSearch", "Start")
-    _run("sc config WSearch start= delayed-auto")
-    _run("sc start WSearch")
+    ok = bool(_ps_reg_del(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\WSearch", "Start"))
+    ok = _run("sc config WSearch start= delayed-auto") or ok
+    ok = _run("sc start WSearch") or ok
+    return ok
 
 
 # ============================================================
@@ -213,13 +238,13 @@ def svchost_on():
     else:
         best = 67108864
 
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control",
-                "SvcHostSplitThresholdInKB", best)
+    return bool(_ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control",
+                             "SvcHostSplitThresholdInKB", best))
 
 
 def svchost_off():
-    _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Control",
-                "SvcHostSplitThresholdInKB")
+    return bool(_ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Control",
+                             "SvcHostSplitThresholdInKB"))
 
 
 # ============================================================
@@ -235,13 +260,15 @@ def unload_dll_get() -> bool:
 
 
 def unload_dll_on():
-    _ps_reg_set(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer",
-                "AlwaysUnloadDll", 1)
+    return bool(_ps_reg_set(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer",
+        "AlwaysUnloadDll", 1))
 
 
 def unload_dll_off():
-    _ps_reg_del(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer",
-                "AlwaysUnloadDll")
+    return bool(_ps_reg_del(
+        r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer",
+        "AlwaysUnloadDll"))
 
 
 # ============================================================
@@ -257,17 +284,22 @@ def crash_dump_get() -> bool:
 
 
 def crash_dump_off():
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
-                "CrashDumpEnabled", 0)
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
-                "LogEvent", 0)
+    # ⚠ Эта функция больше не вызывается из безопасного набора и
+    # из пресетов: выключение дампов лишает возможности разобрать
+    # BSOD. На случай ручного вызова результат всё равно честный.
+    ok = bool(_ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                           "CrashDumpEnabled", 0))
+    ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                     "LogEvent", 0) or ok
+    return ok
 
 
 def crash_dump_on():
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
-                "CrashDumpEnabled", 7)
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
-                "LogEvent", 1)
+    ok = bool(_ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                           "CrashDumpEnabled", 7))
+    ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl",
+                     "LogEvent", 1) or ok
+    return ok
 
 
 def ensure_crash_dumps() -> bool:
@@ -327,17 +359,17 @@ def lanman_get() -> bool:
 
 
 def lanman_on():
-    _ps_reg_set(
+    return bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters",
         "Size", 3
-    )
+    ))
 
 
 def lanman_off():
-    _ps_reg_del(
+    return bool(_ps_reg_del(
         r"HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters",
         "Size"
-    )
+    ))
 
 
 # ============================================================
@@ -361,23 +393,23 @@ def get_all_status() -> dict:
 
 def apply_all() -> dict:
     result = {}
-    prefetch_off(); result["prefetch"] = "OK"
-    superfetch_off(); result["superfetch"] = "OK"
-    wsearch_off(); result["wsearch"] = "OK"
-    svchost_on(); result["svchost"] = "OK"
-    unload_dll_on(); result["unload_dll"] = "OK"
-    crash_dump_off(); result["crash_dump"] = "OK"
-    lanman_on(); result["lanman"] = "OK"
+    result["prefetch"] = _report(prefetch_off())
+    result["superfetch"] = _report(superfetch_off())
+    result["wsearch"] = _report(wsearch_off())
+    result["svchost"] = _report(svchost_on())
+    result["unload_dll"] = _report(unload_dll_on())
+    result["crash_dump"] = _report(crash_dump_off())
+    result["lanman"] = _report(lanman_on())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    prefetch_on(); result["prefetch"] = "OK"
-    superfetch_on(); result["superfetch"] = "OK"
-    wsearch_on(); result["wsearch"] = "OK"
-    svchost_off(); result["svchost"] = "OK"
-    unload_dll_off(); result["unload_dll"] = "OK"
-    crash_dump_on(); result["crash_dump"] = "OK"
-    lanman_off(); result["lanman"] = "OK"
+    result["prefetch"] = _report(prefetch_on())
+    result["superfetch"] = _report(superfetch_on())
+    result["wsearch"] = _report(wsearch_on())
+    result["svchost"] = _report(svchost_off())
+    result["unload_dll"] = _report(unload_dll_off())
+    result["crash_dump"] = _report(crash_dump_on())
+    result["lanman"] = _report(lanman_off())
     return result

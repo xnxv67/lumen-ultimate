@@ -1,3 +1,21 @@
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `xxx_on(); result["k"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 """
 core/game_booster.py
 Все твики для FPS.
@@ -750,37 +768,37 @@ def apply_all() -> dict:
     """
     result = {}
     invalidate_read_cache()   # статус изменится — старый кэш больше не верен
-    gamebar_off(); result["gamebar"] = "OK"
-    notif_off(); result["notifications"] = "OK"
-    power_max(); result["power_plan"] = "OK"
-    anim_off(); result["animations"] = "OK"
-    netthrottle_off(); result["network_throttle"] = "OK"
-    startupdelay_off(); result["startup_delay"] = "OK"
-    gamemode_on(); result["gamemode"] = "OK"
-    win32_on(); result["win32_priority"] = "OK"
-    sysresp_on(); result["system_responsiveness"] = "OK"
-    msi_on(); result["msi_mode"] = "OK"
-    iopagelock_on(); result["iopagelock"] = "OK"
+    result["gamebar"] = _report(gamebar_off())
+    result["notifications"] = _report(notif_off())
+    result["power_plan"] = _report(power_max())
+    result["animations"] = _report(anim_off())
+    result["network_throttle"] = _report(netthrottle_off())
+    result["startup_delay"] = _report(startupdelay_off())
+    result["gamemode"] = _report(gamemode_on())
+    result["win32_priority"] = _report(win32_on())
+    result["system_responsiveness"] = _report(sysresp_on())
+    result["msi_mode"] = _report(msi_on())
+    result["iopagelock"] = _report(iopagelock_on())
     killed = kill_junk_processes()
     result["kill_junk"] = f"закрыто {killed}"
-    flush_dns(); result["flush_dns"] = "OK"
+    result["flush_dns"] = _report(flush_dns())
     return result
 
 
 def revert_all() -> dict:
     result = {}
     invalidate_read_cache()   # статус изменится
-    gamebar_on(); result["gamebar"] = "OK"
-    notif_on(); result["notifications"] = "OK"
-    power_balanced(); result["power_plan"] = "OK"
-    anim_on(); result["animations"] = "OK"
-    netthrottle_on(); result["network_throttle"] = "OK"
-    startupdelay_on(); result["startup_delay"] = "OK"
-    gamemode_off(); result["gamemode"] = "OK"
-    win32_off(); result["win32_priority"] = "OK"
-    sysresp_off(); result["system_responsiveness"] = "OK"
-    msi_off(); result["msi_mode"] = "OK"
-    iopagelock_off(); result["iopagelock"] = "OK"
+    result["gamebar"] = _report(gamebar_on())
+    result["notifications"] = _report(notif_on())
+    result["power_plan"] = _report(power_balanced())
+    result["animations"] = _report(anim_on())
+    result["network_throttle"] = _report(netthrottle_on())
+    result["startup_delay"] = _report(startupdelay_on())
+    result["gamemode"] = _report(gamemode_off())
+    result["win32_priority"] = _report(win32_off())
+    result["system_responsiveness"] = _report(sysresp_off())
+    result["msi_mode"] = _report(msi_off())
+    result["iopagelock"] = _report(iopagelock_off())
     # Возврат опасных твиков, если пользователь их включал вручную
     timer_off()
     mpo_on()

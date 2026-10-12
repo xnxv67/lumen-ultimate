@@ -1,3 +1,21 @@
+def _report(value) -> str:
+    """
+    Честный результат вызова функции настройки.
+
+    ⚠ Раньше здесь стояло `xxx_on(); result["k"] = "OK"`.
+    Функция ничего не возвращала, поэтому отчёт всегда был
+    «всё получилось» — в том числе при запуске без прав
+    администратора, когда запись в реестр запрещена.
+
+    True -> OK, False -> Ошибка, None -> нет данных.
+    """
+    if value is True:
+        return "OK"
+    if value is False:
+        return "Ошибка"
+    return "нет данных"
+
+
 """
 core/network_tweaks.py
 Сетевые твики. UTF-8 первым для netsh.
@@ -425,18 +443,19 @@ def apply_all() -> dict:
     autotuning НЕ отключаем — это и есть фикс медленного YouTube.
     """
     result = {}
-    nagle_off(); result["nagle"] = "OK"
-    maxconn_on(); result["maxconn"] = "OK"
-    adapter_powersave_off(); result["adapter_powersave"] = "OK"
-    gaming_network_on(); result["gaming_network"] = "OK"
-    flush_dns(); result["flush_dns"] = "OK"
+    result["nagle"] = _report(nagle_off())
+    result["maxconn"] = _report(maxconn_on())
+    result["adapter_powersave"] = _report(adapter_powersave_off())
+    result["gaming_network"] = _report(gaming_network_on())
+    result["flush_dns"] = _report(flush_dns())
     return result
 
 
 def revert_all() -> dict:
     result = {}
-    nagle_on(); result["nagle"] = "OK"
-    bufferbloat_off(); result["bufferbloat"] = "OK"  # возвращаем normal
-    maxconn_off(); result["maxconn"] = "OK"
-    adapter_powersave_on(); result["adapter_powersave"] = "OK"
+    result["nagle"] = _report(nagle_on())
+    # возвращаем normal
+    result["bufferbloat"] = _report(bufferbloat_off())
+    result["maxconn"] = _report(maxconn_off())
+    result["adapter_powersave"] = _report(adapter_powersave_on())
     return result
