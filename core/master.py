@@ -212,11 +212,30 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
             report = module.apply_all()
 
             # разбираем честный отчёт модуля, если он его отдаёт
+            #
+            # ⚠ Форматов два. Основной — {tweak_id: "OK"/"Ошибка"}.
+            # Но input_tweaks, debloat и edge_tweaks возвращают
+            # {"ok": <сколько>, "failed": [<список неудачных>]}.
+            #
+            # Проверено подстановкой: модуль с отчётом
+            # {"ok": 0, "failed": ["prefetch", "wsearch"]} давал
+            # failed_tweaks = [] и applied_count = 1 из 1 — то
+            # есть две неудачи молча терялись, и пользователю
+            # показывалось полное применение.
             failed = []
             if isinstance(report, dict):
-                for tid, verdict in report.items():
-                    if isinstance(verdict, str) and verdict != "OK":
-                        failed.append((tid, verdict))
+                if isinstance(report.get("failed"), (list, tuple)):
+                    # формат с явным списком неудачных
+                    for item in report["failed"]:
+                        if isinstance(item, (tuple, list)) and item:
+                            failed.append((str(item[0]),
+                                           str(item[-1])))
+                        else:
+                            failed.append((str(item), "Ошибка"))
+                else:
+                    for tid, verdict in report.items():
+                        if isinstance(verdict, str) and verdict != "OK":
+                            failed.append((tid, verdict))
 
             if failed:
                 results["partial"].append((name, failed))
@@ -279,9 +298,21 @@ def revert_all(progress_callback=None) -> dict:
 
             failed = []
             if isinstance(report, dict):
-                for tid, verdict in report.items():
-                    if isinstance(verdict, str) and verdict != "OK":
-                        failed.append((tid, verdict))
+                # ⚠ Тот же второй формат, что и в apply_all:
+                # {"ok": <сколько>, "failed": [<список>]}.
+                # Раньше он разбирался как {tweak: вердикт}, из-за
+                # чего неудачи input_tweaks, debloat и edge_tweaks
+                # не попадали в отчёт при откате.
+                if isinstance(report.get("failed"), (list, tuple)):
+                    for item in report["failed"]:
+                        if isinstance(item, (tuple, list)) and item:
+                            failed.append((str(item[0]), str(item[-1])))
+                        else:
+                            failed.append((str(item), "Ошибка"))
+                else:
+                    for tid, verdict in report.items():
+                        if isinstance(verdict, str) and verdict != "OK":
+                            failed.append((tid, verdict))
 
             if failed:
                 results["partial"].append((name, failed))
