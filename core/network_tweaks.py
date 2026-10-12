@@ -228,8 +228,8 @@ def bufferbloat_off():
 
 
 def bufferbloat_on():
-    """Аварийный откат к disabled (не использовать без причины)."""
-    _run("netsh int tcp set global autotuninglevel=disabled")
+    return bool(_run(
+        "netsh int tcp set global autotuninglevel=disabled"))
 
 
 # ============================================================

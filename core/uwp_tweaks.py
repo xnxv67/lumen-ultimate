@@ -106,13 +106,18 @@ def uwp_background_get() -> bool:
 
 
 def uwp_background_off():
-    """Отключает фоновую активность всех UWP-приложений."""
+    """
+    Отключает фоновую активность всех UWP-приложений.
+
+    ⚠ Возвращал None, то есть вызывающий код считал это успехом
+    всегда — даже если запись в HKCU была запрещена.
+    """
     base = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications"
-    _reg_set(base, "GlobalUserDisabled", 1)
+    ok = bool(_reg_set(base, "GlobalUserDisabled", 1))
 
     # Пройтись по каждому UWP-приложению
     if not HAS_WINREG:
-        return
+        return ok
 
     try:
         with winreg.OpenKey(
@@ -125,8 +130,9 @@ def uwp_background_off():
                 try:
                     subkey = winreg.EnumKey(k, i)
                     i += 1
-                    _reg_set(f"{base}\\{subkey}", "Disabled", 1)
-                    _reg_set(f"{base}\\{subkey}", "DisabledByUser", 1)
+                    ok = _reg_set(f"{base}\\{subkey}", "Disabled", 1) or ok
+                    ok = _reg_set(f"{base}\\{subkey}",
+                                  "DisabledByUser", 1) or ok
                 except OSError:
                     break
     except FileNotFoundError:
@@ -134,13 +140,16 @@ def uwp_background_off():
     except Exception as e:
         print(f"[uwp] enum: {e}")
 
+    return ok
+
 
 def uwp_background_on():
+    """Возвращает фоновую активность UWP. ⚠ Раньше — None."""
     base = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications"
-    _reg_set(base, "GlobalUserDisabled", 0)
+    ok = bool(_reg_set(base, "GlobalUserDisabled", 0))
 
     if not HAS_WINREG:
-        return
+        return ok
 
     try:
         with winreg.OpenKey(
@@ -153,14 +162,17 @@ def uwp_background_on():
                 try:
                     subkey = winreg.EnumKey(k, i)
                     i += 1
-                    _reg_set(f"{base}\\{subkey}", "Disabled", 0)
-                    _reg_set(f"{base}\\{subkey}", "DisabledByUser", 0)
+                    ok = _reg_set(f"{base}\\{subkey}", "Disabled", 0) or ok
+                    ok = _reg_set(f"{base}\\{subkey}",
+                                  "DisabledByUser", 0) or ok
                 except OSError:
                     break
     except FileNotFoundError:
         pass
     except Exception:
         pass
+
+    return ok
 
 
 # ============================================================

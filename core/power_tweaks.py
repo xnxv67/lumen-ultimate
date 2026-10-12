@@ -179,8 +179,15 @@ def ultimate_get() -> bool:
 
 
 def power_plan_ultimate():
+    """
+    Ставит схему «Максимальная производительность».
+
+    ⚠ Возвращал None, то есть вызывающий код считал это успехом
+    всегда. Функция создаёт схему, если её нет, и проверяет
+    результат — теперь результат проверки и возвращается.
+    """
     if power_plan_get() == "ultimate":
-        return
+        return True
 
     guid = _find_ultimate_guid()
     _run(f"powercfg /setactive {guid}")
@@ -191,6 +198,9 @@ def power_plan_ultimate():
     if power_plan_get() != "ultimate":
         _run(f"powercfg -duplicatescheme {ULTIMATE_GUID}")
         _run("powercfg /setactive SCHEME_MIN")
+
+    # правда известна только здесь: какая схема активна сейчас
+    return power_plan_get() == "ultimate"
 
 
 def power_plan_high():
@@ -214,10 +224,10 @@ def power_throttling_get() -> bool:
 
 
 def power_throttling_off():
-    _ps_reg_set(
+    return bool(_ps_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling",
         "PowerThrottlingOff", 1
-    )
+    ))
 
 
 def power_throttling_on():
@@ -264,11 +274,13 @@ def dpc_off():
         ("DpcWatchdogPeriod", 0),
         ("UnlimitDpcQueue", 1),
     ]
+    ok = False
     for name, val in vals:
-        _ps_reg_set(
+        ok = _ps_reg_set(
             r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel",
             name, val
-        )
+        ) or ok
+    return ok
 
 
 def dpc_on():
@@ -277,11 +289,13 @@ def dpc_on():
         "MaximumDpcQueueDepth", "MinimumDpcRate", "DpcWatchdogPeriod",
         "UnlimitDpcQueue",
     ]
+    ok = False
     for name in vals:
-        _ps_reg_del(
+        ok = _ps_reg_del(
             r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel",
             name
-        )
+        ) or ok
+    return ok
 
 
 # ============================================================
@@ -322,37 +336,40 @@ def mmcss_on():
     в распоряжении Windows: ставим только то, что реально поднимает
     отзывчивость процесса игры, и не трогаем распределение GPU.
     """
-    _ps_reg_set(
+    ok = False
+    ok = _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
         "SystemResponsiveness", 20, "DWord"
-    )
+    ) or ok
     # ⚠ NetworkThrottlingIndex = 0xFFFFFFFF удалён.
     # Это значение означает «никогда не ограничивать сеть», и в
     # Windows оно означает «не вытеснять потоки сети из потока игры».
     # На мультиплеере это даёт минус кадров и задержки ввода.
     # Правильное для игр значение — 10: сеть не режет потоки игрока,
     # но и не занимает приоритет, который нужен кадру.
-    _ps_reg_set(
+    ok = _ps_reg_set(
         r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
         "NetworkThrottlingIndex", 10, "DWord"
-    )
+    ) or ok
 
     base = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Games"
-    _ps_reg_set(base, "Priority", 6)
-    _ps_reg_set(base, "Scheduling Category", "High", "String")
-    _ps_reg_set(base, "SFIO Priority", "High", "String")
-    _ps_reg_del(base, "GPU Priority")
+    ok = _ps_reg_set(base, "Priority", 6) or ok
+    ok = _ps_reg_set(base, "Scheduling Category", "High", "String") or ok
+    ok = _ps_reg_set(base, "SFIO Priority", "High", "String") or ok
+    ok = _ps_reg_del(base, "GPU Priority") or ok
 
     audio = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio"
-    _ps_reg_set(audio, "Priority", 6)
-    _ps_reg_set(audio, "Scheduling Category", "Medium", "String")
-    _ps_reg_set(audio, "SFIO Priority", "Normal", "String")
+    ok = _ps_reg_set(audio, "Priority", 6) or ok
+    ok = _ps_reg_set(audio, "Scheduling Category", "Medium", "String") or ok
+    ok = _ps_reg_set(audio, "SFIO Priority", "Normal", "String") or ok
 
     pro_audio = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Pro Audio"
-    _ps_reg_set(pro_audio, "Priority", 8)
-    _ps_reg_set(pro_audio, "Scheduling Category", "High", "String")
-    _ps_reg_set(pro_audio, "SFIO Priority", "Critical", "String")
-    _ps_reg_del(pro_audio, "GPU Priority")
+    ok = _ps_reg_set(pro_audio, "Priority", 8) or ok
+    ok = _ps_reg_set(pro_audio, "Scheduling Category", "High", "String") or ok
+    ok = _ps_reg_set(pro_audio, "SFIO Priority", "Critical", "String") or ok
+    ok = _ps_reg_del(pro_audio, "GPU Priority") or ok
+
+    return ok
 
 
 def mmcss_off():

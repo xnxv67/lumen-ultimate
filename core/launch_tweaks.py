@@ -301,12 +301,14 @@ def readyboot_get() -> bool:
 
 
 def readyboot_on():
-    _reg_set(f"HKLM:{_READYBOOT_PATH}", "MaxFileSize", 134217728)
-    _reg_set(f"HKLM:{_READYBOOT_PATH}", "Start", 1)
+    ok = bool(_reg_set(f"HKLM:{_READYBOOT_PATH}", "MaxFileSize", 134217728))
+    ok = _reg_set(f"HKLM:{_READYBOOT_PATH}", "Start", 1) or ok
+    return ok
 
 
 def readyboot_off():
-    _reg_set(f"HKLM:{_READYBOOT_PATH}", "MaxFileSize", DEFAULT_READYBOOT_SIZE)
+    return bool(_reg_set(f"HKLM:{_READYBOOT_PATH}",
+                         "MaxFileSize", DEFAULT_READYBOOT_SIZE))
 
 
 # ============================================================
@@ -411,24 +413,17 @@ def waittokill_get() -> bool:
 
 
 def waittokill_on():
-    _reg_set(
+    return bool(_reg_set(
         r"HKLM:\SYSTEM\CurrentControlSet\Control",
         "WaitToKillServiceTimeout", "5000", "String"
-    )
+    ))
 
 
 def waittokill_off():
-    # ⚠ Раньше здесь писалось то же значение, что и в waittokill_on
-    # (5000). То есть отката не было вовсе: функция называлась off,
-    # но делала ровно то же, что on.
-    #
-    # Штатного значения в Windows нет — параметр отсутствует, и
-    # система берёт своё умолчание (около 5 секунд). Поэтому
-    # правильный откат — УДАЛИТЬ параметр, а не поставить 5000.
-    _reg_del(
+    return bool(_reg_del(
         r"HKLM:\SYSTEM\CurrentControlSet\Control",
         "WaitToKillServiceTimeout"
-    )
+    ))
 
 
 # ============================================================

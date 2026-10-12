@@ -318,7 +318,11 @@ class ApplyThread(QThread):
         self.profile = profile
 
     def run(self):
-        result = {"ok": 0, "errors": 0, "reverted": 0, "skipped": []}
+        result = {"ok": 0, "errors": 0, "reverted": 0, "skipped": [],
+                 # ⚠ Добавлено: настройки, которые не применились,
+                 # хотя исключения не было. Раньше result["ok"]
+                 # увеличивалось без проверки.
+                 "failed": []}
         tweaks = self.profile.get("tweaks", {})
 
         # ⚟ ГЛАВНОЕ. Раньше здесь функции вызывались напрямую:
@@ -409,11 +413,24 @@ class ApplyThread(QThread):
 
                 on_func, _ = funcs
                 try:
-                    on_func()
-                    result["ok"] += 1
+                    # ⚠ Раньше здесь стояло `on_func()` без
+                    # проверки, а следом безусловно
+                    # result["ok"] += 1. Функции возвращают bool,
+                    # но результат игнорировался: профиль показывал
+                    # «применено 12» при полном отказе в доступе.
+                    done = on_func()
                 except Exception as e:
                     print(f"[profile] apply {tid}: {e}")
                     result["errors"] += 1
+                    result["failed"].append(f"{tid} — {e}")
+                    continue
+
+                if done is False:
+                    # настройка не применилась — это не ошибка
+                    # программы, но пользователь должен знать
+                    result["failed"].append(tid)
+                else:
+                    result["ok"] += 1
 
         except Exception as e:
             print(f"[profile] critical: {e}")
@@ -582,13 +599,31 @@ class ProfilesTab(QWidget):
         )
 
     def _on_applied(self, p: dict, result: dict):
+        # ⚠ Раньше здесь стояло «Профиль применён» и «Твиков
+        # применено: N» безусловно. Профиль мог применить ноль
+        # настроек при полном отказе в доступе — и сообщение всё
+        # равно говорило «применён».
+        failed = result.get("failed") or []
+        head = ("Профиль применён" if not failed
+                else "Профиль применён частично")
+
         msg = (
-            f"Профиль «{p['name']}» применён.\n\n"
+            f"{head}: «{p['name']}».\n\n"
             f"✅ Твиков применено: {result['ok']}\n"
             f"🔄 Модулей сброшено: {result['reverted']}\n"
         )
         if result.get("errors"):
             msg += f"\n⚠️ Ошибок: {result['errors']}"
+
+        if failed:
+            msg += (f"\n\n❌ Не применилось ({len(failed)}) — "
+                    f"Windows не дала изменить:")
+            for s in failed[:12]:
+                msg += f"\n  · {s}"
+            if len(failed) > 12:
+                msg += f"\n  · …ещё {len(failed) - 12}"
+            msg += ("\n\nСкорее всего, программа запущена без прав "
+                    "администратора.")
 
         # ⚠ Пропущенные показываем обязательно. Раньше их не было
         # вовсе, и профиль рапортовал «применено N твиков», хотя
@@ -604,4 +639,7 @@ class ProfilesTab(QWidget):
 
         msg += "\n\n🔄 Перезагрузи ПК чтобы изменения вступили в силу."
 
-        QMessageBox.information(self, "Готово", msg)
+        if failed:
+            QMessageBox.warning(self, "Применено частично", msg)
+        else:
+            QMessageBox.information(self, "Готово", msg)
