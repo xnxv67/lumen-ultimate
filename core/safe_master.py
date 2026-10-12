@@ -225,7 +225,11 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
     except Exception as e:
         log.error(f"backup: {e}", e)
 
-    results = {"ok": [], "errors": [], "skipped": [], "cancelled": False}
+    results = {"ok": [], "errors": [], "skipped": [], "cancelled": False,
+               # ⚠ Добавлено: список настроек, которые модуль
+               # сообщил неприменёнными, и модулей с частичным
+               # успехом. Раньше отчёт модуля выбрасывался целиком.
+               "failed_tweaks": [], "partial": []}
     total = len(SAFE_MODULES) + 2
 
     # Шаг 0. Убираем твики, которые мешают FPS.
@@ -269,8 +273,27 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
             progress_callback(title, i, total)
         try:
             log.info(f"[SAFE] {title}...")
-            module.apply_all()
-            results["ok"].append(title)
+            # ⚠ Раньше здесь стояло `module.apply_all()`, а отчёт
+            # модуля выбрасывался. Модуль возвращает словарь вида
+            # {"prefetch": "Ошибка", ...}, и при отказе в доступе
+            # к реестру этот набор попадал в ok как успех.
+            report = module.apply_all()
+
+            failed = []
+            if isinstance(report, dict):
+                for tid, verdict in report.items():
+                    if isinstance(verdict, str) and verdict != "OK":
+                        failed.append((tid, verdict))
+
+            if failed:
+                for tid, verdict in failed:
+                    results["failed_tweaks"].append(
+                        (title, tid, verdict))
+                results["partial"].append((title, failed))
+                log.info(f"[SAFE] {title} — частично: "
+                         f"{len(failed)} не применилось")
+            else:
+                results["ok"].append(title)
         except Exception as e:
             results["errors"].append((title, str(e)))
             log.error(f"[SAFE] {title}: {e}", e)
@@ -280,10 +303,31 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
         if progress_callback:
             progress_callback("Видеокарта", total - 1, total)
         try:
-            _nv.low_latency_off()   # сначала убираем рискованное
-            _nv.tdr_on()            # и ставим безопасное
-            _nv.telemetry_on()
-            results["ok"].append("Видеокарта")
+            # ⚠ Раньше здесь стояли три вызова подряд, и любой
+            # из них мог вернуть False из-за отказа в доступе —
+            # результат не проверялся, а в отчёт шло «Видеокарта»
+            # как успех.
+            #
+            # low_latency_off() выключает Low Latency: включать его
+            # здесь нельзя, потому что связка HAGS + Low Latency
+            # роняет систему с KMODE_EXCEPTION_NOT_HANDLED.
+            steps = [
+                ("Low Latency выкл", _nv.low_latency_off),
+                ("TDR", _nv.tdr_on),
+                ("Телеметрия", _nv.telemetry_on),
+            ]
+            nv_failed = []
+            for step_name, fn in steps:
+                if fn() is False:
+                    nv_failed.append(step_name)
+            if nv_failed:
+                results["failed_tweaks"].extend(
+                    ("Видеокарта", s, "Ошибка") for s in nv_failed)
+                results["partial"].append(("Видеокарта", nv_failed))
+                log.info(f"[SAFE] Видеокарта — частично: "
+                         f"{len(nv_failed)} не применилось")
+            else:
+                results["ok"].append("Видеокарта")
         except Exception as e:
             results["errors"].append(("Видеокарта", str(e)))
             log.error(f"[SAFE] NVIDIA: {e}", e)

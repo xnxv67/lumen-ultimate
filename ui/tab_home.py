@@ -1579,17 +1579,45 @@ class HomeTab(QWidget):
 
             ok = len(result.get("ok", []))
             errs = result.get("errors", [])
+            failed = result.get("failed_tweaks", [])
             if result.get("cancelled"):
                 msg = f"Остановлено.\n\nВыполнено до отмены: {ok}"
                 msg += "\n\nЧто уже применено — осталось. "
                 msg += "Отменить всё — кнопка «Откатить всё»."
-            else:
-                msg = f"Готово.\n\nВыполнено: {ok}"
+                if failed:
+                    msg += (f"\nНе применилось настроек: "
+                            f"{len(failed)}")
+                QMessageBox.information(
+                    self, "Оптимизация остановлена", msg)
+                return
+
+            # ⚠ Раньше здесь стояло только `Выполнено: {ok}` и
+            # «Готово». Отчёт модулей о неприменённых настройках
+            # не читался: safe_master его выбрасывал, а теперь
+            # разбирает — но интерфейс всё равно показывал бы
+            # полный успех.
+            if failed or errs:
+                msg = f"Выполнено: {ok}"
                 if errs:
-                    msg += f"\nОшибок: {len(errs)}"
-                if not safe_master.is_admin():
-                    msg += "\n\nЧасть настроек не применилась — нет прав."
-                msg += "\n\nВсё можно отменить кнопкой «Откатить всё»."
+                    msg += f"\nОшибок модулей: {len(errs)}"
+                msg += f"\nНе применилось настроек: {len(failed)}"
+                msg += "\n\nЧто именно:"
+                for module, tid, verdict in failed[:10]:
+                    msg += f"\n  · {module} / {tid}"
+                if len(failed) > 10:
+                    msg += f"\n  · …ещё {len(failed) - 10}"
+                msg += ("\n\nСкорее всего, программа запущена без "
+                        "прав администратора.")
+                msg += ("\n\nПрименённое осталось: отменить можно "
+                        "кнопкой «Откатить всё».")
+                QMessageBox.warning(
+                    self, "Применено частично", msg)
+                return
+
+            msg = f"Готово.\n\nВыполнено: {ok}"
+            if not safe_master.is_admin():
+                msg += "\n\nЧасть настроек не применилась — нет прав."
+            msg += "\n\nВсё можно отменить кнопкой «Откатить всё»."
             QMessageBox.information(self, "Оптимизация завершена", msg)
 
         def on_failed(err):
