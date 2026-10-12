@@ -158,6 +158,12 @@ def _detect_gpu() -> dict:
         "series": series,
         "count": count,
         "all_names": all_names,
+        # ⚠ Ключи разделов класса видеоадаптера нужны, чтобы читать
+        # параметры самой карты (например, Resizable BAR лежит в
+        # DeviceParameters\BarOffset). Раньше их в картине не было,
+        # и проверка ReBAR не могла посмотреть в реестр вообще —
+        # только угадывала по названию карты.
+        "class_key": [f[1] for f in found],
         # ReBAR требует: NVIDIA/AMD + это НЕ GTX 10/16 и не встроенная
         "rebar_capable": (is_nv and series in ("20", "30", "40", "50"))
                          or is_amd,

@@ -677,7 +677,6 @@ def _r_defender(hw_, spec):
 # ============================================================
 
 
-@rule("resizable_bar")
 @rule("core_isolation")
 def _r_core_isolation(hw_, spec):
     threads = hw_.get("cpu_threads", 0)
@@ -710,6 +709,62 @@ def _r_core_isolation(hw_, spec):
     return ("ok",
             f"{threads} потоков — фоновые процессы уйдут с ядра 0",
             "только 1% Low, средний FPS почти не меняется")
+
+
+@rule("resizable_bar")
+def _r_rebar(hw_, spec):
+    """
+    Resizable BAR.
+
+    ⚠ Раньше на этом ключе висел обработчик _r_core_isolation
+    вместе с core_isolation — два разных правила на одну функцию.
+    То есть ReBAR (настройка видеокарты) получал текст «12 потоков
+    — фоновые процессы уйдут с ядра 0», то есть про CPU.
+
+    Теперь у ReBAR своё правило, и оно проверяет то, на чём
+    ReBAR реально зависит: поддержку видеокарты и настройку
+    в реестре. На встроенной графике и на старых картах он
+    недоступен.
+    """
+    gpu = hw_["gpu"]
+    if not gpu.get("nvidia") and not gpu.get("amd"):
+        return ("none", "ReBAR работает только с NVIDIA и AMD",
+                "не измерялось")
+
+    if not gpu.get("rebar_capable"):
+        return ("none",
+                f"{gpu.get('name', 'Эта видеокарта')} не поддерживает "
+                "Resizable BAR. Настройка бесполезна", "не измерялось")
+
+    from . import reg as _reg
+    cur = None
+    try:
+        import winreg
+        keys = (hw_.get("gpu") or {}).get("class_key") or []
+        base = (r"SYSTEM\CurrentControlSet\Control\Class"
+                r"\{4d36e968-e325-11ce-bfc1-08002be10318}")
+        for key in keys:
+            try:
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    rf"{base}\{key}\Device Parameters",
+                    0, winreg.KEY_READ) as k:
+                    cur, _ = winreg.QueryValueEx(k, "BarOffset")
+                    break
+            except FileNotFoundError:
+                continue
+    except Exception:
+        cur = None
+
+    if cur is None:
+        return ("limited",
+                "Видеокарта поддерживает ReBAR. Включение требует "
+                "перезагрузки и поддержки со стороны материнской "
+                "платы", "не измерялось")
+
+    return ("ok",
+            "Resizable BAR включён — видеопамять доступна процессору "
+            "целиком", "не измерялось")
 
 
 # ============================================================
