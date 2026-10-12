@@ -254,17 +254,46 @@ def _hive_open(hive_str: str):
     }.get(hive_str)
 
 
-def _reg_read(hive_str: str, path: str, name: str):
+_REG_TYPE_NAMES = None
+
+
+def _type_name(kind: int) -> str:
+    """Имя типа значения в реестре."""
+    global _REG_TYPE_NAMES
+    if _REG_TYPE_NAMES is None:
+        try:
+            import winreg
+            _REG_TYPE_NAMES = {
+                winreg.REG_SZ: "String",
+                winreg.REG_EXPAND_SZ: "ExpandString",
+                winreg.REG_BINARY: "Binary",
+                winreg.REG_DWORD: "DWord",
+                winreg.REG_MULTI_SZ: "MultiString",
+                winreg.REG_QWORD: "QWord",
+                winreg.REG_NONE: "None",
+            }
+        except ImportError:
+            _REG_TYPE_NAMES = {}
+    return _REG_TYPE_NAMES.get(kind, str(kind))
+
+
+def _reg_read_typed(hive_str: str, path: str, name: str):
+    """Возвращает (значение, имя_типа)."""
     try:
         import winreg
         hive = _hive_open(hive_str)
         if hive is None:
-            return None
+            return None, None
         with winreg.OpenKey(hive, path, 0, winreg.KEY_READ) as k:
-            value, _ = winreg.QueryValueEx(k, name)
-            return value
+            value, kind = winreg.QueryValueEx(k, name)
+            return value, _type_name(kind)
     except Exception:
-        return None
+        return None, None
+
+
+def _reg_read(hive_str: str, path: str, name: str):
+    value, _ = _reg_read_typed(hive_str, path, name)
+    return value
 
 
 def _format_value(value) -> str:
@@ -296,7 +325,13 @@ def _read_raw_for_tweak(tweak_id: str) -> dict:
             # get_state/get_current_state
             continue
         full = f"{hive_str}\\{path}\\{name}"
-        result[full] = _reg_read(hive_str, path, name)
+        value, kind = _reg_read_typed(hive_str, path, name)
+        result[full] = value
+        # ⚠ Раньше тип в снимоке сохранялся
+        # как число, а теперь JSON тип не хранит.
+        # Потому при восстановлении тип восстанавливался по умолчанию.
+        if kind is not None:
+            result[full + "#type"] = kind
     return result
 
 
@@ -372,7 +407,21 @@ def restore_from_snapshot(verbose: bool = False) -> dict:
     skipped = []
 
     for tweak_id, values in raw.items():
+        # ⚠ Раньше здесь тип восстанавливаемого значения не
+        # использовался: по умолчанию int -> DWord, всё остальное ->
+        # String. То есть ExpandString и MultiString молча
+        # превращались в другой тип, а это может изменить смысл
+        # параметра (например, %SystemRoot% перестаёт
+        # разворачиваться). Тип теперь лежит рядом со значением
+        # под ключом «путь#type» и передаётся в _reg_write.
+        types = {}
+        for k, v in values.items():
+            if k.endswith("#type"):
+                types[k[:-5]] = v
+
         for full, value in values.items():
+            if full.endswith("#type"):
+                continue
             # разбираем "HKLM\SYSTEM\...\Value"
             parts = full.split("\\", 1)
             if len(parts) != 2:
@@ -391,7 +440,8 @@ def restore_from_snapshot(verbose: bool = False) -> dict:
                 if value is None:
                     done = _reg_delete(hive_str, path, name)
                 else:
-                    done = _reg_write(hive_str, path, name, value)
+                    done = _reg_write(hive_str, path, name, value,
+                                      types.get(full))
                 if done:
                     ok += 1
                     if verbose:
@@ -415,23 +465,60 @@ def _hive_open(hive_str: str):
     return table.get(hive_str.upper())
 
 
-def _reg_write(hive_str: str, path: str, name: str, value) -> bool:
+def _reg_write(hive_str: str, path: str, name: str, value,
+               kind_name: str = None) -> bool:
+    """
+    ⚠ kind_name добавлен, потому что раньше тип значения
+    определялся по типу Python-объекта, а он терялся при записи
+    снимка в JSON:
+
+        int      -> DWord        (правильно)
+        str      -> String       (почти правильно)
+        str, бывший ExpandString -> String  (НЕПРАВИЛЬНО)
+        список   -> String       (совсем не то)
+
+    ExpandString и MultiString после восстановления становились
+    обычной строкой, то есть параметр менял смысл. Теперь тип
+    берётся из снимка, а если его там нет — как раньше.
+    """
     import winreg
     hive = _hive_open(hive_str)
     if hive is None:
         return False
+
+    KINDS = {
+        "String": winreg.REG_SZ,
+        "ExpandString": winreg.REG_EXPAND_SZ,
+        "Binary": winreg.REG_BINARY,
+        "DWord": winreg.REG_DWORD,
+        "MultiString": winreg.REG_MULTI_SZ,
+        "QWord": winreg.REG_QWORD,
+    }
+
     try:
-        with winreg.CreateKeyEx(hive, path, 0, winreg.KEY_WRITE) as k:
-            if isinstance(value, bytes):
-                kind = winreg.REG_BINARY
-            elif isinstance(value, int):
-                kind = winreg.REG_DWORD
+        kind = KINDS.get(kind_name)
+        if kind is not None:
+            if kind == winreg.REG_MULTI_SZ and not isinstance(value, list):
+                value = [str(value)]
+            elif kind in (winreg.REG_DWORD, winreg.REG_QWORD):
+                value = int(value)
             else:
-                kind = winreg.REG_SZ
                 value = str(value)
+        elif isinstance(value, bytes):
+            kind = winreg.REG_BINARY
+        elif isinstance(value, (list, tuple)):
+            kind = winreg.REG_MULTI_SZ
+            value = [str(x) for x in value]
+        elif isinstance(value, int):
+            kind = winreg.REG_DWORD
+        else:
+            kind = winreg.REG_SZ
+            value = str(value)
+
+        with winreg.CreateKeyEx(hive, path, 0, winreg.KEY_WRITE) as k:
             winreg.SetValueEx(k, name, 0, kind, value)
         return True
-    except OSError:
+    except (OSError, ValueError, TypeError):
         return False
 
 
