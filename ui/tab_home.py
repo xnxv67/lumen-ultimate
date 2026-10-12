@@ -1158,12 +1158,34 @@ class HomeTab(QWidget):
             result = _master.revert_all()
             ok = len(result.get("ok", []))
             errs = result.get("errors", [])
-            msg = f"Отключено модулей: {ok}"
-            if errs:
-                msg += f"\nНе получилось: {len(errs)}"
-            msg += ("\n\nСистема вернулась в состояние до "
-                    "применения Lumen.")
-            QMessageBox.information(self, "Готово", msg)
+            failed = result.get("failed_tweaks", [])
+
+            # ⚠ Раньше здесь стояло:
+            #   msg = f"Отключено модулей: {ok}"
+            #   … «Система вернулась в состояние до применения Lumen.»
+            # То есть отчёт модулей, где откат не удался, вообще
+            # не читался: модуль мог вернуть семь «Ошибка», а
+            # пользователь видел «Отключено модулей: 11».
+            if failed or errs:
+                msg = f"Отключено модулей: {ok}"
+                if errs:
+                    msg += f"\nСбой модуля: {len(errs)}"
+                if failed:
+                    msg += f"\nНе откачено настроек: {len(failed)}"
+                msg += "\n\nСистема вернулась НЕ полностью:"
+                for name, tid, verdict in failed[:10]:
+                    msg += f"\n  · {name}/{tid} — {verdict}"
+                if len(failed) > 10:
+                    msg += f"\n  · …ещё {len(failed) - 10}"
+                if errs:
+                    msg += f"\n\nМодули с ошибкой: {len(errs)}"
+                msg += ("\n\nСкорее всего, программа запущена без "
+                        "прав администратора.")
+                QMessageBox.warning(self, "Откат неполный", msg)
+            else:
+                msg = (f"Отключено модулей: {ok}\n\nСистема вернулась "
+                       f"в состояние до применения Lumen.")
+                QMessageBox.information(self, "Готово", msg)
         except Exception as e:
             print(f"[home] revert: {e}")
             QMessageBox.warning(

@@ -191,6 +191,16 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
         "skipped": [],
         "applied_count": 0,
         "skipped_count": 0,
+        # ⚠ Добавлено: пора перестать считать модуль применённым
+        # только потому, что его apply_all() не упал с исключением.
+        #
+        # Модули возвращают словарь вида
+        # {"prefetch": "Ошибка", "superfetch": "Ошибка", ...},
+        # и этот словарь просто выбрасывался. То есть при отказе
+        # в доступе к реестру модуль возвращал семь «Ошибка»,
+        # а мастер писал «OK» и увеличивал applied_count.
+        "failed_tweaks": [],
+        "partial": [],
     }
 
     total = len(MODULES)
@@ -199,10 +209,28 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
             progress_callback(name, i, total)
         try:
             log.info(f"[APPLY] {name}...")
-            module.apply_all()
-            results["ok"].append(name)
-            results["applied_count"] += 1
-            log.info(f"[APPLY] {name} — OK")
+            report = module.apply_all()
+
+            # разбираем честный отчёт модуля, если он его отдаёт
+            failed = []
+            if isinstance(report, dict):
+                for tid, verdict in report.items():
+                    if isinstance(verdict, str) and verdict != "OK":
+                        failed.append((tid, verdict))
+
+            if failed:
+                results["partial"].append((name, failed))
+                for tid, verdict in failed:
+                    results["failed_tweaks"].append(
+                        (name, tid, verdict))
+                results["ok"].append(name)
+                log.info(
+                    f"[APPLY] {name} — частично: {len(failed)} не "
+                    f"применено")
+            else:
+                results["ok"].append(name)
+                results["applied_count"] += 1
+                log.info(f"[APPLY] {name} — OK")
         except Exception as e:
             results["errors"].append((name, str(e)))
             log.error(f"[APPLY] {name}: {e}", e)
@@ -234,7 +262,7 @@ def revert_all(progress_callback=None) -> dict:
     log.info("МАСТЕР: ОТКЛЮЧИТЬ ВСЁ")
     log.info("=" * 60)
 
-    results = {"ok": [], "errors": []}
+    results = {"ok": [], "errors": [], "failed_tweaks": [], "partial": []}
 
     total = len(MODULES)
     for i, (name, module) in enumerate(MODULES):
@@ -242,9 +270,30 @@ def revert_all(progress_callback=None) -> dict:
             progress_callback(name, i, total)
         try:
             log.info(f"[REVERT] {name}...")
-            module.revert_all()
-            results["ok"].append(name)
-            log.info(f"[REVERT] {name} — OK")
+            # ⚠ Раньше здесь стояло `module.revert_all()` без
+            # разбора ответа: модуль мог вернуть
+            # {"prefetch": "Ошибка", ...}, и это выбрасывалось.
+            # Пользователю показывалось «Отключено модулей: 11»
+            # при полном отказе в доступе к реестру.
+            report = module.revert_all()
+
+            failed = []
+            if isinstance(report, dict):
+                for tid, verdict in report.items():
+                    if isinstance(verdict, str) and verdict != "OK":
+                        failed.append((tid, verdict))
+
+            if failed:
+                results["partial"].append((name, failed))
+                for tid, verdict in failed:
+                    results["failed_tweaks"].append(
+                        (name, tid, verdict))
+                log.info(
+                    f"[REVERT] {name} — частично: {len(failed)} "
+                    f"не откатилось")
+            else:
+                results["ok"].append(name)
+                log.info(f"[REVERT] {name} — OK")
         except Exception as e:
             results["errors"].append((name, str(e)))
             log.error(f"[REVERT] {name}: {e}", e)
