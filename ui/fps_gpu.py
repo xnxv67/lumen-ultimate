@@ -163,21 +163,43 @@ class GpuTab(QWidget):
 
         backup_manager.create_backup("GPU: применить всё")
 
+        # ⚠ Раньше здесь стояло `on_func()` без проверки, а в
+        # конце безусловно QMessageBox «Готово». Функции
+        # возвращают bool, но результат игнорировался: при отказе
+        # в доступе к реестру пользователю сообщалось, что всё
+        # применилось.
+        ok_list, fail_list = [], []
         for tid, is_on in selected.items():
             on_func, off_func = APPLY_FUNC[tid]
             try:
-                if is_on:
-                    on_func()
-                else:
-                    off_func()
+                done = on_func() if is_on else off_func()
             except Exception as e:
-                print(f"[gpu] {tid}: {e}")
+                print(f"[gpu] {tid}: {{e}}")
+                fail_list.append(f"{{tid}} — {{e}}")
+                continue
+            if done is False:
+                fail_list.append(tid)
+            else:
+                ok_list.append(tid)
 
         settings = config.load_settings()
         settings["gpu_tweaks"] = selected
         config.save_settings(settings)
 
-        QMessageBox.information(self, "Готово", "GPU твики применены.")
+        if fail_list:
+            QMessageBox.warning(
+                self, "Применено частично",
+                f"Успешно: {len(ok_list)} из "
+                f"{len(selected)}\n\nНе получилось:\n"
+                + "\n".join(fail_list[:12])
+                + ("\n…" if len(fail_list) > 12 else "")
+                + "\n\nСкорее всего, программа запущена "
+                  "без прав администратора.")
+        else:
+            QMessageBox.information(
+                self, "Готово",
+                f"Применено: {len(ok_list)} из "
+                f"{len(selected)} — GPU твики применены.")
 
     def _reset_all(self):
         a = QMessageBox.question(

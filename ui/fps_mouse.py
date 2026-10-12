@@ -104,12 +104,30 @@ class MouseTab(QWidget):
             QMessageBox.warning(self, "Ошибка", str(e))
 
     def _apply(self):
+        # ⚠ Раньше здесь стояло `mouse_accel_off()` и
+        # `mouse_1to1_on()` без проверки, а потом безусловно
+        # «Готово». Обе функции возвращают bool, но результат
+        # игнорировался: при отказе в доступе к HKCU
+        # пользователю сообщалось, что ускорение отключено.
         try:
-            input_tweaks.mouse_accel_off()
-            input_tweaks.mouse_1to1_on()
+            ok1 = input_tweaks.mouse_accel_off()
+            ok2 = input_tweaks.mouse_1to1_on()
             self._load_status()
-            QMessageBox.information(self, "Готово",
-                                    "Ускорение мыши отключено.\nКурсор 1:1.")
+            failed = []
+            if ok1 is False:
+                failed.append("ускорение мыши")
+            if ok2 is False:
+                failed.append("1:1")
+            if failed:
+                QMessageBox.warning(
+                    self, "Применено частично",
+                    "Не получилось применить: " + ", ".join(failed)
+                    + ".\n\nСкорее всего, программа запущена без "
+                      "прав администратора.")
+            else:
+                QMessageBox.information(
+                    self, "Готово",
+                    "Ускорение мыши отключено.\nКурсор 1:1.")
         except Exception as e:
             QMessageBox.warning(self, "Ошибка", str(e))
 
