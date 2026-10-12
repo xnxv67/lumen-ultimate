@@ -53,6 +53,10 @@ TWEAK_TARGETS = {
     ],
     "gamemode": [
         ("HKCU", r"Software\Microsoft\GameBar", "AutoGameModeEnabled"),
+        # ⚠ AllowAutoGameMode пишет game_booster (строки 214, 222),
+        # а в снимке его не было. Ключ был только в бэкапе, то есть
+        # откат «по снимку» его не возвращал.
+        ("HKCU", r"Software\Microsoft\GameBar", "AllowAutoGameMode"),
     ],
     "win32_priority": [
         ("HKLM", r"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation"),
@@ -204,7 +208,14 @@ TWEAK_TARGETS = {
     "netbios": [
         ("HKLM", r"SYSTEM\CurrentControlSet\Services\NetBT\Parameters", "NodeType"),
     ],
-    "smb1": [("CMD", "Set-SmbServerConfiguration -EnableSMB1Protocol", "")],
+    # ⚠ smb1 ниже объявлялся ещё раз, уже с ключом реестра. В
+    # словаре Python повторный ключ перезаписывает первый, то
+    # есть CMD-запись (отключение через PowerShell) исчезала из
+    # снимка целиком. Здесь оставлены обе части: команда и ключ.
+    "smb1": [
+        ("CMD", "Set-SmbServerConfiguration -EnableSMB1Protocol", ""),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "SMB1"),
+    ],
     "wpad": [
         ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Internet Settings\Wpad", "WpadOverride"),
     ],
@@ -237,6 +248,89 @@ TWEAK_TARGETS = {
     ],
     "nearby_sharing": [
         ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\CDP", "NearShareChannelUserAuthzPolicy"),
+    ],
+    "rome_sdk": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\CDP", "RomeSdkChannelUserAuthzPolicy"),
+    ],
+    # ---------- добавлено: ключи, которые пишет код, но которых
+    # не было в снимке ----------
+    #
+    # ⚠ Зачем: снимок создаётся один раз при первом запуске и по
+    # нему же restore_from_snapshot() возвращает систему. Ключ,
+    # которого в снимке нет, при откате не восстанавливается —
+    # «Откатить всё» покажет успех, а настройка останется.
+    #
+    # Проверено сравнением: код пишет 86 ключей с литеральными
+    # путями, из них 29 отсутствовали здесь. Список взят из
+    # поиска по _reg_set/_ps_reg_set во всех модулях core.
+    "clipboard_cloud": [
+        ("HKCU", r"Software\Microsoft\Clipboard", "CloudClipboardAutomaticUpload"),
+    ],
+    "gamebar_nexus": [
+        ("HKCU", r"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled"),
+    ],
+    "gamebar_dvr": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "GameDVR_Enabled"),
+    ],
+    "fse_dxgi": [
+        ("HKCU", r"System\GameConfigStore", "GameDVR_DXGIHonorFSEWindowsCompatible"),
+    ],
+    "fse_flags": [
+        ("HKCU", r"System\GameConfigStore", "GameDVR_EFSEFeatureFlags"),
+    ],
+    "taskbar_min": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarMn"),
+    ],
+    "maxconn10": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Internet Settings", "MaxConnectionsPer1_0Server"),
+    ],
+    "tipc": [
+        ("HKCU", r"Software\Microsoft\Input\TIPC", "Enabled"),
+    ],
+    "tailored_diag": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled"),
+    ],
+    "ceip": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\SqmClient\Windows", "CEIPEnable"),
+    ],
+    "handwriting_errors": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\HandwritingErrorReports", "PreventHandwritingErrorReports"),
+    ],
+    "disable_location": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors", "DisableLocation"),
+    ],
+    "flipnovsync": [
+        ("HKLM", r"SOFTWARE\Microsoft\Direct3D", "FlipNoVsync"),
+        ("HKLM", r"SOFTWARE\WOW6432Node\Microsoft\Direct3D", "FlipNoVsync"),
+    ],
+    "unload_dll": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer", "AlwaysUnloadDll"),
+    ],
+    "overlay_minfps": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS"),
+    ],
+    "svchost_split": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control", "SvcHostSplitThresholdInKB"),
+    ],
+    "waittokill": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control", "WaitToKillServiceTimeout"),
+    ],
+    "crash_dumps": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\CrashControl", "AutoReboot"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\CrashControl", "CrashDumpEnabled"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\CrashControl", "DumpFile"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\CrashControl", "LogEvent"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\CrashControl", "MinidumpDir"),
+    ],
+    "prefetch": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters", "EnablePrefetcher"),
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters", "EnableSuperfetch"),
+    ],
+    "lanman_max": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "Size"),
+    ],
+    "wsearch": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\WSearch", "Start"),
     ],
 }
 
