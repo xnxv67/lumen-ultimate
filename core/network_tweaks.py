@@ -195,25 +195,15 @@ def nagle_get() -> bool:
 
 
 def nagle_off():
-    _ps_reg_set(
-        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
-        "TCPNoDelay", 1
-    )
-    _ps_reg_set(
-        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
-        "TcpAckFrequency", 1
-    )
+    ok = bool(_ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "TCPNoDelay", 1))
+    ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "TcpAckFrequency", 1) or ok
+    return ok
 
 
 def nagle_on():
-    _ps_reg_del(
-        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
-        "TCPNoDelay"
-    )
-    _ps_reg_del(
-        r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters",
-        "TcpAckFrequency"
-    )
+    ok = bool(_ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "TCPNoDelay"))
+    ok = _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "TcpAckFrequency") or ok
+    return ok
 
 
 # ============================================================
@@ -234,7 +224,7 @@ def bufferbloat_get() -> bool:
 
 def bufferbloat_off():
     """Восстановление нормального autotuning (не 'оптимизация')."""
-    _run("netsh int tcp set global autotuninglevel=normal")
+    return bool(_run("netsh int tcp set global autotuninglevel=normal"))
 
 
 def bufferbloat_on():
@@ -255,25 +245,15 @@ def maxconn_get() -> bool:
 
 
 def maxconn_on():
-    _ps_reg_set(
-        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-        "MaxConnectionsPerServer", 16
-    )
-    _ps_reg_set(
-        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-        "MaxConnectionsPer1_0Server", 16
-    )
+    ok = bool(_ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "MaxConnectionsPerServer", 16))
+    ok = _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "MaxConnectionsPer1_0Server", 16) or ok
+    return ok
 
 
 def maxconn_off():
-    _ps_reg_set(
-        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-        "MaxConnectionsPerServer", 2
-    )
-    _ps_reg_set(
-        r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-        "MaxConnectionsPer1_0Server", 2
-    )
+    ok = bool(_ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "MaxConnectionsPerServer", 2))
+    ok = _ps_reg_set(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings", "MaxConnectionsPer1_0Server", 2) or ok
+    return ok
 
 
 # ============================================================
@@ -411,7 +391,7 @@ def gaming_network_get() -> bool:
 # СИСТЕМНЫЕ
 # ============================================================
 def flush_dns():
-    _run("ipconfig /flushdns")
+    return bool(_run("ipconfig /flushdns"))
 
 
 def reset_winsock():

@@ -149,16 +149,20 @@ def shader_cache_get() -> bool:
 
 def shader_cache_on():
     keys = _get_gpu_class_keys()
+    ok = False
     for key in keys:
         path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
-        _ps_reg_set(path, "ShaderCacheSize", 4294967295)
+        ok = _ps_reg_set(path, "ShaderCacheSize", 4294967295) or ok
+    return ok
 
 
 def shader_cache_off():
     keys = _get_gpu_class_keys()
+    ok = False
     for key in keys:
         path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
-        _ps_reg_del(path, "ShaderCacheSize")
+        ok = _ps_reg_del(path, "ShaderCacheSize") or ok
+    return ok
 
 
 # #2. GPU Thread Priority
@@ -190,13 +194,15 @@ def thread_priority_on():
     вытесняет. Это безопасный вариант, а не максимум ради
     красивого числа в реестре.
     """
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
-                "ThreadPriority", 16)
+    return bool(_ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
+        "ThreadPriority", 16))
 
 
 def thread_priority_off():
-    _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
-                "ThreadPriority")
+    return bool(_ps_reg_del(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
+        "ThreadPriority"))
 
 
 # #3. Power Latency
@@ -229,6 +235,7 @@ def power_latency_on():
     """
     # безопасно ли на этом процессоре
     allow_preemption = True
+    ok = False
     try:
         from . import hardware as _hw
         _d = _hw.detect()
@@ -273,8 +280,8 @@ def power_latency_on():
             pass
 
     for name, val in vals:
-        _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power",
-                    name, val)
+        ok = _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power",
+                         name, val) or ok
 
     # ⚠ InterruptSteeringDisabled больше НЕ ставится в 1.
     #
@@ -316,6 +323,8 @@ def power_latency_on():
     except Exception:
         pass
 
+    return ok
+
 
 def power_latency_off():
     vals = [
@@ -330,8 +339,11 @@ def power_latency_off():
         "MinimumThrottlePercent", "MaximumThrottlePercent",
         "MaximumPerformancePercent", "EnablePreemption",
     ]
+    ok = False
     for name in vals:
-        _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power", name)
+        ok = _ps_reg_del(
+            r"HKLM:\SYSTEM\CurrentControlSet\Control\Power", name) or ok
+    return ok
 
 
 # #4. HDCP Disable
@@ -347,16 +359,20 @@ def hdcp_get() -> bool:
 
 def hdcp_off():
     keys = _get_gpu_class_keys()
+    ok = False
     for key in keys:
         path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
-        _ps_reg_set(path, "RMHdcpKeyglobZero", 1)
+        ok = _ps_reg_set(path, "RMHdcpKeyglobZero", 1) or ok
+    return ok
 
 
 def hdcp_on():
     keys = _get_gpu_class_keys()
+    ok = False
     for key in keys:
         path = f"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{key}"
-        _ps_reg_del(path, "RMHdcpKeyglobZero")
+        ok = _ps_reg_del(path, "RMHdcpKeyglobZero") or ok
+    return ok
 
 
 # #5. GPU Scaling Disable
@@ -370,13 +386,15 @@ def scaling_get() -> bool:
 
 
 def scaling_off():
-    _ps_reg_set(r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-                "Scaling", 1)
+    return bool(_ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+        "Scaling", 1))
 
 
 def scaling_on():
-    _ps_reg_del(r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-                "Scaling")
+    return bool(_ps_reg_del(
+        r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+        "Scaling"))
 
 
 def pstate_get() -> bool:
