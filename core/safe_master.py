@@ -104,10 +104,21 @@ HEAL_HARMFUL = [
 ]
 # (иначе можно угробить сеть или систему)
 BLOCKED = {
+    # ⚠ Раньше здесь стоял ещё и "bcdedit" — 25 элементов вместо
+    # 24. Но функции с таким именем в проекте нет, и в
+    # manual_tweaks.MANUAL_TWEAKS такой записи тоже нет.
+    # То есть это не настройка, а слово-напоминание, посчитанное
+    # вместе с реальными: пользователю показывалось «не трогаем
+    # 25», хотя настроек было 24.
+    #
+    # Реальные настройки, помеченные как опасные, берутся из
+    # manual_tweaks: безопасный набор их не применяет. Проверено:
+    # ни одна из них не вызывается в apply_all() модулей
+    # SAFE_MODULES.
     "ipv6", "teredo", "ecn", "tcp_timestamps", "tcp_chimney",
     "rss", "rsc", "llmnr", "qos", "dns_cloudflare", "dns_google",
     "smb1", "wpad", "netbios",
-    "timer_resolution", "bcdedit", "boot_timeout",
+    "timer_resolution", "boot_timeout",
     "hyperv", "camera_privacy", "mic_privacy",
     "pagingexec", "largesyscache", "iopagelock",
     "mpo",
