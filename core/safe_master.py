@@ -22,8 +22,17 @@ from . import (
     backup_manager, compat, logger, bypass_guard, reg,
 )
 
+# ⚠ Раньше здесь стояло `import nvidia_tweaks as _nv` — без
+# префикса core. Из пакета core абсолютный импорт без пакета не
+# работает, модуль не находится в sys.path, ловился
+# ImportError, и _nv всегда был None.
+#
+# То есть блок NVIDIA в apply() не выполнялся НИКОГДА: ни
+# Low Latency не выключалась, ни TDR не ставился. А plan()
+# добавлял шаг «Видеокарта — настройки безопасные» — то есть
+# обещал шаг, которого не было.
 try:
-    import nvidia_tweaks as _nv
+    from . import nvidia_tweaks as _nv
 except ImportError:
     _nv = None
 
