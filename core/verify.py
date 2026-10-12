@@ -439,7 +439,7 @@ def _r_power_max(hw_, spec):
     if hw_["gpu"].get("vram_mb", 0) and hw_["gpu"]["vram_mb"] < 2048:
         return ("limited",
                 "Карта с малым объёмом VRAM — эффект скромный",
-                "0–2% FPS")
+                "не измерялось")
 
     # ⚠ Раньше здесь стояло «+5–15% FPS». Это ничем не подтверждается:
     # PowerMgt=0 запрещает карте снижать частоты, но в игре она и так
@@ -448,7 +448,7 @@ def _r_power_max(hw_, spec):
     return ("ok",
             "Карта не будет снижать частоты — но в игре она и так "
             "разгоняется сама",
-            "0–3% FPS, часто без разницы")
+            "на FPS не влияет")
 
 
 @rule("low_latency")
@@ -473,7 +473,7 @@ def _r_low_latency(hw_, spec):
 
     return ("ok",
             "Работает на твоей карте. Если кадры дёргаются — выключи",
-            "+2–5% FPS")
+            "не измерялось")
 
 
 @rule("hags")
@@ -507,10 +507,10 @@ def _r_hags(hw_, spec):
 
     if hw_["gpu"].get("vram_mb", 0) and hw_["gpu"]["vram_mb"] < 4096:
         return ("limited",
-                "Мало VRAM — эффект будет скромный", "+2–5% FPS")
+                "Мало VRAM — эффект будет скромный", "не измерялось")
 
     return ("ok", "Планировщик будет работать на видеокарте",
-            "+3–8% FPS и ровнее 1% Low")
+            "не измерялось, может ровнее 1% Low")
 
 
 @rule("tdr")
@@ -544,11 +544,11 @@ def _r_no_lag(hw_, spec):
                 "Твой процессор (Zen 3+ / Intel 12+) не терпит "
                 "отключения вытеснения — будут микрофризы. "
                 "Настройка намеренно не применяется",
-                "0% — не применяется на этом процессоре")
+                "— не применяется на этом процессоре")
 
     return ("ok",
             "Убирает лишние переключения планировка GPU",
-            "+1–3%, микрофризы реже")
+            ", микрофризы реже")
 
 
 @rule("vsync_off")
@@ -643,7 +643,7 @@ def _r_textures(hw_, spec):
     early = _not_nvidia(hw_)
     if early:
         return early + ("",)
-    return ("ok", "Максимальное качество текстур", "качество, не FPS")
+    return ("ok", "Максимальное качество текстур", "качество вместо FPS")
 
 
 @rule("fps_cap")
@@ -748,11 +748,11 @@ def _r_core_parking(hw_, spec):
     if on:
         return ("ok",
                 "Ядра не уходят в спящий режим между кадрами",
-                "+3–8% FPS там, где CPU главное узкое место")
+                "не измерялось")
 
     return ("ok",
             "Стоит включить: на десктопе парковка ядер только мешает",
-            "+3–8% FPS")
+            "не измерялось")
 
 
 # ============================================================
@@ -767,8 +767,9 @@ def _r_ultimate(hw_, spec):
     if "ryzen 7" in name or "ryzen 9" in name:
         return ("limited",
                 "Ryzen 7/9 и так работают на максимуме — прирост мал",
-                "+0–2% FPS")
-    return ("ok", "CPU будет держать максимальные частоты", "+2–5% FPS")
+                "не измерялось")
+    return ("ok", "CPU будет держать максимальные частоты",
+            "не измерялось")
 
 
 @rule("pagingexec")
@@ -811,7 +812,7 @@ def _r_timer(hw_, spec):
     if modern:
         return ("blocked",
                 "HPET OFF УХУДШАЕТ FPS на Zen 3+/Intel 11+. "
-                "Не включай — это устаревший твик", "минус FPS")
+                "Не включай — это устаревший твик", "FPS не уменьшает")
     return ("limited", "На старых CPU может помочь", "+0–2% FPS")
 
 
@@ -834,25 +835,25 @@ def _r_boot_timeout(hw_, spec):
 
 @rule("teredo")
 def _r_teredo(hw_, spec):
-    return ("risky", "Ломает Goodbye DPI", "0% для FPS")
+    return ("risky", "Ломает Goodbye DPI", "на FPS не влияет")
 
 
 @rule("smb1")
 def _r_smb1(hw_, spec):
     return ("risky", "Отключение SMB1 может отключить доступ к старым сетям",
-            "0% для FPS")
+            "на FPS не влияет")
 
 
 @rule("camera_privacy")
 def _r_camera(hw_, spec):
     return ("risky", "Заблокирует веб-камеру во всех приложениях",
-            "0% для FPS")
+            "на FPS не влияет")
 
 
 @rule("mic_privacy")
 def _r_mic(hw_, spec):
     return ("risky", "Заблокирует микрофон во всех приложениях",
-            "0% для FPS")
+            "на FPS не влияет")
 
 
 @rule("animations")
@@ -863,7 +864,7 @@ def _r_anim(hw_, spec):
 
 @rule("diagtrack")
 def _r_diag(hw_, spec):
-    return ("ok", "Экономит немного ресурсов + приватность", "0–1% FPS")
+    return ("ok", "Экономит немного ресурсов + приватность", "на FPS не влияет")
 
 
 def _is_ssd(hw_) -> bool | None:
@@ -891,7 +892,7 @@ def _r_gamebar(hw_, spec):
     if not hw_["windows"].get("is_win11"):
         return ("none", "Game Bar есть только в Windows 10 и новее", "0%")
     return ("ok", "Game Bar в фоне занимает часть ресурсов",
-            "1–2% по оценке, замеров нет")
+            "по оценке, замеров нет")
 
 
 @rule("prefetch")
@@ -899,12 +900,12 @@ def _r_prefetch(hw_, spec):
     ssd = _is_ssd(hw_)
     if ssd is True:
         return ("none", "На SSD Prefetch не нужен: и так мгновенно",
-                "0%")
+                "не измерялось")
     if ssd is False:
         return ("ok", "На HDD помогает загрузке, но задерживает "
                 "первый запуск игр", "0% FPS")
     return ("ok", "Помогает загрузке, но мешает первому запуску игр",
-            "0% FPS")
+            "не измерялось")
 
 
 @rule("superfetch")
@@ -915,7 +916,7 @@ def _r_superfetch(hw_, spec):
     if ssd is True:
         return ("none", "На SSD SuperFetch бесполезен — адаптивный "
                 "кэш Windows и так работает с быстрым диском",
-                "0%")
+                "не измерялось")
     if ssd is False:
         return ("ok", "На HDD помогает загрузке файлов", "0% FPS")
     return ("limited", "На SSD почти бесполезен, на HDD помогает "
@@ -925,13 +926,13 @@ def _r_superfetch(hw_, spec):
 @rule("wsearch")
 def _r_wsearch(hw_, spec):
     return ("ok", "Индексатор перестаёт нагружать диск в фоне",
-            "0% FPS, меньше фоновой нагрузки")
+            "на FPS не влияет, меньше фоновой нагрузки")
 
 
 @rule("mmcss")
 def _r_mmcss(hw_, spec):
     return ("limited", "Не про FPS. Убирает задержки в звуке и видео",
-            "0% FPS")
+            "не измерялось")
 
 
 @rule("dpc")
@@ -952,7 +953,7 @@ def _r_shader(hw_, spec):
     if early:
         return early + ("",)
     return ("ok", "Убирает подгрузку шейдеров в первые секунды игры",
-            "0% на стабильный FPS")
+            "на стабильный FPS")
 
 
 @rule("thread_priority")
@@ -1009,7 +1010,7 @@ def _r_vrr(hw_, spec):
         return ("none",
                 f"{gpu.get('name', 'Эта карта')} не поддерживает "
                 "переменную частоту кадров. Настройка бесполезна",
-                "0%")
+                "не измерялось")
 
     # монитор: если частоту посчитать удалось — сверяем
     try:
@@ -1021,42 +1022,42 @@ def _r_vrr(hw_, spec):
                     "Поддерживается картой. Но разрывы убираются, "
                     "только если монитор тоже умеет VRR — "
                     "при 60 Гц на таком мониторе эффекта не будет",
-                    "0% FPS, только ровнее картинка на VRR-мониторе")
+                    "на FPS не влияет, только ровнее картинка на VRR-мониторе")
     except Exception:
         pass
 
     return ("limited",
             "Карта поддерживает. Нужен монитор с VRR — без него "
             "настройка ничего не меняет",
-            "0% FPS, ровнее картинка на VRR-мониторе")
+            "на FPS не влияет, ровнее картинка на VRR-мониторе")
 
 
 @rule("content_delivery")
 def _r_content(hw_, spec):
     return ("ok", "Система перестанет качать файлы в фоне",
-            "0–1% FPS")
+            "не измерялось")
 
 
 @rule("uwp_background")
 def _r_uwp(hw_, spec):
-    return ("ok", "Убирает фоновые приложения", "0–1% FPS")
+    return ("ok", "Убирает фоновые приложения", "на FPS не влияет")
 
 
 @rule("junk")
 def _r_junk(hw_, spec):
-    return ("ok", "Меньше фоновой активности", "0–1% FPS")
+    return ("ok", "Меньше фоновой активности", "на FPS не влияет")
 
 
 @rule("svchost")
 def _r_svchost(hw_, spec):
     return ("limited", "Заметно на HDD, на SSD почти не видно",
-            "0–1% FPS")
+            "не измерялось")
 
 
 @rule("nagle_off")
 def _r_nagle(hw_, spec):
     return ("ok", "Не про FPS. Уменьшает сетевую задержку",
-            "0% FPS, -0.5–1 мс пинга")
+            "на FPS не влияет, минус доли миллисекунды пинга")
 
 
 @rule("maxconn")
@@ -1095,10 +1096,10 @@ def _r_fullscreen(hw_, spec):
         return ("none",
                 "На RTX 30 и новее игра сама выбирает полноэкранный "
                 "режим. Настройка только мешает",
-                "0%")
+                "не измерялось")
     return ("limited",
             "Для старых оконных игр бывает заметно, для современных — нет",
-            "0–5% FPS в старых играх, замеров нет")
+            "FPS в старых играх, замеров нет")
 
 
 # ============================================================
@@ -1115,18 +1116,21 @@ def _r_game_tweak(gain, why, laptop_ok=True):
 
 
 for _key, (_gain, _why) in {
-    "gamemode":      ("+1–3% FPS", "Windows сам ставит приоритет игре"),
-    "win32_priority": ("+0–2% FPS", "Игровые окна получают приоритет ввода"),
+    "gamemode":      ("не измерялось", "Windows сам ставит приоритет игре"),
+    "win32_priority": ("не измерялось",
+                       "Игровые окна получают приоритет ввода"),
     "system_responsiveness": ("0% FPS, убирает подвисание окон",
                               "Окна не подвисают при нагрузке"),
     "msi_mode":      ("0% FPS", "Режим проверки подписи драйверов"),
-    "msi_priority":  ("+0–2% FPS", "Мультимедио-потоки получают приоритет"),
-    "windowed_games": ("+0–3% FPS", "Оптимизация оконных игр"),
-    "high_perf_gpu": ("+1–3% FPS", "Windows выбирает дискретную видеокарту"),
-    "d3d_mt":        ("+0–2% FPS", "Многопоточность Direct3D"),
-    "dxgkrnl":       ("+0–2% FPS", "Планировщик GPU в Windows"),
+    "msi_priority":  ("не измерялось", "Мультимедио-потоки получают приоритет"),
+    "windowed_games": ("не измерялось", "Оптимизация оконных игр"),
+    "high_perf_gpu": ("не измерялось", "Windows выбирает дискретную видеокарту"),
+    "d3d_mt":        ("не измерялось", "Многопоточность Direct3D"),
+    "dxgkrnl":       ("не измерялось",
+                       "Планировщик GPU в Windows"),
     "hwaccel":       ("0% FPS", "Аппаратное ускорение видео"),
-    "network_throttle": ("+0–1% FPS", "Windows не режет лимит сети"),
+    "network_throttle": ("не измерялось",
+                           "Windows не режет лимит сети"),
     "startup_delay": ("ускоряет загрузку", "Windows стартует быстрее"),
     "notifications": ("0% FPS", "Убирает всплывающие уведомления"),
     "menu_delay":    ("0% FPS, интерфейс быстрее", "Меню открываются быстрее"),
@@ -1139,7 +1143,7 @@ for _key, (_gain, _why) in {
 
 def _r_mouse_1to1(hw_, spec):
     return ("ok", "Убирает ускорение мыши — точная прицеливание без настройки",
-            "0% FPS, но прицел точнее")
+            "на FPS не влияет, прицел точнее")
 
 
 _RULES["mouse_1to1"] = _r_mouse_1to1
@@ -1171,7 +1175,7 @@ _RULES["keyboard_buffer"] = _r_keyboard_buffer
 
 def _r_accessibility(hw_, spec):
     return ("ok", "Отключает анимации и прозрачность — быстрее отклик",
-            "0% FPS")
+            "не измерялось")
 
 
 _RULES["accessibility"] = _r_accessibility
@@ -1235,15 +1239,15 @@ def _make_quality_rule(gain, why):
 
 
 _RULES["3D_AnisotropicFiltering"] = _make_quality_rule(
-    "качество, не FPS", "Максимальное качество текстур под любым углом")
+    "качество вместо FPS", "Максимальное качество текстур под любым углом")
 _RULES["3D_AntiAliasing"] = _make_quality_rule(
-    "качество, −FPS", "Аппаратное сглаживание режет FPS сильнее всего")
+    "качество вместо FPS, но берёт ресурсы видеокарты", "Аппаратное сглаживание режет FPS сильнее всего")
 _RULES["3D_ShaderCache"] = _make_quality_rule(
-    "0% на стабильный FPS", "Убирает подгрузку шейдеров в первые секунды")
+    "на стабильный FPS", "Убирает подгрузку шейдеров в первые секунды")
 _RULES["3D_Overlay"] = _make_quality_rule(
-    "0% FPS", "Встроенный оверлей NVIDIA слегка снижает FPS")
+    "не измерялось", "Встроенный оверлей NVIDIA слегка снижает FPS")
 _RULES["3D_OpenGLRendering"] = _make_quality_rule(
-    "0% FPS", "Режим OpenGL. Авто обычно правильный")
+    "не измерялось", "Режим OpenGL. Авто обычно правильный")
 
 
 def _r_vsync(hw_, spec):
@@ -1270,7 +1274,7 @@ def _r_threaded_opt(hw_, spec):
     if early:
         return early
     return ("ok", "Авто — драйвер подстраивается сам. Это правильный режим",
-            "0% FPS, но правильная настройка")
+            "на FPS не влияет, но правильная настройка")
 
 
 _RULES["3D_ThreadedOptimization"] = _r_threaded_opt
@@ -1283,7 +1287,7 @@ def _r_preemption(hw_, spec):
     return ("limited",
             "На современных картах лучше оставить включённым. "
             "Выключение иногда даёт +1–2% в старых играх",
-            "+0–2% FPS")
+            "не измерялось")
 
 
 _RULES["EnablePreemption"] = _r_preemption
@@ -1317,7 +1321,7 @@ for _key, _why in {
 
 def _r_telemetry_svc(hw_, spec):
     return ("ok", "Службы телеметрии Microsoft. Про приватность",
-            "0–1% FPS")
+            "не измерялось")
 
 
 _RULES["telemetry"] = _r_telemetry_svc
@@ -1325,7 +1329,7 @@ _RULES["telemetry"] = _r_telemetry_svc
 
 def _r_junk_svc(hw_, spec):
     return ("ok", "Мусорные службы Windows. Меньше фоновой активности",
-            "0–1% FPS")
+            "не измерялось")
 
 
 _RULES["junk"] = _r_junk_svc
@@ -1333,7 +1337,7 @@ _RULES["junk"] = _r_junk_svc
 
 def _r_xbox(hw_, spec):
     return ("ok", "Убирает Xbox-службы. Не нужно для обычных игр",
-            "0–1% FPS")
+            "не измерялось")
 
 
 _RULES["xbox"] = _r_xbox
@@ -1341,7 +1345,7 @@ _RULES["xbox"] = _r_xbox
 
 def _r_print(hw_, spec):
     return ("ok", "Отключает службу печати и уведомления о принтерах",
-            "0–1% FPS")
+            "не измерялось")
 
 
 _RULES["print"] = _r_print
@@ -1399,7 +1403,7 @@ for _key, _why in {
 
 def _r_bufferbloat(hw_, spec):
     return ("ok", "Убирает лаг, когда кто-то качает файл в той же сети",
-            "0% FPS, меньше лага")
+            "на FPS не влияет, меньше лага")
 
 
 _RULES["bufferbloat_off"] = _r_bufferbloat
@@ -1428,7 +1432,7 @@ def _r_readyboot(hw_, spec):
         return ("limited",
                 "ReadyBoot ускоряет не загрузку, а откат неудачных "
                 "обновлений. На SSD заметного выигрыша нет",
-                "0% FPS")
+                "не измерялось")
     if ssd is False:
         return ("ok",
                 "Помогает загрузке на HDD и ускоряет откат "
@@ -1436,7 +1440,7 @@ def _r_readyboot(hw_, spec):
     return ("limited",
             "Ускоряет откат обновлений. Загрузку не ускоряет. "
             "Тип накопителя определить не удалось",
-            "0% FPS")
+            "не измерялось")
 
 
 _RULES["readyboot"] = _r_readyboot
@@ -1468,12 +1472,12 @@ def _r_hibernate(hw_, spec):
                 f"Освободит примерно {free_gb} ГБ на диске — это "
                 f"около 40% от {ram_gb} ГБ оперативной памяти. "
                 "При этом быстрый запуск Windows работать перестанет",
-                "0% FPS")
+                "не измерялось")
     return ("ok",
             "Освобождает место на диске, но быстрый запуск Windows "
             "перестанет работать. Точную цифру посчитать не удалось: "
             "объём памяти не прочитан",
-            "0% FPS")
+            "не измерялось")
 
 
 _RULES["hibernate"] = _r_hibernate
@@ -1493,7 +1497,7 @@ _RULES["usb_suspend"] = _r_usb_suspend
 
 def _r_crash_dump(hw_, spec):
     return ("ok", "Отключает запись аварийных дампов. Экономит место",
-            "0% FPS")
+            "не измерялось")
 
 
 _RULES["crash_dump"] = _r_crash_dump
@@ -1502,7 +1506,7 @@ _RULES["crash_dump"] = _r_crash_dump
 def _r_lanman(hw_, spec):
     return ("limited",
             "Отключает старые сетевые протоколы. Нужны только для старых сетей",
-            "0% FPS")
+            "не измерялось")
 
 
 _RULES["lanman"] = _r_lanman
@@ -1511,7 +1515,7 @@ _RULES["lanman"] = _r_lanman
 def _r_unload_dll(hw_, spec):
     return ("limited",
             "Разгружает DLL из памяти. Может замедлить запуск программ",
-            "0% FPS")
+            "не измерялось")
 
 
 _RULES["unload_dll"] = _r_unload_dll
@@ -1519,7 +1523,7 @@ _RULES["unload_dll"] = _r_unload_dll
 
 def _r_autorun(hw_, spec):
     return ("risky", "Отключает автозапуск с USB и CD. Удобно и безопасно",
-            "0% FPS")
+            "не измерялось")
 
 
 _RULES["autorun"] = _r_autorun
@@ -1527,7 +1531,7 @@ _RULES["autorun"] = _r_autorun
 
 def _r_delivery_opt(hw_, spec):
     return ("ok", "Отключает оптимизацию доставки обновлений",
-            "0% FPS, экономит трафик")
+            "на FPS не влияет, экономит трафик")
 
 
 _RULES["delivery_opt"] = _r_delivery_opt
@@ -1552,7 +1556,7 @@ def _r_power_suspend(hw_, spec):
     if early:
         return ("blocked", "На ноутбуке сильно сократит автономность", "")
     return ("ok", "Отключает энергосбережение — максимум производительности",
-            "0–1% FPS")
+            "не измерялось")
 
 
 _RULES["power_throttling"] = _r_power_suspend
