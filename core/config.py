@@ -50,10 +50,15 @@ DEFAULT_SETTINGS = {
     "compact_mode": True,
     "star_background": False,
     "sounds": False,
-    "city": "Москва",
-    "show_weather": False,
+    # ⚠ Отсюда убраны city, show_weather и show_currency.
+    # Модули core/weather.py и core/currency.py нигде не
+    # вызывались — поиск по всему проекту давал только сами эти
+    # файлы и эти три строки. То есть переключателей в интерфейсе
+    # не было: настройку нельзя было включить, а код не работал.
+    # Модули удалены.
+    #
+    # show_system оставлен: он читается в ui/main_window.py.
     "show_system": True,
-    "show_currency": False,
 }
 
 
