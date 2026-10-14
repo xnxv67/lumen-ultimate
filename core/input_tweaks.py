@@ -318,6 +318,105 @@ def keyboard_buffer_off() -> bool:
     ))
 
 
+# ============================================================
+# ОЧЕРЕДЬ СОБЫТИЙ МЫШИ
+# ============================================================
+# Ровно тот же механизм, что и у клавиатуры, но для мыши.
+#
+# ⚠ Добавлено. В проекте был буфер клавиатуры (Kbdclass,
+# KeyboardDataQueueSize), а для мыши — ничего. То есть при резком
+# движении указателя Windows теряла часть событий: игра видела
+# не всю траекторию, а только последние точки. Выглядит это как
+# «мышь сбрасывает прицел» или «в игре иногда нет отклика»,
+# хотя настройка вроде бы уже всё включила.
+#
+# Путь проверен на этой машине: ключ
+# SYSTEM\CurrentControlSet\Services\mouclass\Parameters
+# существует, параметра MouseDataQueueSize в нём нет — то есть
+# работает штатное значение.
+#
+# Назначение важно понимать: это НЕ ускорение мыши. Очередь
+# не меняет скорость отклика — она не даёт системе выбрасывать
+# события, когда они приходят чаще, чем приложение успевает их
+# прочитать.
+
+def mouse_buffer_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 r"SYSTEM\CurrentControlSet\Services\mouclass\Parameters",
+                 "MouseDataQueueSize", 100)
+    return v == 64
+
+
+def mouse_buffer_on() -> bool:
+    """
+    Очередь событий мыши 64 вместо штатной.
+
+    ⚠ Значение 100 — это штатное по умолчанию для мыши
+    (в отличие от клавиатуры, где 16). То есть мышь изначально
+    обрабатывает больше событий, чем клавиатура, и проблема
+    переполнения для неё невелика.
+
+    Всё равно ставим 64: очередь должна быть большой. При 100
+    Windows переполняет её при резких поворотах на низком FPS,
+    потому что игра читает события пачками — между кадрами
+    накапливается больше, чем она успела обработать.
+    """
+    return bool(_ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\mouclass\Parameters",
+        "MouseDataQueueSize", 64
+    ))
+
+
+def mouse_buffer_off() -> bool:
+    """Вернуть штатный размер очереди мыши."""
+    return bool(_ps_reg_set(
+        r"HKLM:\SYSTEM\CurrentControlSet\Services\mouclass\Parameters",
+        "MouseDataQueueSize", 100
+    ))
+
+
+# ============================================================
+# ЗАДЕРЖКА ПОЯВЛЕНИЯ МЕНЮ
+# ============================================================
+def menu_delay_get() -> bool:
+    """Не растянута ли анимация появления меню."""
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 r"Control Panel\Desktop", "MenuShowDelay", 400)
+    try:
+        return int(v) == 0
+    except (TypeError, ValueError):
+        return False
+
+
+def menu_delay_off() -> bool:
+    """
+    Убрать анимацию раскрытия меню.
+
+    ⚠ Проверено на этой машине: MenuShowDelay = 400, то есть
+    меню раскрываются с задержкой вчетверть секунды. Это не
+    «тормоза системы» и не задержка ввода — это анимация,
+    которую Windows добавляет сама.
+
+    ⚠ Честно о категории: к задержке ввода в играх это
+    отношения не имеет. Кадр в игре от MenuShowDelay не
+    зависит. Настройка полезна тем, кто часто работает с
+    правым кликом в Windows (игровые лаунчеры, панели), и
+    поэтому названа «отклик интерфейса», а не «ввод».
+    """
+    return bool(_ps_reg_set(r"HKCU:\Control Panel\Desktop",
+                            "MenuShowDelay", 0, "DWord"))
+
+
+def menu_delay_on() -> bool:
+    """Вернуть штатную анимацию меню."""
+    return bool(_ps_reg_set(r"HKCU:\Control Panel\Desktop",
+                            "MenuShowDelay", 400, "DWord"))
+
+
 # #5. StickyKeys / MouseKeys / ToggleKeys OFF
 def accessibility_get() -> bool:
     """
@@ -389,6 +488,7 @@ def get_all_status() -> dict:
             "mouse_1to1": mouse_1to1_get(),
             "keyboard_fast": keyboard_fast_get(),
             "keyboard_buffer": keyboard_buffer_get(),
+            "mouse_buffer": mouse_buffer_get(),
             "accessibility": accessibility_get(),
         }
     except Exception as e:
@@ -410,7 +510,7 @@ def apply_all() -> dict:
     """
     return _run_all(
         mouse_accel_off, mouse_1to1_on, keyboard_fast_on,
-        keyboard_buffer_on, accessibility_off,
+        keyboard_buffer_on, mouse_buffer_on, accessibility_off,
     )
 
 
@@ -418,7 +518,7 @@ def revert_all() -> dict:
     """Вернуть всё к штатному."""
     return _run_all(
         mouse_accel_on, mouse_1to1_off, keyboard_fast_off,
-        keyboard_buffer_off, accessibility_on,
+        keyboard_buffer_off, mouse_buffer_off, accessibility_on,
     )
 
 

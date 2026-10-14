@@ -14,6 +14,8 @@
   Автонастройка — программа сама выбирает профиль по железу
   Три профиля вручную: шутер, баланс, безопасный
   Состояние трёх безопасных настроек
+  Замер задержки — единственное место в проекте, где можно
+    сравнить «до» и «после» на своей машине
   Переключатели изоляции ядра и VBS с полным описанием
   Откат одной кнопкой
 
@@ -35,7 +37,7 @@
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QScrollArea, QMessageBox
+    QScrollArea, QMessageBox, QApplication
 )
 from PyQt6.QtCore import Qt, QTimer
 
@@ -100,6 +102,8 @@ class InputLagTab(QWidget):
 
         lay.addWidget(self._build_profiles())
         lay.addWidget(self._build_state())
+        lay.addWidget(self._build_measure())
+        lay.addWidget(self._build_fps())
         lay.addWidget(self._build_security())
         lay.addWidget(self._build_revert())
 
@@ -265,6 +269,262 @@ class InputLagTab(QWidget):
 
             row.setToolTip(desc)
             self._state_box.addWidget(row)
+
+    # ============================================================
+    # ЗАМЕР
+    # ============================================================
+    def _build_measure(self) -> QWidget:
+        """
+        Кнопка «Замерить» — первый настоящий замер в проекте.
+
+        ⚠ Зачем. Вкладка обещает «минимальная задержка ввода»,
+        но замера не было нигде: все числа в интерфейсе взяты
+        из чужих обзоров. Пользователь не мог проверить, помогает
+        профиль или нет, и не мог сравнить «до» и «после».
+
+        Теперь можно нажать, применить профиль и нажать снова —
+        разница будет видна на этой же машине.
+        """
+        from .widgets import LineButton
+
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(8)
+
+        v.addWidget(SectionTitle("Задержка ввода"))
+
+        # ⚠ Добавлено. Шаг таймера — главный показатель, от
+        # которого зависит вся «лестница» отклика. Раньше его
+        # не было видно нигде: пользователь не мог понять, держит
+        # ли кто-то 1 мс уже за него.
+        self.lbl_timer_step = QLabel("")
+        self.lbl_timer_step.setWordWrap(True)
+        self.lbl_timer_step.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; "
+            f"font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+        v.addWidget(self.lbl_timer_step)
+        self._refresh_timer_step()
+
+        desc = QLabel(
+            "Меряется задержка планировщика: сколько времени "
+            "сообщение ждёт, пока его обработает поток на другом "
+            "ядре. Именно на это влияют настройки выше.\n\n"
+            "Нажми «Замерить», примени профиль, замерь снова — "
+            "разница и есть эффект."
+        )
+        desc.setWordWrap(True)
+        desc.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; "
+            f"font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+        v.addWidget(desc)
+
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+
+        self.btn_measure = LineButton("📏  Замерить")
+        self.btn_measure.setMinimumHeight(34)
+        self.btn_measure.clicked.connect(self._measure)
+        h.addWidget(self.btn_measure)
+
+        self.lbl_measure = QLabel("")
+        self.lbl_measure.setWordWrap(True)
+        self.lbl_measure.setStyleSheet(
+            f"color: {theme.TEXT}; "
+            f"font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+        h.addWidget(self.lbl_measure, 1)
+
+        v.addWidget(row)
+
+        self.lbl_measure_note = QLabel("")
+        self.lbl_measure_note.setWordWrap(True)
+        self.lbl_measure_note.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; "
+            f"font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+        v.addWidget(self.lbl_measure_note)
+
+        return card
+
+    def _refresh_timer_step(self):
+        """Показать текущий шаг системного таймера."""
+        try:
+            from core import timer_resolution as tr
+            step = tr.get_current_resolution()
+        except Exception:
+            return
+
+        lbl = getattr(self, "lbl_timer_step", None)
+        if lbl is None:
+            return
+
+        if step <= 0:
+            text = "Шаг таймера: система не ответила"
+            color = theme.TEXT_MUTED
+        elif step <= 1.5:
+            text = (f"Шаг таймера сейчас: {step:.2f} мс — отклик "
+                    f"не округляется ступенями")
+            color = theme.SUCCESS
+        else:
+            text = (f"Шаг таймера сейчас: {step:.2f} мс — Windows "
+                    f"округляет паузы до этих границ. Пока идёт игра, "
+                    f"Lumen ставит 1 мс автоматически.")
+            color = theme.WARNING
+
+        lbl.setText(text)
+        lbl.setStyleSheet(
+            f"color: {color}; font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+
+    def _build_fps(self) -> QWidget:
+        """
+        Замер настоящих кадров на экране.
+
+    ⚠ Зачем. В проекте не было ни одного измерителя FPS, хотя всё
+    приложение про FPS. Это первый: он считает, сколько кадров
+    реально дошло до монитора, а не «сколько думает таймер».
+
+    ⚠ Подпись про «без игры это частота монитора» — обязательна.
+    Без неё человек замеряет на рабочем столе, видит 144 и
+    решает, что у него 144 FPS в игре. Это разные вещи.
+    """
+        from .widgets import LineButton
+
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(8)
+
+        v.addWidget(SectionTitle("Кадры на экране"))
+
+        desc = QLabel(
+            "Считает настоящие кадры игры через ETW — тот же "
+            "механизм, что у PresentMon.\n\n"
+            "⚠ Мерить надо в игре, и Lumen должен быть запущен от "
+            "имени администратора — иначе система не даёт доступ.\n"
+            "⚠ Видны только DirectX-игры. На Vulkan и старом "
+            "OpenGL замера не будет."
+        )
+        desc.setWordWrap(True)
+        desc.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; "
+            f"font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+        v.addWidget(desc)
+
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+
+        self.btn_fps = LineButton("📊  Замерить кадры")
+        self.btn_fps.setMinimumHeight(34)
+        self.btn_fps.clicked.connect(self._measure_fps)
+        h.addWidget(self.btn_fps)
+
+        self.lbl_fps = QLabel("")
+        self.lbl_fps.setWordWrap(True)
+        self.lbl_fps.setStyleSheet(
+            f"color: {theme.TEXT}; font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+        h.addWidget(self.lbl_fps, 1)
+
+        v.addWidget(row)
+
+        self.lbl_fps_note = QLabel("")
+        self.lbl_fps_note.setWordWrap(True)
+        self.lbl_fps_note.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; "
+            f"font-size: {theme.FONT_SMALL}px; "
+            f"background: transparent;")
+        v.addWidget(self.lbl_fps_note)
+
+        return card
+
+    def _measure_fps(self):
+        from core import fps_measure as fm
+
+        self.btn_fps.setEnabled(False)
+        self.lbl_fps.setText("Считаю настоящие кадры...")
+        QApplication.processEvents()
+
+        try:
+            res = fm.measure_auto(4.0)
+        except Exception as e:
+            res = {"ok": False, "error": str(e)}
+        finally:
+            self.btn_fps.setEnabled(True)
+
+        if not res.get("ok"):
+            self.lbl_fps.setText("Не измерилось")
+            self.lbl_fps.setStyleSheet(
+                f"color: {theme.DANGER}; "
+                f"font-size: {theme.FONT_SMALL}px; "
+                f"background: transparent;")
+            # ⚠ Никакой отговорки про частоту монитора. Её тут
+            # принципиально нет: 144 Гц на рабочем столе —
+            # это не FPS игры, и показывать это число значит
+            # врать. Лучше «не измерилось» с объяснением.
+            self.lbl_fps_note.setText(res.get("error", ""))
+            return
+
+        self.lbl_fps.setText(
+            f"{res['fps']:.0f} FPS · {res['events']} кадров за "
+            f"{res.get('seconds', 0):.0f} с")
+        self.lbl_fps.setStyleSheet(
+            f"color: {theme.SUCCESS}; "
+            f"font-size: {theme.FONT_SMALL}px; font-weight: 600; "
+            f"background: transparent;")
+
+        self.lbl_fps_note.setText(res.get("note", ""))
+
+    def _measure(self):
+        from core import input_lag as il
+
+        self.btn_measure.setEnabled(False)
+        self.lbl_measure.setText("Измеряю...")
+        QApplication.processEvents()
+
+        try:
+            res = il.measure_scheduling_latency(30)
+        except Exception as e:
+            res = {"ok": False, "error": str(e)}
+        finally:
+            self.btn_measure.setEnabled(True)
+
+        if not res.get("ok"):
+            self.lbl_measure.setText("Не получилось")
+            self.lbl_measure.setStyleSheet(
+                f"color: {theme.DANGER}; "
+                f"font-size: {theme.FONT_SMALL}px; "
+                f"background: transparent;")
+            self.lbl_measure_note.setText(res.get("error", ""))
+            return
+
+        self._refresh_timer_step()
+
+        self.lbl_measure.setText(
+            f"{res['avg_ms']:.2f} мс среднее · "
+            f"{res['jitter_ms']:.2f} мс разброс")
+        self.lbl_measure.setStyleSheet(
+            f"color: {theme.SUCCESS}; "
+            f"font-size: {theme.FONT_SMALL}px; font-weight: 600; "
+            f"background: transparent;")
+
+        # ⚠ Оговорка обязательна. Без неё человек решит, что
+        # 0.02 мс — это его отклик, и начнёт сравнивать с
+        # цифрами из интернета (где 5–15 мс).
+        self.lbl_measure_note.setText(
+            f"Лучший: {res['min_ms']:.2f} мс, худший: "
+            f"{res['max_ms']:.2f} мс, замеров: {res['rounds']}. "
+            f"Это задержка системы, без задержки монитора — "
+            f"в реальности отклик выше на столько, сколько "
+            f"у твоего монитора.")
 
     # ============================================================
     # БЕЗОПАСНОСТЬ

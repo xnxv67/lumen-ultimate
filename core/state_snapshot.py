@@ -107,6 +107,13 @@ TWEAK_TARGETS = {
     "keyboard_buffer": [
         ("HKLM", r"SYSTEM\CurrentControlSet\Services\Kbdclass\Parameters", "KeyboardDataQueueSize"),
     ],
+    # ⚠ Добавлено. Снимок был без очереди мыши: она появилась
+    # в проекте вместе с настройкой, а снимок состояния — нет.
+    # Из-за этого «Откатить всё» не возвращал MouseDataQueueSize,
+    # и настройка оставалась после отката.
+    "mouse_buffer": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\mouclass\Parameters", "MouseDataQueueSize"),
+    ],
     "accessibility": [
         ("HKCU", r"Control Panel\Accessibility\StickyKeys", "Flags"),
         ("HKCU", r"Control Panel\Accessibility\ToggleKeys", "Flags"),
@@ -890,6 +897,7 @@ def _read_toggle_state(tweak_id: str) -> str:
         checks += [
             ("keyboard_fast", it.keyboard_fast_get),
             ("keyboard_buffer", it.keyboard_buffer_get),
+            ("mouse_buffer", it.mouse_buffer_get),
             ("accessibility", it.accessibility_get),
         ]
     except Exception:

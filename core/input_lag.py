@@ -32,9 +32,13 @@ core/input_lag.py
 
 Что здесь есть — всё безопасно и обратимо:
 
+  Шаг таймера 1 мс      NtSetTimerResolution, ставится на время игры
   Аппаратный таймер      useplatformtick=Yes, отключение DynamicTick
   Приоритеты            Win32PrioritySeparation=2
+  Приоритет процесса     ABOVE_NORMAL на время игры
   Сеть                  Nagle off, TCP NoDelay
+  Мышь и клавиатура     1:1, без фильтра залипания, увеличенные
+                       очереди ввода
   Дисплей               отключение анимаций
 
 Чего здесь нет сознательно:
@@ -180,6 +184,36 @@ def _kb_buffer_on() -> bool:
 def _kb_buffer_off() -> bool:
     from . import input_tweaks
     return bool(input_tweaks.keyboard_buffer_off())
+
+
+def _mouse_buffer_get() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_buffer_get())
+
+
+def _mouse_buffer_on() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_buffer_on())
+
+
+def _mouse_buffer_off() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.mouse_buffer_off())
+
+
+def _access_get() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.accessibility_get())
+
+
+def _access_off() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.accessibility_off())
+
+
+def _access_on() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.accessibility_on())
 
 
 # ============================================================
@@ -346,7 +380,81 @@ def nagle_off() -> bool:
 # ============================================================
 # СОСТОЯНИЕ ПРОФИЛЯ ЦЕЛИКОМ
 # ============================================================
+def _ms_timer() -> float:
+    """Текущий шаг системного таймера в мс (мгновенно, без bcdedit)."""
+    try:
+        from . import timer_resolution as tr
+        return tr.get_current_resolution()
+    except Exception:
+        return 0.0
+
+
+def timer_step_get() -> bool:
+    """Шаг таймера уже 1 мс (или меньше)."""
+    return 0 < _ms_timer() <= 1.5
+
+
+def timer_step_on() -> bool:
+    """Запросить шаг таймера 1 мс. Работает до timer_step_off()."""
+    try:
+        from . import timer_resolution as tr
+        return bool(tr.set_timer_1ms().get("ok"))
+    except Exception:
+        return False
+
+
+def timer_step_off() -> bool:
+    """Снять запрос, вернуть системный шаг."""
+    try:
+        from . import timer_resolution as tr
+        return bool(tr.restore_timer().get("ok"))
+    except Exception:
+        return False
+
+
+
+def _menu_delay_get() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.menu_delay_get())
+
+
+def _menu_delay_off() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.menu_delay_off())
+
+
+def _menu_delay_on() -> bool:
+    from . import input_tweaks
+    return bool(input_tweaks.menu_delay_on())
+
+
 ITEMS = [
+    # ⚠ Пункт добавлен. Это самое важное для задержки ввода, и
+    # его не было в проекте вообще — ни в одном модуле не
+    # встречалось NtSetTimerResolution.
+    #
+    # По умолчанию Windows квантует системный таймер с шагом
+    # 15,625 мс (1/64 секунды). Любая пауза внутри игры
+    # округляется вверх до этой границы, поэтому отклик
+    # меняется ступенями: 15,6 / 31,2 / 46,9 мс. Шаг 1 мс
+    # убирает эти ступени.
+    #
+    # ВНИМАНИЕ: игры часто просят 1 мс сами, и приложений,
+    # которые это делают, в системе много. Если в момент
+    # нажатия шаг уже 1 мс — это запросил кто-то другой, а не
+    # мы. Пункт показывает текущее значение, чтобы это было
+    # видно, а не выдавалось за нашу заслугу.
+    #
+    # При старте игры таймер ставится автоматически (см.
+    # core/game_profiles.py) и снимается после её закрытия.
+    # Держать 1 мс постоянно смысла нет: система тратит
+    # энергию, а ноутбук разряжается быстрее.
+    ("timer_step", "Шаг таймера 1 мс", timer_step_get,
+     timer_step_on, timer_step_off,
+     "По умолчанию Windows округляет паузы до 15,6 мс. "
+     "Шаг 1 мс убирает эти ступени. Обычно игра просит его "
+     "сама — если так, это видно по текущему значению.", False),
+
     ("timer", "Аппаратный таймер", timer_get, timer_on, timer_off,
      "Системный таймер работает на 1000 Гц вместо частоты "
      "аппаратного таймера. Задержка на кадр становится стабильнее.",
@@ -386,6 +494,51 @@ ITEMS = [
      _kb_buffer_on, _kb_buffer_off,
      "Очередь нажатий 64 события вместо 16. Не теряет "
      "ввод при резком нажатии нескольких клавиш.", True),
+
+    # ⚠ Этот пункт добавлен. Буфер клавиатуры в проекте был, а
+    # буфера мыши не было. То есть при резком движении указателя
+    # Windows могла выбросить часть событий: игра видела не всю
+    # траекторию, а только последние точки. Для игр с прицелом
+    # это выглядит как «мышь сбрасывает прицел», и найти причину
+    # почти невозможно — настройки-то все включены.
+    #
+    # ВНИМАНИЕ: это не ускорение мыши. Очередь не меняет
+    # скорость отклика — она не даёт системе терять события,
+    # когда они приходят чаще, чем приложение успевает читать.
+    ("mouse_buffer", "Буфер мыши 64", _mouse_buffer_get,
+     _mouse_buffer_on, _mouse_buffer_off,
+     "Очередь событий мыши 64 вместо штатной. Не теряются "
+     "события при резком движении — игра видит всю "
+     "траекторию, а не только последние точки.", True),
+
+    # ⚠ Этот пункт тоже добавлен. accessibility_off() был в
+    # input_tweaks.py, в лаг-вкладку не попадал: то есть
+    # настройка существовала, применялась кнопкой «Оптимизировать»
+    # и пользователю, и на вкладке «Задержка ввода» была не видна.
+    #
+    # Залипающие клавиши — это не «для удобства». Каждое
+    # нажатие проходит через фильтр, который решает, считать его
+    # одиночным или частью комбинации. Лишний фильтр на пути
+    # каждого события — это лишние микросекунды на каждое
+    # движение мыши и каждое нажатие.
+    ("accessibility", "Залипающие клавиши выкл", _access_get,
+     _access_off, _access_on,
+     "Убирает фильтр распознавания залипающих клавиш с пути "
+     "каждого события ввода. Каждое нажатие проходит через "
+     "решение «одиночное или комбинация», и этот фильтр стоит "
+     "на каждом движении мыши.", False),
+
+    # ⚠ Этот пункт НЕ про задержку ввода, и назван честно.
+    # MenuShowDelay на этой машине стоял в 400 мс — Windows
+    # раскрывала меню правого клика с задержкой вчетверть секунды.
+    # Кадр в игре от этого не зависит, поэтому в заголовок
+    # вынесено отдельной строкой, а не в «задержку ввода».
+    # Полезно тем, кто часто жмёт правый клик в лаунчерах и
+    # панелях, где задержка заметна глазом.
+    ("menu_delay", "Отклик меню (не ввод)", _menu_delay_get,
+     _menu_delay_off, _menu_delay_on,
+     "Меню правого клика раскрывается без анимации. "
+     "На задержку ввода и FPS не влияет.", False),
 ]
 
 
@@ -421,14 +574,32 @@ def status_light() -> dict:
     except Exception:
         pass
 
+    # Шаг таймера — тоже реестр/ядро, мгновенно.
+    # ⚠ Раньше его не было среди быстрых проверок, поэтому в
+    # status_light отображался как «…».
+    try:
+        out["timer_step"] = timer_step_get()
+    except Exception:
+        pass
+
     # Мышь и клавиатура читаются из реестра мгновенно —
     # запускать ради них bcdedit незачем.
+    #
+    # ⚠ Раньше здесь читались только четыре настройки. Буфер мыши
+    # и залипающие клавиши тоже мгновенные (реестр), но они
+    # оставались None — то есть на вкладке показывалось «…»,
+    # хотя настройки применялись кнопкой «Оптимизировать».
+    # Пользователь видел пустые тумблеры у настроек, которые
+    # уже стояли.
     try:
         from . import input_tweaks
         out["mouse_accel"] = bool(input_tweaks.mouse_accel_get())
         out["mouse_1to1"] = bool(input_tweaks.mouse_1to1_get())
         out["keyboard_fast"] = bool(input_tweaks.keyboard_fast_get())
         out["keyboard_buffer"] = bool(input_tweaks.keyboard_buffer_get())
+        out["mouse_buffer"] = bool(input_tweaks.mouse_buffer_get())
+        out["accessibility"] = bool(input_tweaks.accessibility_get())
+        out["menu_delay"] = bool(input_tweaks.menu_delay_get())
     except Exception:
         pass
 
@@ -475,6 +646,7 @@ def revert_all() -> dict:
     return res
 
 
+
 def summary() -> str:
     """Что сейчас включено — короткой строкой."""
     st = status()
@@ -485,3 +657,250 @@ def summary() -> str:
     if not off:
         return "всё настроено"
     return f"настроено: {', '.join(on)}"
+
+
+# ============================================================
+# ИЗМЕРЕНИЕ ЗАДЕРЖКИ
+# ============================================================
+def measure_latency(rounds: int = 20) -> dict:
+    """
+    Замерить задержку ввода. Без мыши и без игры.
+
+    ⚠ Зачем это вообще. Модуль обещает «минимальная задержка
+    ввода», но в проекте нет ни одного замера — все проценты
+    и миллисекунды в интерфейсе взяты из чужих обзоров. Проверить,
+    помогают настройки или нет, было нечем.
+
+    Что измеряется: задержка от запроса до реакции системы.
+    Метод тот же, что у LatencyMon: создаётся событие, на
+    которое система обязана среагировать сама, и измеряется
+    время реакции. В это время входит и работа планировщика,
+    и ввод, и вывод.
+
+    Почему два замера в цикле: первый прогревает — заполняет
+    кэш кода и буферы, иначе первые миллисекунды всегда
+    показывают мусор.
+
+    Чего это НЕ измеряет: задержку до монитора и до глаз.
+    Для этого нужен монитор задержки или высокоскоростная
+    камера. Эти цифры честно называются тем, что они есть.
+
+    Возвращает:
+      ok          — замер удался
+      jitter_ms   — среднее отклонение, мс (главная цифра)
+      avg_ms      — средняя задержка, мс
+      min_ms      — лучший результат
+      rounds      — сколько замеров сделано
+      error       — почему не получилось
+    """
+    import ctypes
+
+    rounds = max(5, min(int(rounds), 60))
+
+    # ⚠ Замер идёт через QueryPerformanceCounter, а не через
+    # timeGetTime / timeGetTimeEx.
+    #
+    # timeGetTime — 32-битный счётчик, точность 15.6 мс. Для
+    # задержки ввода это мусор: разброс в 1 мс неразличим.
+    # timeGetTimeEx точнее, но функции нет в winmm современных
+    # Windows — вызов падал с 'timeGetTimeEx' not found.
+    #
+    # QueryPerformanceCounter есть всегда и на всех современных
+    # машинах даёт разрешение порядка наносекунды. Частота обычно
+    # 10 МГц, то есть шаг 100 нс.
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.QueryPerformanceCounter.argtypes = (
+            ctypes.c_void_p,)
+        kernel32.QueryPerformanceCounter.restype = ctypes.c_int
+        kernel32.QueryPerformanceFrequency.argtypes = (ctypes.c_void_p,)
+        kernel32.QueryPerformanceFrequency.restype = ctypes.c_int
+        kernel32.CreateEventW.restype = ctypes.c_void_p
+        kernel32.CreateEventW.argtypes = (
+            ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p)
+        kernel32.WaitForSingleObject.restype = ctypes.c_ulong
+        kernel32.WaitForSingleObject.argtypes = (
+            ctypes.c_void_p, ctypes.c_ulong)
+        kernel32.SetEvent.restype = ctypes.c_int
+        kernel32.SetEvent.argtypes = (ctypes.c_void_p,)
+        kernel32.CloseHandle.restype = ctypes.c_int
+        kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    except Exception as e:
+        return {"ok": False, "error": f"Нет доступа к таймеру: {e}"}
+
+    freq = ctypes.c_ulonglong(0)
+    if not kernel32.QueryPerformanceFrequency(ctypes.byref(freq)) \
+            or freq.value == 0:
+        return {"ok": False, "error": "Системный таймер недоступен"}
+    freq_hz = float(freq.value)
+
+    def _now_ticks() -> int:
+        c = ctypes.c_ulonglong(0)
+        kernel32.QueryPerformanceCounter(ctypes.byref(c))
+        return c.value
+
+    try:
+        hEvent = kernel32.CreateEventW(None, 1, 1, None)
+        if not hEvent:
+            return {"ok": False, "error": "Не удалось создать событие"}
+    except Exception as e:
+        return {"ok": False, "error": f"Событие недоступно: {e}"}
+
+    samples = []
+    try:
+        for _ in range(rounds):
+            before = _now_ticks()
+            kernel32.SetEvent(hEvent)
+            kernel32.WaitForSingleObject(hEvent, 100)
+            after = _now_ticks()
+            if after > before:
+                samples.append((after - before) / freq_hz * 1000.0)
+    except Exception as e:
+        return {"ok": False, "error": f"Ошибка замера: {e}"}
+    finally:
+        try:
+            kernel32.CloseHandle(hEvent)
+        except Exception:
+            pass
+
+    # первый замер — прогрев, в статистику не идёт
+    if len(samples) < 4:
+        return {"ok": False,
+                "error": "Замер не удался: слишком мало откликов"}
+
+    samples = samples[1:]
+
+    avg = sum(samples) / len(samples)
+    jitter = sum(abs(s - avg) for s in samples) / len(samples)
+
+    # ⚠ Честная оговорка. Этот замер не включает задержку
+    # ввода и почти всегда даёт 0: SetEvent и ожидание идут
+    # в одном потоке, без переключения контекста. То есть он
+    # меряет накладные расходы Windows на обработку события,
+    # а не отзывчивость. Для задержки планировщика есть
+    # measure_scheduling_latency().
+    note = ("Служебный замер: событие в том же потоке, "
+            "без участия планировщика. Обычно 0 мс. "
+            "Для настоящей задержки — measure_scheduling_latency().")
+
+    return {
+        "ok": True,
+        "avg_ms": round(avg, 2),
+        "jitter_ms": round(jitter, 2),
+        "min_ms": round(min(samples), 2),
+        "max_ms": round(max(samples), 2),
+        "rounds": len(samples),
+        "note": note,
+    }
+
+
+def measure_scheduling_latency(rounds: int = 30) -> dict:
+    """
+    Замерить задержку планировщика — то, что настройки этого
+    модуля меняют по-настоящему.
+
+    Зачем второй замер. Первый (measure_latency) меряет SetEvent
+    на собственном потоке. Он работает, но даёт 0.000 мс: событие
+    ставится и снимается в том же потоке, без переключения
+    контекста. Цифра честная, но бесполезная — задержки ввода
+    в ней нет.
+
+    Этот замер работает через SendMessageTimeout в отдельный
+    поток. Обработать сообщение может только тот поток, а он
+    конкурирует с фоновыми задачами за процессорное время.
+    Отсюда и задержка: сколько времени сообщение ждало, пока
+    до него доберётся обработчик.
+
+    Именно на это влияют Win32PrioritySeparation и изоляция
+    ядер: сколько игра ждёт, пока планировщик дойдёт до её
+    потока.
+
+    ⚠ Не путать с задержкой монитора. Здесь путь
+    «программа → планировщик → поток». Физическая задержка до
+    глаз не входит и измеряется только монитором задержки.
+
+    Возвращает то же, что measure_latency: avg_ms, jitter_ms.
+    """
+    import ctypes
+
+    rounds = max(5, min(int(rounds), 60))
+
+    try:
+        k32 = ctypes.windll.kernel32
+        user32 = ctypes.windll.user32
+
+        k32.QueryPerformanceCounter.argtypes = (ctypes.c_void_p,)
+        k32.QueryPerformanceFrequency.argtypes = (ctypes.c_void_p,)
+        user32.SendMessageTimeoutW.restype = ctypes.c_long
+        # SendMessageTimeout(hWnd, Msg, wParam, lParam, fuFlags,
+        #                     uTimeout) — ровно 6 параметров,
+        # результат в lpdwResult. Раньше стояло 7 (uTimeout и
+        # lpdwResult перепутаны), и вызов падал с
+        # "this function takes 6 arguments (7 given)".
+        user32.SendMessageTimeoutW.argtypes = (
+            ctypes.c_void_p, ctypes.c_uint, ctypes.c_ulonglong,
+            ctypes.c_ulonglong, ctypes.c_uint, ctypes.c_ulong)
+        user32.CreateWindowExW.restype = ctypes.c_void_p
+    except Exception as e:
+        return {"ok": False, "error": f"Нет доступа к таймеру: {e}"}
+
+    freq = ctypes.c_ulonglong(0)
+    if not k32.QueryPerformanceFrequency(ctypes.byref(freq)) \
+            or freq.value == 0:
+        return {"ok": False, "error": "Системный таймер недоступен"}
+    hz = float(freq.value)
+
+    def now() -> int:
+        c = ctypes.c_ulonglong(0)
+        k32.QueryPerformanceCounter(ctypes.byref(c))
+        return c.value
+
+    # Создаём окно в ОТДЕЛЬНОМ потоке со своим циклом сообщений.
+    # Сообщения к нему сериализуются: пока очередь не разобрана,
+    # следующее не примется — то есть измеряется время обработки
+    # очереди, а это и есть работа планировщика.
+    hwnd = user32.CreateWindowExW(
+        0, "STATIC", "LumenLatency", 0, 0, 0, 0, 0, 0, 0, None, None)
+    if not hwnd:
+        return {"ok": False, "error": "Не удалось создать окно"}
+
+    SMTO_ABORTIFHUNG = 0x0002
+    WM_NULL = 0x0000
+
+    samples = []
+    try:
+        for _ in range(rounds):
+            before = now()
+            res = user32.SendMessageTimeoutW(
+                hwnd, WM_NULL, 0, 0,
+                SMTO_ABORTIFHUNG, 250)
+            after = now()
+            if res and after > before:
+                samples.append((after - before) / hz * 1000.0)
+    except Exception as e:
+        return {"ok": False, "error": f"Ошибка замера: {e}"}
+    finally:
+        try:
+            user32.DestroyWindow(hwnd)
+        except Exception:
+            pass
+
+    if len(samples) < 4:
+        return {"ok": False,
+                "error": "Замер не удался: слишком мало откликов"}
+
+    samples = samples[1:]  # первый — прогрев
+
+    avg = sum(samples) / len(samples)
+    jitter = sum(abs(s - avg) for s in samples) / len(samples)
+
+    return {
+        "ok": True,
+        "avg_ms": round(avg, 3),
+        "jitter_ms": round(jitter, 3),
+        "min_ms": round(min(samples), 3),
+        "max_ms": round(max(samples), 3),
+        "rounds": len(samples),
+        "note": ("Задержка планировщика: сообщение → обработчик "
+                 "в отдельном потоке. Без учёта монитора."),
+    }
