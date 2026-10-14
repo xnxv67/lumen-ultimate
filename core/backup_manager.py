@@ -6,6 +6,7 @@
 """
 
 import json
+import re
 import subprocess  # noqa
 from . import shell
 from pathlib import Path
@@ -80,15 +81,37 @@ def _read_registry_snapshot() -> dict:
 
 
 def _read_power_plan() -> str:
-    """Возвращает GUID активного плана питания."""
+    """Возвращает GUID активного плана питания.
+
+    ⚠ Раньше здесь стояло `if "GUID:" in out` и разбор по
+    подстроке. На русской Windows команда печатает:
+
+        GUID беҐ¬л ЇЁвА­Їп: 34330dc6-a4d8-479e-8054-f5b8b2cbaf29
+
+    То есть двоеточие после «GUID» есть, но между ними стоит
+    слово «Активная схема», а не пустота. Условие `"GUID:" in out`
+    не срабатывало, функция возвращала пустую строку, и поле
+    power_plan в каждой точке было пустым.
+
+    Итог: план питания не записывался и при восстановлении из
+    точки не возвращался. На этой машине активна «Сбалансированная»
+    (34330dc6-...), и она оставалась такой всегда — но если
+    человек переключил схему, бэкап этого не помнил.
+
+    Теперь GUID вытаскивается регулярным выражением, которому
+    безразличен язык вывода.
+    """
     try:
         r = shell.run("powercfg /getactivescheme",
-                           shell=True, capture_output=True,
-                           text=True, timeout=5)
+                      shell=True, capture_output=True,
+                      text=True, timeout=5)
         out = r.stdout or ""
-        if "GUID:" in out:
-            guid = out.split("GUID:")[1].strip().split()[0]
-            return guid
+        # GUID в любом случае: и в подписи, и после неё
+        m = re.search(
+            r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
+            r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", out)
+        if m:
+            return m.group(1)
     except Exception:
         pass
     return ""
@@ -100,6 +123,11 @@ def _collect_snapshot() -> dict:
         "timestamp": datetime.now().isoformat(),
         "windows_version": _get_win_version(),
         "registry": _read_registry_snapshot(),
+        # ⚠ Добавлено. Приложение отключает 77 служб, и их тип
+        # запуска записывался только начиная с этого коммита.
+        # Раньше снимок состоял из 14 ключей реестра и обещал
+        # откат, который не мог вернуть службы.
+        "services": _read_services_snapshot(),
         "power_plan": _read_power_plan(),
         "processes": _read_processes_snapshot(),
     }
@@ -121,6 +149,126 @@ def _read_processes_snapshot() -> list:
         return sorted(names)
     except Exception:
         return []
+
+
+# Типы запуска служб в реестре. 2 — авто, 3 — вручную,
+# 4 — отключена.
+_SVC_DISABLED = 4
+
+
+def _all_service_names() -> list:
+    """
+    Все службы, которые приложение умеет отключать.
+
+    Берётся из service_tweaks, а не пишется здесь списком: там
+    эти списки уже есть, и если добавить службу туда, снимок
+    подхватит её сам. Дублировать 77 имён в двух местах — значит
+    через месяц забыть про одно из них.
+    """
+    try:
+        from . import service_tweaks
+    except Exception:
+        return []
+
+    names = set()
+    for attr in dir(service_tweaks):
+        if not attr.endswith("_SERVICES"):
+            continue
+        value = getattr(service_tweaks, attr)
+        if isinstance(value, (list, tuple, set)):
+            for item in value:
+                # там встречаются пары (имя, описание)
+                if isinstance(item, (list, tuple)):
+                    if item and isinstance(item[0], str):
+                        names.add(item[0])
+                elif isinstance(item, str):
+                    names.add(item)
+    return sorted(names)
+
+
+def _read_services_snapshot() -> dict:
+    """
+    Тип запуска каждой службы ДО изменения.
+
+    ⚠ Зачем. Снимок брал 14 ключей реестра, в основном из HKCU,
+    а приложение при «Оптимизировать» отключает 77 служб через
+    sc.exe. Ни одна из них в снимке не была.
+
+    Итог: кнопка «Откатить всё» работала — там другой путь, через
+    revert_all() модулей. Но восстановление ИЗ ФАЙЛА бэкапа эти
+    службы не возвращало. То есть бэкап обещал откат там, где его
+    не было, и человек узнавал об этом через месяц, когда уже
+    не помнил, что нажимал.
+
+    ⚠ Почему через реестр, а не «sc qc». У каждой службы был бы
+    отдельный запуск процесса: 77 запусков на каждое создание
+    точки. Именно из-за такого окно открывалось 7 секунд — там
+    же стояло 15 вызовов sc.exe и около 50 запусков PowerShell.
+    Тип запуска лежит в ветке самой службы и читается без
+    процессов вообще.
+
+    Возвращает {имя_службы: тип_запуска}. Службы, которых нет на
+    этой системе, пропускаются.
+    """
+    result = {}
+    try:
+        import winreg
+    except Exception:
+        return result
+
+    base = r"SYSTEM\CurrentControlSet\Services"
+    for name in _all_service_names():
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                base + "\\" + name) as key:
+                start, _ = winreg.QueryValueEx(key, "Start")
+                result[name] = int(start)
+        except FileNotFoundError:
+            # службы нет на этой системе (например, Fax на
+            # сборке без факса) — записывать нечего
+            continue
+        except OSError:
+            continue
+        except Exception:
+            continue
+
+    return result
+
+
+def _restore_services(snapshot: dict) -> list:
+    """
+    Вернуть службам те типы запуска, что были в снимке.
+
+    Службы, которых в снимке нет, не трогаем: это значит, что их
+    не существовало на момент снимка, и «восстанавливать» их
+    незачем.
+    """
+    errors = []
+    if not snapshot:
+        return errors
+
+    try:
+        import winreg
+    except Exception as e:
+        return [f"winreg недоступен: {e}"]
+
+    base = r"SYSTEM\CurrentControlSet\Services"
+
+    for name, start in snapshot.items():
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                base + "\\" + name, 0,
+                                winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "Start", 0, winreg.REG_DWORD,
+                                  int(start))
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            errors.append(f"{name}: {e}")
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+
+    return errors
 
 
 def create_original() -> bool:
@@ -269,6 +417,19 @@ def restore(filename: str) -> tuple[bool, str]:
                 errors.append(f"{key_path}: {e}")
     except ImportError:
         errors.append("winreg недоступен")
+
+    # ⚠ Добавлено. Службы в снимке появились недавно, поэтому в
+    # старых бэкапах этого поля нет — и там та же картина, что
+    # была раньше: откат служб из файла не работает. Это
+    # говорится прямо, а не молча пропускается.
+    services = data.get("services")
+    if services:
+        errors.extend(_restore_services(services))
+    else:
+        errors.append(
+            "Службы: в этом бэкапе их нет (снимок создан до "
+            "этого изменения). Их вернуть нечем — откати вручную "
+            "или создай точку заново")
 
     # Восстанавливаем план питания
     plan = data.get("power_plan", "")
