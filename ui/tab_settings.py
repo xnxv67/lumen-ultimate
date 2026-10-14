@@ -295,6 +295,33 @@ class SettingsTab(QWidget):
         row_autostart.add_control(self.sw_autostart)
         lay.addWidget(row_autostart)
 
+        # ⚠ Добавлено. core_isolation.on_game_started() existed с
+        # самого начала, но тумблера не было нигде, и ключ
+        # game_core_isolation читался только как False по умолчанию.
+        # То есть изоляция не могла включиться ни через что —
+        # ровно то, о чём сообщил пользователь («ядро 0 не
+        # работает»). Модуль при этом отлаженный, с откатом и
+        # проверкой доступа: он просто был недостижим.
+        row_isolation = SettingRow(
+            "🎯", "Изоляция ядер для игры",
+            "Пока игра запущена, фоновые задачи (браузер, Discord, "
+            "индексер) уводятся на другие ядра. Влияет на 1% Low. "
+            "По умолчанию выключено")
+        self.sw_isolation = ToggleSwitch(checked=False)
+        self.sw_isolation.toggled.connect(self._on_isolation_toggle)
+        row_isolation.add_control(self.sw_isolation)
+        lay.addWidget(row_isolation)
+
+        self.lbl_isolation = QLabel("")
+        self.lbl_isolation.setWordWrap(True)
+        self.lbl_isolation.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: {theme.FONT_SMALL}px;
+            background: transparent;
+            padding: 2px 0 6px 28px;
+        """)
+        lay.addWidget(self.lbl_isolation)
+
         # ============================================================
         # БЕЗОПАСНОСТЬ
         # ============================================================
@@ -365,7 +392,83 @@ class SettingsTab(QWidget):
             self.sw_guard.setChecked(settings.get("auto_rollback", True))
             self.sw_guard.blockSignals(False)
 
+        if hasattr(self, "sw_isolation"):
+            try:
+                from core import game_profiles as _gp
+                enabled = _gp.game_isolation_enabled()
+            except Exception:
+                enabled = False
+            self.sw_isolation.blockSignals(True)
+            self.sw_isolation.setChecked(enabled)
+            self.sw_isolation.blockSignals(False)
+            self._refresh_isolation_info()
+
         self._refresh_bypass_status()
+
+    def _refresh_isolation_info(self):
+        """
+        Что изоляция сделает на этой машине.
+
+        ⚠ Зачем: включение тумблера на двухъядерном ноутбуке
+        уводило бы фоновые процессы на одно ядро и замедляло
+        систему сильнее, чем до изоляции. Теперь такая машина
+        сообщает об этом до включения, а тумблер блокируется.
+        """
+        try:
+            from core import core_isolation as iso
+        except Exception as e:
+            self.lbl_isolation.setText(f"Модуль изоляции недоступен: {e}")
+            return
+
+        can, why = iso.can_isolate()
+        plan = iso.describe_plan()
+        n = plan["logical"]
+
+        if not can:
+            self.lbl_isolation.setText(f"⛔  На этом компьютере недоступно: {why}")
+            self.lbl_isolation.setStyleSheet(f"""
+                color: {theme.DANGER};
+                font-size: {theme.FONT_SMALL}px;
+                background: transparent;
+                padding: 2px 0 6px 28px;
+            """)
+            self.sw_isolation.setEnabled(False)
+            return
+
+        self.sw_isolation.setEnabled(True)
+        reserved = plan["reserved_core"]
+        smt = ", SMT" if plan["has_smt"] else ""
+        bg_cores = bin(plan["background_mask"]).count("1")
+
+        # ⚠ Добавлено: показываем, СКОЛЬКО процессов будет
+        # затронуто. Человек включает тумблер и должен понимать,
+        # что сейчас у его браузера и Discord поменяется маска
+        # ядер — это ощутимая вещь, а не галочка в списке.
+        try:
+            from core import core_isolation as iso
+            bg = iso.find_background_processes(limit=12)
+            names = []
+            for pr in bg[:5]:
+                names.append(pr["label"])
+            who = (", ".join(names) + " и ещё"
+                   if len(bg) > 5 else ", ".join(names)) or "никого"
+            self.lbl_isolation.setText(
+                f"На этом компьютере: {n} ядер{smt}. "
+                f"Под игру заберутся ядра {reserved}, "
+                f"фоновым останется {bg_cores}.\n"
+                f"Пока идёт игра, уводятся: {who} ({len(bg)} процессов). "
+                f"Вне игры изоляция выключена.")
+        except Exception as e:
+            self.lbl_isolation.setText(
+                f"На этом компьютере: {n} ядер{smt}. "
+                f"Под игру заберутся ядра {reserved}, "
+                f"фоновым останется {bg_cores}.")
+        self.lbl_isolation.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: {theme.FONT_SMALL}px;
+            background: transparent;
+            padding: 2px 0 6px 28px;
+        """)
 
     # ============================================================
     # ОБХОД БЛОКИРОВОК
@@ -518,6 +621,43 @@ class SettingsTab(QWidget):
         settings["auto_rollback"] = state
         config.save_settings(settings)
         self.tray_changed.emit(state)
+
+    def _on_isolation_toggle(self, state: bool):
+        """
+        Включение/выключение изоляции ядер.
+
+        ⚠ Раньше обработчика не было вообще: ключ
+        game_core_isolation читался только по умолчанию как False.
+        Теперь состояние сохраняется, и монитор игровых профилей
+        начинает его видеть.
+
+        Если изоляция уже активна (пользователь выключил тумблер
+        во время игры) — сразу снимаем её, иначе ядра останутся
+        уведёнными до перезагрузки.
+        """
+        from core import game_profiles as _gp
+        from core import core_isolation as iso
+
+        _gp.set_game_isolation(bool(state))
+
+        if not state:
+            try:
+                if iso.is_isolated():
+                    res = iso.release()
+                    print(f"[settings] {res['msg']}")
+            except Exception as e:
+                print(f"[settings] снятие изоляции: {e}")
+
+        self._refresh_isolation_info()
+
+        if state:
+            can, why = iso.can_isolate()
+            if not can:
+                self.sw_isolation.blockSignals(True)
+                self.sw_isolation.setChecked(False)
+                self.sw_isolation.blockSignals(False)
+                _gp.set_game_isolation(False)
+                QMessageBox.warning(self, "Недоступно", why)
 
     def _on_autostart_toggle(self, state: bool):
         settings = config.load_settings()

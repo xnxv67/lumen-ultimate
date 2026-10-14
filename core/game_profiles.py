@@ -219,6 +219,39 @@ def apply_game_profile(game_id: str) -> dict:
         )
         applied.append("network_boost")
 
+    # ⚠ Добавлено. Самое важное для задержки ввода — шаг
+    # системного таймера и приоритет процесса — не делалось
+    # вообще. Ни в одном модуле проекта не было ни
+    # NtSetTimerResolution, ни SetPriorityClass.
+    #
+    # Что это даёт: по умолчанию Windows квантует таймер с шагом
+    # 15,625 мс, то есть любая пауза округляется вверх до
+    # границы 1/64 секунды. Отсюда «лестница» отклика. Таймер
+    # 1 мс убирает эти ступени. Приоритет ABOVE_NORMAL поднимает
+    # процесс над фоновыми приложениями, оставляя запас системе.
+    #
+    # Сделано именно здесь, а не в apply_all профилей Windows:
+    # таймер и приоритет процесса имеют смысл только пока идёт
+    # игра. Постоянно держать 1 мс значит тратить энергию впустую
+    # и разряжать ноутбук.
+    try:
+        from . import timer_resolution as _tr
+        res_t = _tr.apply_for_game(pids=_game_pids(game_id))
+        if res_t.get("timer", {}).get("ok"):
+            applied.append(
+                f"таймер {res_t['timer'].get('resolution_ms', 0):.2f} мс")
+        for _pid in res_t.get("boost", []):
+            applied.append(f"приоритет игры (pid {_pid})")
+        for _pid in res_t.get("ecoqos", []):
+            applied.append(f"экономичный режим снят (pid {_pid})")
+        for _pid in res_t.get("prio_boost", []):
+            applied.append(f"буст приоритета (pid {_pid})")
+        # ⚠ Сбой EcoQoS/буста — не повод писать «профиль не
+        # применён». На старых сборках Windows этих полей может
+        # не быть, и тогда это нормально. В failed их нет.
+    except Exception as e:
+        failed.append(f"таймер/приоритет: {e}")
+
     return {
         "ok": not failed,
         "game": game_id,
@@ -238,6 +271,19 @@ def revert_game_profile() -> dict:
     from . import nvidia_tweaks as nv
     if nv.has_nvidia():
         nv.perf_mode_off()
+
+    # ⚠ Добавлено. Таймер 1 мс и приоритет процесса ставятся при
+    # старте игры, значит обязаны сниматься при её закрытии. Без
+    # этого система осталась бы с мелким шагом таймера и
+    # повышенным приоритетом навсегда — то есть после одной
+    # игры компьютер вёл бы себя как «настроенный», даже когда
+    # игра давно закрыта.
+    try:
+        from . import timer_resolution as _tr
+        _tr.release_for_game()
+    except Exception as e:
+        print(f"[profiles] снятие таймера: {e}")
+
     reg.delete_value(r"HKLM:SOFTWARE\Policies\Microsoft\QoS", "DoNotUseNPS")
     # ⚠ Раньше здесь стояло `shell.run("powercfg /setactive
     # SCHEME_BALANCED", ...)` без проверки, а следом
@@ -270,6 +316,39 @@ def revert_game_profile() -> dict:
 # ============================================================
 # АВТОМАТИЧЕСКИЙ МОНИТОРИНГ
 # ============================================================
+def _game_pids(game_id: str) -> set:
+    """
+    pid'ы процессов игры.
+
+    ⚠ Добавлено. Изоляция ядер собирает список фоновых процессов
+    сама, по правилу «4+ потока — кандидат». Игра под это правило
+    попадает и первым делом теряет свои ядра — как раз те, ради
+    которых всё затевалось. Поэтому монитор передаёт pid'ы игры
+    явно, и они исключаются из списка.
+    """
+    pids = set()
+    game = GAMES.get(game_id)
+    if not game:
+        return pids
+
+    names = {n.lower() for n in game["procs"]}
+    if not names:
+        return pids
+
+    try:
+        import psutil
+        for p in psutil.process_iter(["pid", "name"]):
+            try:
+                n = (p.info.get("name") or "").lower()
+                if n in names:
+                    pids.add(p.info.get("pid"))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return pids
+
+
 def _running_procs() -> set:
     """Имена запущенных процессов (без .exe)."""
     names = set()
@@ -389,14 +468,23 @@ def _monitor_loop(interval: int = 5):
                         pass
                     print(f"[profiles] включён профиль: {GAMES[found]['label']}")
 
-                    # Ядро 0 уходит под игру, фоновые уводятся на 1..N.
+                    # Ядра игры изолируются от фоновых задач.
                     # Применяется ТОЛЬКО на время работы игры.
+                    #
+                    # ⚠ Раньше здесь стояло
+                    # isolation.isolate(apply_to_background=True)
+                    # без exclude_pids. Изоляция собирала фоновые
+                    # процессы по правилу «4+ потока — кандидат»,
+                    # и только что запущенная игра под это правило
+                    # попадала: она лишалась своих ядер первой.
                     try:
                         if game_isolation_enabled():
-                            res = isolation.isolate(apply_to_background=True)
+                            res = isolation.isolate(
+                                apply_to_background=True,
+                                exclude_pids=_game_pids(found))
                             print(f"[profiles] {res['msg']}")
                     except Exception as e:
-                        print(f"[profiles] изоляция ядра: {e}")
+                        print(f"[profiles] изоляция ядер: {e}")
 
                 # игра закрылась
                 elif not found and _current_game:
