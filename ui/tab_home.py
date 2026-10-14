@@ -1316,7 +1316,7 @@ class HomeTab(QWidget):
             self._prog_bar.setValue(3)
             self._prog_text.setText("Начинаю...")
 
-        done = {"win": 0, "fail": 0, "items": []}
+        done = {"win": 0, "fail": 0, "items": [], "skipped": 0}
 
         # ⚠ Шаги пронумерованы, чтобы полоса шла вперёд, а не прыгала.
         # Всего ожидается: Windows, видеокарта, лечение, замер.
@@ -1364,6 +1364,13 @@ class HomeTab(QWidget):
                     done["win"] = len(res.get("ok", []))
                     if res.get("errors"):
                         done["fail"] += len(res["errors"])
+                    # ⚠ Добавлено: пропущенные по совместимости не
+                    # прибавляются к успеху. Раньше они просто не
+                    # попадали ни в один счётчик, и «применено 8»
+                    # означало 8 шагов из 8, хотя часть настроек
+                    # намеренно не тронута.
+                    done["skipped"] = done.get("skipped", 0) + len(
+                        res.get("skipped_tweaks", []))
                 elif isinstance(res, list):
                     done["win"] = len(res)
                 else:
@@ -1537,6 +1544,12 @@ class HomeTab(QWidget):
         msg = f"✅ Готово.\n\n"
         msg += f"Windows: применено {done['win']}\n"
         msg += f"Видеокарта: {len(done['items'])} настроек\n"
+        if done.get("skipped"):
+            # ⚠ Добавлено. Настройки, пропущенные проверкой
+            # совместимости, раньше не попадали ни в один счётчик —
+            # и выглядело так, будто применено всё.
+            msg += (f"Пропущено (не подходит этому железу): "
+                    f"{done['skipped']}\n")
         if done["fail"]:
             msg += f"\n⚠️ Не получилось: {done['fail']}"
 
@@ -1604,6 +1617,7 @@ class HomeTab(QWidget):
             ok = len(result.get("ok", []))
             errs = result.get("errors", [])
             failed = result.get("failed_tweaks", [])
+            skipped = result.get("skipped_tweaks", [])
             if result.get("cancelled"):
                 msg = f"Остановлено.\n\nВыполнено до отмены: {ok}"
                 msg += "\n\nЧто уже применено — осталось. "
@@ -1613,6 +1627,26 @@ class HomeTab(QWidget):
                             f"{len(failed)}")
                 QMessageBox.information(
                     self, "Оптимизация остановлена", msg)
+                return
+
+            # ⚠ Пропущенные по совместимости — отдельно от ошибок.
+            # Раньше такой категории не было: всё, что не «OK»,
+            # попадало в failed, и «iopagelock пропущено — нужно
+            # 32 ГБ RAM» выглядело как сбой. Это не сбой: настройку
+            # не применяли, потому что проект считает её
+            # неподходящей для этого железа.
+            if skipped and not failed and not errs:
+                msg = (f"Готово.\n\nВыполнено: {ok}\n\n"
+                       f"Пропущено настроек, которые не подходят "
+                       f"этому железу: {len(skipped)}")
+                for module, tid, why in skipped[:10]:
+                    msg += f"\n  · {tid} — {why[:70]}"
+                if len(skipped) > 10:
+                    msg += f"\n  · …ещё {len(skipped) - 10}"
+                msg += "\n\nЭто не ошибка. Всё можно отменить кнопкой "
+                msg += "«Откатить всё»."
+                QMessageBox.information(
+                    self, "Оптимизация завершена", msg)
                 return
 
             # ⚠ Раньше здесь стояло только `Выполнено: {ok}` и
@@ -1630,6 +1664,9 @@ class HomeTab(QWidget):
                     msg += f"\n  · {module} / {tid}"
                 if len(failed) > 10:
                     msg += f"\n  · …ещё {len(failed) - 10}"
+                if skipped:
+                    msg += (f"\n\nОтдельно пропущено по совместимости: "
+                            f"{len(skipped)}")
                 msg += ("\n\nСкорее всего, программа запущена без "
                         "прав администратора.")
                 msg += ("\n\nПрименённое осталось: отменить можно "

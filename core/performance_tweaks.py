@@ -387,13 +387,36 @@ def get_all_status() -> dict:
         return {}
 
 
-def apply_all() -> dict:
+def apply_all(allow_warnings: bool = False) -> dict:
+    """
+    ⚠ Раньше каждая настройка применялась безусловно, минуя
+    compat.check_tweak. То есть профиль «Максимум» ставил:
+
+      • core_parking  — «Держит ядра 100% — троттлинг» на Zen 3+;
+      • msi_priority  — «без эффекта на новых GPU».
+
+    Обе пометки compat даёт для этого железа, и обе при этом
+    попадали в apply_all(), который звал profiles.apply_profile()
+    без всякой проверки. Теперь спрашиваем apply_gate.
+
+    allow_warnings=True — осознанно применить и рискованное.
+    Ставит профиль «Максимум». По умолчанию False, то есть
+    любой вызов, который не подтвердил риск, рискованное не трогает.
+    """
+    from . import compat
+
     result = {}
-    result["core_parking"] = _report(core_parking_off())
-    result["msi_priority"] = _report(msi_priority_on())
-    result["vrr"] = _report(vrr_on())
-    result["windowed_games"] = _report(windowed_games_on())
-    result["high_perf_gpu"] = _report(high_perf_gpu_on())
+
+    for tid, fn in (
+        ("core_parking", core_parking_off),
+        ("msi_priority", msi_priority_on),
+        ("vrr", vrr_on),
+        ("windowed_games", windowed_games_on),
+        ("high_perf_gpu", high_perf_gpu_on),
+    ):
+        reason = compat.apply_gate(tid, allow_warnings)
+        result[tid] = f"пропущено: {reason}" if reason else _report(fn())
+
     return result
 
 

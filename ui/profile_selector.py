@@ -180,13 +180,37 @@ class ProfileSelector(QWidget):
             ok = len(result.get("ok", []))
             errs = result.get("errors", [])
             fixed = result.get("bypass_fixed", [])
+            failed = result.get("failed_tweaks", [])
+            skipped = result.get("skipped_tweaks", [])
 
+            # ⚠ Раньше здесь было только три строки: «Применено
+            # модулей: N», «Ошибок: N», «Обход блокировок: N».
+            # Отчёт модуля выбрасывался целиком, поэтому при полном
+            # отказе в доступе к реестру сообщение всё равно гласило
+            # «Применено модулей: 10».
+            #
+            # Теперь показываем и то, что не применилось, и то, что
+            # пропущено по совместимости. Пропущенное — не ошибка:
+            # настройку не трогали, потому что проект сам считает её
+            # неподходящей для этого железа.
             msg = f"{p['label']}\n\nПрименено модулей: {ok}"
             if fixed:
-                msg += f"\n\n🛡  Обход блокировок: восстановлено {len(fixed)} параметров"
+                msg += (f"\n\n🛡  Обход блокировок: "
+                        f"восстановлено {len(fixed)} параметров")
+            if skipped:
+                msg += f"\n\n⏭  Пропущено (не подходит этому железу): {len(skipped)}"
+                for m, tid, why in skipped[:8]:
+                    msg += f"\n  • {tid} — {why[:70]}"
+            if failed:
+                msg += f"\n\n⚠  Не применилось: {len(failed)}"
+                for m, tid, why in failed[:8]:
+                    msg += f"\n  • {tid} — {why[:70]}"
+                if len(failed) > 8:
+                    msg += f"\n  …ещё {len(failed) - 8}"
             if errs:
-                msg += f"\n\n⚠  Ошибок: {len(errs)}"
-                msg += "\n" + "\n".join(f"  • {e[0]}: {e[1][:60]}" for e in errs[:5])
+                msg += f"\n\n❌  Ошибок модулей: {len(errs)}"
+                msg += "\n" + "\n".join(f"  • {e[0]}: {e[1][:60]}"
+                                        for e in errs[:5])
 
             QMessageBox.information(self, "Профиль применён", msg)
 

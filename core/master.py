@@ -13,6 +13,11 @@ from . import (
     backup_manager, compat, logger,
 )
 
+# Модули помечают настройку, пропущенную проверкой совместимости,
+# строкой "пропущено: <причина>". Тот же префикс в profiles.py
+# и safe_master.py — он и есть признак «не ошибка».
+SKIP_PREFIX = "пропущено: "
+
 
 MODULES = [
     ("Оптимизация", game_booster),
@@ -173,6 +178,32 @@ def get_applicable_tweaks(allow_warnings: bool = False) -> dict:
     return result
 
 
+def _apply_module(module, allow_warnings: bool):
+    """
+    Вызвать apply_all(), передав allow_warnings, если модуль его ждёт.
+
+    ⚠ Зачем: параметр allow_warnings у apply_all() РАНЬШЕ вообще
+    ни на что не влиял. Он был в сигнатуре, но тело функции его
+    игнорировало — проверки совместимости не было нигде. То есть
+    кнопка «применить всё» применяла в том числе то, что сам
+    проект помечает как вредное для этого железа.
+
+    Часть модулей параметр принимает, часть — нет, поэтому
+    смотрим сигнатуру. apply_all() без параметров просто зовём
+    как есть.
+    """
+    import inspect
+
+    try:
+        params = inspect.signature(module.apply_all).parameters
+    except (TypeError, ValueError):
+        return module.apply_all()
+
+    if "allow_warnings" in params:
+        return module.apply_all(allow_warnings=allow_warnings)
+    return module.apply_all()
+
+
 def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
     log = logger.get_logger()
     log.info("=" * 60)
@@ -201,6 +232,9 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
         # а мастер писал «OK» и увеличивал applied_count.
         "failed_tweaks": [],
         "partial": [],
+        # ⚠ Добавлено: настройки, пропущенные проверкой
+        # совместимости. Это не ошибка — их просто не применяли.
+        "skipped_tweaks": [],
     }
 
     total = len(MODULES)
@@ -209,7 +243,7 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
             progress_callback(name, i, total)
         try:
             log.info(f"[APPLY] {name}...")
-            report = module.apply_all()
+            report = _apply_module(module, allow_warnings)
 
             # разбираем честный отчёт модуля, если он его отдаёт
             #
@@ -223,6 +257,7 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
             # есть две неудачи молча терялись, и пользователю
             # показывалось полное применение.
             failed = []
+            skipped = []
             if isinstance(report, dict):
                 if isinstance(report.get("failed"), (list, tuple)):
                     # формат с явным списком неудачных
@@ -234,8 +269,24 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
                             failed.append((str(item), "Ошибка"))
                 else:
                     for tid, verdict in report.items():
-                        if isinstance(verdict, str) and verdict != "OK":
+                        if not isinstance(verdict, str) or verdict == "OK":
+                            continue
+                        # ⚠ Настройки, пропущенные проверкой
+                        # совместимости, идут в отдельный список.
+                        # Раньше такого статуса не было, и всё, что
+                        # не "OK", считалось ошибкой — то есть
+                        # «пропущено, потому что для этого железа не
+                        # подходит» было неотличимо от «не
+                        # применилось из-за отказа в доступе».
+                        if verdict.startswith(SKIP_PREFIX):
+                            skipped.append(
+                                (tid, verdict[len(SKIP_PREFIX):]))
+                        else:
                             failed.append((tid, verdict))
+
+            if skipped:
+                results["skipped_tweaks"].extend(
+                    (name, tid, why) for tid, why in skipped)
 
             if failed:
                 results["partial"].append((name, failed))

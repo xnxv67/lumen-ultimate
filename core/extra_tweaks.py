@@ -982,29 +982,48 @@ def get_all_status() -> dict:
         return {}
 
 
-def apply_all() -> dict:
+def apply_all(allow_warnings: bool = False) -> dict:
     """
     БЕЗОПАСНЫЙ набор для FREE.
     Не трогает: IPv6, Teredo, ECN, TCP timestamps, QoS, DNS,
     камеру, микрофон, autotuning.
+
+    ⚠ Раньше применялись все 16 безусловно, минуя compat.
+    На этой машине (Win11 28000, 24H2+25H2) compat даёт warning:
+
+      • widgets        — «Win11 24H2 защищает TaskbarDa (HKCU ACL)»,
+                         то есть твик просто не срабатывает;
+      • smb1           — «SMB1 удалён из Windows 11»;
+      • fullscreen_opt — «FSO OFF ломает DirectFlip на 24H2».
+
+    Из них smb1 и widgets — бесполезные, fullscreen_opt — вредный.
+    Теперь спрашиваем apply_gate.
     """
+    from . import compat
+
     result = {}
-    result["bing_search"] = _report(bing_search_off())
-    result["widgets"] = _report(widgets_off())
-    result["onedrive_explorer"] = _report(onedrive_explorer_off())
-    result["menu_delay"] = _report(menu_delay_off())
-    result["drag_full_windows"] = _report(drag_full_windows_off())
-    result["autorun"] = _report(autorun_off())
-    result["llmnr"] = _report(llmnr_off())
-    result["netbios"] = _report(netbios_off())
-    result["smb1"] = _report(smb1_off())
-    result["wpad"] = _report(wpad_off())
-    result["recall"] = _report(recall_off())
-    result["fullscreen_opt"] = _report(fullscreen_opt_off())
-    result["delivery_opt"] = _report(delivery_opt_off())
-    result["gamebar_tips"] = _report(gamebar_tips_off())
-    result["clipboard_sync"] = _report(clipboard_sync_off())
-    result["nearby_sharing"] = _report(nearby_sharing_off())
+
+    for tid, fn in (
+        ("bing_search", bing_search_off),
+        ("widgets", widgets_off),
+        ("onedrive_explorer", onedrive_explorer_off),
+        ("menu_delay", menu_delay_off),
+        ("drag_full_windows", drag_full_windows_off),
+        ("autorun", autorun_off),
+        ("llmnr", llmnr_off),
+        ("netbios", netbios_off),
+        ("smb1", smb1_off),
+        ("wpad", wpad_off),
+        ("recall", recall_off),
+        ("fullscreen_opt", fullscreen_opt_off),
+        ("delivery_opt", delivery_opt_off),
+        ("gamebar_tips", gamebar_tips_off),
+        ("clipboard_sync", clipboard_sync_off),
+        ("nearby_sharing", nearby_sharing_off),
+    ):
+        reason = compat.apply_gate(tid, allow_warnings)
+        result[tid] = f"пропущено: {reason}" if reason else _report(fn())
+
     return result
 
 

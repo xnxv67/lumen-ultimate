@@ -398,7 +398,20 @@ def apply_all() -> dict:
     result["wsearch"] = _report(wsearch_off())
     result["svchost"] = _report(svchost_on())
     result["unload_dll"] = _report(unload_dll_on())
-    result["crash_dump"] = _report(crash_dump_off())
+    # ⚠ Раньше здесь стоял _report(crash_dump_off()).
+    #
+    # Прошлый проход убрал твик из master.TWEAK_MODULE_MAP и из
+    # пресетов вкладки FPS — мол, он ставит CrashDumpEnabled = 0,
+    # после чего Windows перестаёт писать дампы и BSOD становится
+    # невозможно разобрать. Так и вышло: у пользователя пропал
+    # единственный KMODE_EXCEPTION_NOT_HANDLED.
+    #
+    # Но из apply_all() модуля строку убрать забыли. А apply_all()
+    # зовут profiles.apply_profile() (все три профиля) и
+    # master.apply_all() — то есть нажатие «Сбалансированный»
+    # или «Оптимизировать всё» снова гасило дампы. Правка в
+    # master.py и fps_profiles.py была безобидной: обе точки
+    # смотрели на этот список, а не на сам модуль.
     result["lanman"] = _report(lanman_on())
     return result
 
@@ -410,6 +423,9 @@ def revert_all() -> dict:
     result["wsearch"] = _report(wsearch_on())
     result["svchost"] = _report(svchost_off())
     result["unload_dll"] = _report(unload_dll_off())
+    # crash_dump_on() здесь остаётся намеренно: если дампы были
+    # выключены раньше (ручным тумблером, старой версией,
+    # чужим оптимизатором), откат должен их вернуть.
     result["crash_dump"] = _report(crash_dump_on())
     result["lanman"] = _report(lanman_off())
     return result

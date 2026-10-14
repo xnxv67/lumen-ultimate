@@ -412,7 +412,7 @@ def get_all_status() -> dict:
         return {}
 
 
-def apply_all() -> dict:
+def apply_all(allow_warnings: bool = False) -> dict:
     """
     Безопасный набор: только то, что реально помогает FPS.
 
@@ -424,10 +424,36 @@ def apply_all() -> dict:
     Убран намеренно: задача приложения — поднимать FPS, а не наоборот.
     Вернуть можно вручную через dpc_off(), но в безопасный набор
     он не входит.
+
+    ⚠ И ещё ошибка в имени. Отчёт писал ключ "power_plan", а
+    применял power_plan_ultimate() — то есть схему
+    «Максимальная производительность». Ключа "power_plan" в
+    TWEAK_MODULE_MAP нет вообще, поэтому проверка совместимости
+    для него молча давала «Подходит», и схема ставилась всем.
+
+    А compat для "ultimate" даёт warning: «Ultimate Plan греет
+    CPU на Zen 3+ / Intel 12+». То есть на Ryzen 5000/7000 и
+    Intel 12+ кнопка «Оптимизировать» ставила схему, которую
+    сам проект считает вредной для этого железа. На Zen 4 с
+    Boost схема держит CPU на 100% и упирается в троттлинг по
+    температуре — отсюда просадка кадров на длинных сценах.
+
+    Теперь ключ в отчёте — "ultimate", он проверяется, и на
+    современном CPU схема не ставится без явного согласия.
     """
+    from . import compat
+
     result = {}
-    result["power_plan"] = "OK" if power_plan_ultimate() else "Ошибка"
-    result["power_throttling"] = "Ошибка" if power_throttling_off() is False else "OK"
+
+    reason = compat.apply_gate("ultimate", allow_warnings)
+    if reason:
+        result["ultimate"] = f"пропущено: {reason}"
+    else:
+        result["ultimate"] = "OK" if power_plan_ultimate() else "Ошибка"
+
+    result["power_throttling"] = ("Ошибка"
+                                  if power_throttling_off() is False
+                                  else "OK")
     result["mmcss"] = "OK" if mmcss_on() else "Ошибка"
     return result
 

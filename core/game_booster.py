@@ -830,11 +830,25 @@ def get_all_status() -> dict:
 # ============================================================
 # ПРИМЕНИТЬ / ОТКАТ — БЕЗОПАСНЫЙ НАБОР
 # ============================================================
-def apply_all() -> dict:
+def apply_all(allow_warnings: bool = False) -> dict:
     """
     Только безопасное:
     НЕ трогаем MPO, Timer, PagingExec, LargeSystemCache.
+
+    ⚠ Добавлена проверка совместимости. Раньше iopagelock
+    применялся без спроса, хотя compat.check_tweak("iopagelock")
+    на этой машине даёт warning «Только для 16+ ГБ RAM (у тебя
+    15.4 ГБ)». То есть профиль «По умолчанию», который в описании
+    обещает «только проверенное», ставил настройку, которую сам
+    же проект считает неподходящей для этой памяти.
+
+    Функция iopagelock_on() внутри тоже проверяет RAM (и пропускает
+    при 32 ГБ), но это молчаливый False, а не «пропущено, потому
+    что так решила проверка совместимости». Теперь видно и почему.
     """
+    from . import compat
+    from . import safe_guard as guard
+
     result = {}
     invalidate_read_cache()   # статус изменится — старый кэш больше не верен
     result["gamebar"] = _report(gamebar_off())
@@ -847,7 +861,29 @@ def apply_all() -> dict:
     result["win32_priority"] = _report(win32_on())
     result["system_responsiveness"] = _report(sysresp_on())
     result["msi_mode"] = _report(msi_on())
-    result["iopagelock"] = _report(iopagelock_on())
+
+    # ⚠ Раньше стоял безусловный _report(iopagelock_on()).
+    # Функция iopagelock_on() внутри проверяет RAM и молча
+    # возвращает False при недостатке. Но этого мало.
+    #
+    # IoPageLockLimit в safe_master.BLOCKED — то есть безопасный
+    # набор не должен применять его НИКОГДА. Проверка совместимости
+    # даёт warning только при 16 ГБ и меньше, и на машине с
+    # 32 ГБ твик проходил и ставился. То есть «оптимизировать»
+    # делал ровно то, чего по собственному списку не делает.
+    #
+    # Настройка снимает ограничение на блокировку страниц
+    # памяти. Драйверам становится доступна вся физическая память
+    # под блокировку, и на машине, где что-то её требует, это
+    # кончается подкачкой и просадкой кадров.
+    #
+    # Ручным тумблером по-прежнему можно — это осознанный выбор
+    # человека, а не побочный эффект кнопки «Оптимизировать».
+    if guard.is_blocked("iopagelock") and not allow_warnings:
+        result["iopagelock"] = f"пропущено: {guard.reason('iopagelock')}"
+    else:
+        result["iopagelock"] = _report(iopagelock_on())
+
     killed = kill_junk_processes()
     result["kill_junk"] = f"закрыто {killed}"
     result["flush_dns"] = _report(flush_dns())

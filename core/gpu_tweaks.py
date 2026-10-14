@@ -428,13 +428,37 @@ def get_all_status() -> dict:
         return {}
 
 
-def apply_all() -> dict:
+def apply_all(allow_warnings: bool = False) -> dict:
+    """
+    ⚠ Раньше все пять применялись безусловно, минуя compat.
+
+    На этой машине (Zen 4, RTX 3060 Ti, 15.4 ГБ) compat даёт:
+
+      • thread_priority — «GPU Thread Priority душит систему»
+      • power_latency   — «EnablePreemption=0 — фризы на Zen 3+»
+      • hdcp_off        — «Конфликтует с драйвером»
+
+    Именно эти две настройки Power Latency и Thread Priority были
+    причиной падения PUBG с 200 до 140 кадров — их уже починили
+    в самих функциях, но пакетное применение всё равно не
+    спрашивало. Теперь спрашивает.
+
+    allow_warnings=True — применить осознанно (профиль «Максимум»).
+    """
+    from . import compat
+
     result = {}
-    result["shader_cache"] = _report(shader_cache_on())
-    result["thread_priority"] = _report(thread_priority_on())
-    result["power_latency"] = _report(power_latency_on())
-    result["hdcp_off"] = _report(hdcp_off())
-    result["scaling_off"] = _report(scaling_off())
+
+    for tid, fn in (
+        ("shader_cache", shader_cache_on),
+        ("thread_priority", thread_priority_on),
+        ("power_latency", power_latency_on),
+        ("hdcp_off", hdcp_off),
+        ("scaling_off", scaling_off),
+    ):
+        reason = compat.apply_gate(tid, allow_warnings)
+        result[tid] = f"пропущено: {reason}" if reason else _report(fn())
+
     return result
 
 
