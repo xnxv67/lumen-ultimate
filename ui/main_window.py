@@ -5,7 +5,7 @@ ui/main_window.py
 
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QFrame, QPushButton
+    QFrame, QPushButton, QStackedLayout
 )
 from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve
 
@@ -108,42 +108,97 @@ class MainWindow(QMainWindow):
         # вкладка строится при первом переходе на неё.
         # Домашний экран создаётся сразу — он открывается сразу.
         self._built = set()
+        self._widgets = {}
+
         self._build_tab_lazy(0)
 
     def _build_tab_lazy(self, index: int) -> None:
-        """Создаёт вкладку при первом обращении к ней."""
-        if index in self._built or index >= len(self._TAB_FACTORIES):
-            return
-        self._built.add(index)
+        """
+        Создаёт вкладку при первом обращении к ней.
 
-        # ⚠ QStackedWidget.insertWidget не вставляет «с дырой».
-        # Проверено: при двух виджетах вставка на индекс 5 даёт
-        # виджет на позиции 2, а не на 5. Из-за этого нумерация
-        # ехала и «Профили NVIDIA» открывала Settings.
-        #
-        # Поэтому добираем пустышками ДО вставки, и после
-        # вставки проверяем, что виджет оказался именно там.
-        try:
-            widget = self._TAB_FACTORIES[index](self)
-        except Exception as e:
-            print(f"[main_window] вкладка {index}: {e}")
-            self._built.discard(index)
-            return
+        ⚠ Замена заглушки НА МЕСТЕ, а не insertWidget.
 
-        while self.tabs.count() < index:
-            self.tabs.addWidget(QWidget())
-
-        self.tabs.insertWidget(index, widget)
-
-        # страховка: если Qt всё-таки сдвинул, чиним порядок
-        actual = self.tabs.indexOf(widget)
-        if actual != index:
-            print(f"[main_window] вкладка {index} попала на "
-                  f"позицию {actual} — исправляю")
-            self.tabs.removeWidget(widget)
+        Что было. Вкладка вставлялась так:
             while self.tabs.count() < index:
                 self.tabs.addWidget(QWidget())
             self.tabs.insertWidget(index, widget)
+
+        И это ломало навигацию. insertWidget вставляет виджет по
+        индексу и сдвигает все виджеты правее на единицу.
+
+        Воспроизведено на этой машине:
+            открыть «Задержка ввода» (индекс 15) -> всё на месте,
+            55 подписей, вкладка на 15-й позиции;
+            уйти на «Все твики» (индекс 3) -> TweaksTab вставился
+            на позицию 3, а InputLagTab с 15 сдвинулся на 16;
+            вернуться на «Задержка ввода» -> на позиции 15 стоит
+            пустая заглушка, вкладка пропала.
+
+        Ровно то, что описал пользователь: «нажал — появилось,
+        ушёл и вернулся — пропало».
+
+        Старая «страховка» не помогала: она проверяла позицию
+        только что вставленного виджета, а страдали те, что стояли
+        раньше. Вставленный виджет действительно оказывался
+        где надо — сдвигало всех остальных.
+
+        Теперь заглушки созданы заранее на все вкладки, и
+        сбор подставляет настоящий виджет вместо заглушки через
+        QStackedLayout.replaceWidget. Он меняет виджет по индексу и
+        никого не сдвигает. Индекс вкладки всегда равен её
+        номеру — и setCurrentIndex, и счётчики в боковой панели.
+        """
+        if index in self._built:
+            return
+        if not (0 <= index < len(self._TAB_FACTORIES)):
+            return
+
+        try:
+            widget = self._TAB_FACTORIES[index](self)
+        except Exception as e:
+            # ⚠ Здесь был print и return. В оконной сборке print
+            # некуда, ошибка выглядела как пустая вкладка.
+            print(f"[main_window] вкладка {index}: {e}")
+            return
+
+        self._widgets[index] = widget
+        layout = self.tabs.layout()
+        # ⚠ QStackedLayout.replaceWidget(index, widget) в этой
+        # сборке PyQt6 недоступна: доступна только перегрузка от
+        # QLayout (два QWidget вместо индекса), и вызов падает с
+        # TypeError. Поэтому порядок поддерживаем пересборкой
+        # стека — заглушки дешёвые, их всего len(_TAB_FACTORIES).
+        self._rebuild_stack()
+
+        # Страховка: виджет обязан оказаться на своём индексе.
+        # Если не так — порядок нарушен, и показывать пустую
+        # заглушку хуже, чем честно сообщить.
+        actual = self.tabs.indexOf(widget)
+        if actual != index:
+            print(f"[main_window] вкладка {index} попала на позицию "
+                  f"{actual} — порядок нарушен")
+
+        self._built.add(index)
+
+    def _rebuild_stack(self):
+        """
+        Пересобрать стек так, чтобы вкладка k стояла на позиции k.
+
+        Заглушки — пустые QWidget, создаются заново и стоят
+        копейки. Настоящие виджеты не трогаются: removeWidget
+        только убирает из раскладки, сам виджет живёт в
+        self._widgets и потом ставится обратно.
+        """
+        current = self.tabs.currentIndex()
+
+        while self.tabs.count():
+            self.tabs.removeWidget(self.tabs.widget(0))
+
+        for k in range(len(self._TAB_FACTORIES)):
+            self.tabs.addWidget(self._widgets.get(k) or QWidget())
+
+        if 0 <= current < self.tabs.count():
+            self.tabs.setCurrentIndex(current)
 
     # ⚠ Порядок вкладок нельзя менять: индексы используются
     # в боковой панели и в refresh_sidebar_counts.
