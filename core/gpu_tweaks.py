@@ -115,7 +115,84 @@ def _reg_get(hive, path: str, name: str, default=None):
         return default
 
 
-def _get_gpu_class_keys() -> list:
+def _gpu_subkey_desc(subkey: str) -> str:
+    """Описание адаптера по его подключу в классе видео."""
+    base = (r"SYSTEM\CurrentControlSet\Control\Class"
+            r"\{4d36e968-e325-11ce-bfc1-08002be10318}\%s")
+    for name in ("DriverDesc", "ProviderName", "MatchingDeviceId"):
+        v = _reg_get(winreg.HKEY_LOCAL_MACHINE, base % subkey, name, "")
+        if isinstance(v, str) and v.strip():
+            return v
+    return ""
+
+
+def _is_software_adapter(desc: str) -> bool:
+    """
+    Это не настоящая видеокарта.
+
+    ⚠ Нужно, потому что класс {4d36e968...} перечисляет ВСЕ
+    адаптеры разом: дискретную карту, встроенную Intel и
+    «Microsoft Basic Display Adapter». Раньше брался keys[0] —
+    то есть первая попавшаяся, без разбора, что это за карта.
+    """
+    low = (desc or "").lower()
+    return ("microsoft" in low or "basic display" in low
+            or "remote display" in low or not low)
+
+
+# Приоритет адаптера: чем выше, тем охотнее выбираем.
+#
+# ⚠ Раньше деление было пополам: «настоящая карта» против
+# «программной». Но встроенная Intel — тоже настоящая карта,
+# и на двукарточной машине набор «Microsoft Basic + Intel UHD +
+# AMD Radeon» попадал в настоящие, и выбор падал на Intel UHD.
+# Настройки видеопамяти и шейдерного кэша встроенной графике
+# не имеют смысла.
+#
+# Проверено на наборе выше: с пополам делением выбиралась Intel
+# UHD, с ранжированием — AMD Radeon.
+_GPU_RANK_DISCRETE = 3      # NVIDIA / AMD — дискретная
+_GPU_RANK_INTEGRATED = 1   # встроенная Intel
+_GPU_RANK_SOFTWARE = 0     # программный адаптер
+
+
+def _gpu_rank(desc: str) -> int:
+    """
+    Насколько адаптер подходит для настроек видеопамяти.
+
+    3 — дискретная карта, 1 — встроенная Intel,
+    0 — программный адаптер или неизвестный.
+    """
+    low = (desc or "").lower()
+    if not low or ("microsoft" in low or "basic display" in low
+                   or "remote display" in low):
+        return _GPU_RANK_SOFTWARE
+    if any(k in low for k in ("nvidia", "geforce", "radeon", "amd ",
+                              "quadro", "rtx", "gtx")):
+        return _GPU_RANK_DISCRETE
+    if any(k in low for k in ("intel", "uhd graphics", "iris", "hd graphics")):
+        return _GPU_RANK_INTEGRATED
+    return _GPU_RANK_INTEGRATED
+
+
+def _get_gpu_class_keys(discrete_only: bool = True) -> list:
+    """
+    Подключи адаптеров видеокласса.
+
+    ⚠ Раньше здесь возвращались все числовые подключи без
+    разбора, а настройки писались в keys[0]. На машине с
+    дискретной картой и встроенной Intel это означало запись
+    настройки неизвестно куда — и отчёт «OK».
+
+    Теперь выбирается дискретная карта: сначала NVIDIA/AMD, при
+    их отсутствии встроенная Intel, программные адаптеры
+    отбрасываются. Сами настройки при этом vendor-нейтральны и
+    работают на AMD так же, как на NVIDIA, — это ветка
+    {4d36e968...}, общая для всех видеокарт.
+
+    discrete_only=False вернёт все подключи — нужно там, где
+    настройка должна встать на конкретный адаптер.
+    """
     keys = []
     if not HAS_WINREG:
         return keys
@@ -132,8 +209,45 @@ def _get_gpu_class_keys() -> list:
                 except OSError:
                     break
     except Exception:
-        pass
-    return keys
+        return []
+
+    if not discrete_only:
+        return keys
+
+    return pick_best_adapter(keys)
+
+
+def pick_best_adapter(keys: list, desc_of=None) -> list:
+    """
+    Выбрать подключи с наилучшей видеокартой.
+
+    ⚠ Вынесено отдельно от _get_gpu_class_keys(), чтобы
+    проверялось без реестра: логика выбора — это ровно то, где
+    легко ошибиться, а реестр на проверяющей машине содержит
+    один-два адаптера и все сценарии не воспроизвести.
+
+    desc_of — функция «подключ → описание». По умолчанию читает
+    настоящий реестр.
+    """
+    if not keys:
+        return []
+
+    if desc_of is None:
+        desc_of = _gpu_subkey_desc
+
+    ranks = {}
+    for s in keys:
+        try:
+            ranks[s] = _gpu_rank(desc_of(s))
+        except Exception:
+            ranks[s] = _GPU_RANK_SOFTWARE
+
+    best = max(ranks.values())
+    if best <= _GPU_RANK_SOFTWARE:
+        # Всё найденное — программное. Лучше взять хоть что-то,
+        # чем ничего; вызывающий сам решит.
+        return [keys[0]]
+    return [s for s in keys if ranks[s] == best]
 
 
 # #1. ShaderCacheSize Unlimited
