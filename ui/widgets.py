@@ -122,6 +122,22 @@ class ToggleSwitch(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         self._progress = 1.0 if checked else 0.0
+        # ⚠ Состояние хранится отдельно от анимации.
+        #
+        # Раньше единственным источником правды был _progress,
+        # а он менялся анимацией за 180 мс. Из-за этого сразу
+        # после setChecked(True) isChecked() возвращал False —
+        # состояние ещё не «доехало».
+        #
+        # На живом интерфейсе это выглядело как «переключатель не
+        # двигается»: вкладка ставила состояние, а следующая же
+        # проверка читала старое. И вообще любой код, который
+        # спрашивает состояние сразу после установки, получал
+        # неправду.
+        #
+        # Теперь _checked — правда сразу, _progress только рисует.
+        self._checked = bool(checked)
+
         self._anim = QPropertyAnimation(self, b"progress")
         self._anim.setDuration(180)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -138,15 +154,23 @@ class ToggleSwitch(QWidget):
     progress = pyqtProperty(float, get_progress, set_progress)
 
     def isChecked(self) -> bool:
-        return self._progress > 0.5
+        return self._checked
 
     def setChecked(self, checked: bool, emit: bool = False):
+        checked = bool(checked)
+        changed = checked != self._checked
+        self._checked = checked
         target = 1.0 if checked else 0.0
         self._anim.stop()
         self._anim.setStartValue(self._progress)
         self._anim.setEndValue(target)
         self._anim.start()
-        if emit:
+        # ⚠ _progress здесь намеренно не подменяем на target.
+        # Анимация должна доехать плавно — человек заметил и
+        # оценил, что переключатели двигаются мягко. Состояние
+        # уже считается верным через _checked, поэтому читать
+        # его можно сразу, не дожидаясь конца анимации.
+        if emit and changed:
             self.toggled.emit(checked)
 
     def mousePressEvent(self, event):
@@ -688,6 +712,33 @@ class TweakRow(QFrame):
         self._toggle_widget.blockSignals(True)
         self._toggle_widget.setChecked(checked)
         self._toggle_widget.blockSignals(False)
+
+    def setTooltip_state_unknown(self):
+        """
+        Показать, что состояние прочитать не удалось.
+
+        ⚠ Зачем. Раньше «не смогли прочитать» и «выключено» были
+        одним и тем же: переключатель стоял в положении «выкл»,
+        и человек делал вывод, что настройка не применена. На
+        системе, где доступ к ветке реестра закрыт, это означает
+        ложь в интерфейсе.
+
+        Теперь такое состояние видно: переключатель не трогаем, а
+        подсказка говорит, что здесь неопределённость. Человек
+        хотя бы понимает, что не «всё выключено».
+        """
+        try:
+            self._toggle_widget.setToolTip(
+                "Состояние прочитать не удалось — "
+                "переключатель не показывает, включено это или нет")
+            self._name_label.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: {theme.FONT_MAIN}px;
+                font-weight: 600;
+                background: transparent;
+            """)
+        except Exception as e:
+            print(f"[TweakRow] unknown state: {e}")
 
     def blockSignals(self, b: bool):
         return self._toggle_widget.blockSignals(b)

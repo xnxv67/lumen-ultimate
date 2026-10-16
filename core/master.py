@@ -5,6 +5,8 @@ bypass_guard ВСЕГДА запускается последним — он п�
 параметры в норму.
 """
 
+import time
+
 from . import (
     game_booster, power_tweaks, input_tweaks, directx_tweaks,
     gpu_tweaks, network_tweaks, privacy_tweaks, disk_tweaks,
@@ -210,6 +212,15 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
     log.info("МАСТЕР: ПРИМЕНИТЬ ВСЁ")
     log.info("=" * 60)
 
+    # ⚠ Сбрасываем состояния ДО и ПОСЛЕ изменения.
+    #
+    # Сброс после — то, что чинит исходную жалобу. Раньше после
+    # «включить всё» переключатели оставались в старом
+    # положении, потому что никто не перечитывал состояние заново:
+    # человек видел систему с применёнными настройками и
+    # переключателями в положении «выключено».
+    invalidate_states_cache()
+
     try:
         backup_manager.create_backup("Мастер: применить всё")
         log.info("Бэкап создан")
@@ -342,6 +353,10 @@ def revert_all(progress_callback=None) -> dict:
 
     results = {"ok": [], "errors": [], "failed_tweaks": [], "partial": []}
 
+    # Сбрасываем состояния и здесь — после отката система другая,
+    # и показывать прежние положения переключателей было бы враньём.
+    invalidate_states_cache()
+
     total = len(MODULES)
     for i, (name, module) in enumerate(MODULES):
         if progress_callback:
@@ -423,6 +438,80 @@ def count_active_tweaks() -> dict:
             result[name] = (0, 0)
             print(f"[master] count {name}: {e}")
     return result
+
+
+# Кэш состояний для get_all_tweak_states().
+#
+# ⚠ Зачем. Первое чтение всех 138 настроек занимает 5 секунд:
+# часть get_all_status() отвечает не через реестр, а запуском
+# процесса (powercfg, netsh, sc.exe, bcdedit). Вкладка «Все твики»
+# открывалась бы на 5 секунд из-за одного вызова.
+#
+# Кэш живёт в самом master, а не в каждом модуле, чтобы не
+# трогать 15 файлов. Сбрасывается явно: apply_all() и
+# revert_all() вызывают invalidate_states_cache().
+_STATES_TTL = 30.0
+_states_cache = {}
+_states_cache_at = 0.0
+
+
+def invalidate_states_cache():
+    """
+    Забыть состояния настроек.
+
+    Вызывается перед применением и откатом — иначе после
+    изменения система показывала бы старое состояние, и ползунки
+    остались бы в неправильном положении. Именно это и было
+    исходной поломкой.
+    """
+    global _states_cache_at
+    _states_cache.clear()
+    _states_cache_at = 0.0
+
+
+def get_all_tweak_states(force: bool = False) -> dict:
+    """
+    Состояние каждого твика: включён он сейчас в Windows или нет.
+
+    ⚠ Зачем эта функция. Переключатели во вкладке «Все твики»
+    показывали состояние «выключено» всегда, независимо от того,
+    что происходит в системе.
+
+    Воспроизведено: человек нажал «включить всё», настройки
+    применились, а ползунки остались визуально выключенными.
+    Ошибка в том, что никто не сообщал переключателю реальное
+    состояние: TweakRow умеет setChecked(), но вызывать его было
+    неоткуда — строки создавались, а статус не подставлялся.
+
+    Из-за этого вкладка врала дважды: человек видел «всё
+    выключено» на системе, где всё включено, и не понимал,
+    что уже применено.
+
+    ⚠ None — значит «прочитать не удалось», а не «выключено».
+    Такое нельзя показывать как выключенный переключатель:
+    человек решит, что настройка не применена, и нажмёт ещё раз.
+    """
+    global _states_cache_at
+
+    if not force and _states_cache and \
+            (time.time() - _states_cache_at) < _STATES_TTL:
+        return _states_cache
+
+    states = {}
+    for name, module in MODULES:
+        getter = getattr(module, "get_all_status", None)
+        if getter is None:
+            continue
+        try:
+            for tid, value in getter().items():
+                states[tid] = None if value is None else bool(value)
+        except Exception as e:
+            print(f"[master] states {name}: {e}")
+
+    _states_cache.clear()
+    _states_cache.update(states)
+    _states_cache_at = time.time()
+    return _states_cache
 
 
 def can_apply(tweak_id: str, allow_warnings: bool = False) -> tuple:
