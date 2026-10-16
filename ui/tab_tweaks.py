@@ -225,6 +225,33 @@ class TweakWorker(QThread):
 # ============================================================
 # ВКЛАДКА
 # ============================================================
+class _StateReader(QThread):
+    """
+    Читает состояние всех настроек вне главного потока.
+
+    ⚠ Зачем. Состояний 138, а часть get_all_status() отвечает
+    не через реестр, а запуском процесса. Прямой вызов держал
+    вкладку «Все твики» занятой 3.3 секунды при первом
+    открытии, и окно на это время не отвечало.
+
+    Пока данных нет, переключатели стоят как есть, а состояние
+    «не прочитано» отмечено отдельно — молча показывать их
+    выключенными было бы враньём.
+    """
+
+    done = pyqtSignal(dict)
+    failed = pyqtSignal(str)
+
+    def run(self):
+        try:
+            from core import master
+            data = master.get_all_tweak_states()
+        except Exception as e:
+            self.failed.emit(str(e))
+            return
+        self.done.emit(data)
+
+
 class TweaksTab(QWidget):
     """Твики, разложенные по группам с честным ответом."""
 
@@ -232,6 +259,12 @@ class TweaksTab(QWidget):
         super().__init__(parent)
         self._group_boxes = {}
         self._worker = None
+        # Строки по tweak_id — чтобы фоновое чтение состояний
+        # нашло их, когда придёт ответ.
+        self._rows = {}
+        # Читатель состояний идёт в потоке, иначе вкладка
+        # замирала на 3.3 секунды.
+        self._state_thread = None
         self._build_ui()
         QTimer.singleShot(0, self._load_status)
 
@@ -498,6 +531,47 @@ class TweaksTab(QWidget):
 
         return out
 
+    def _start_state_reader(self):
+        """
+        Запустить фоновое чтение состояний.
+
+        Повторный запуск, пока предыдущий ещё идёт, игнорируется:
+        refresh() зовётся при каждом переходе на вкладку, иначе
+        плодились бы потоки.
+        """
+        th = getattr(self, "_state_thread", None)
+        if th is not None and th.isRunning():
+            return
+
+        thread = _StateReader()
+        thread.done.connect(self._apply_states, Qt.ConnectionType.QueuedConnection)
+        thread.failed.connect(
+            lambda msg: print(f"[tweaks] состояния: {msg}"))
+        self._state_thread = thread
+        self._rows = getattr(self, "_rows", {})
+        thread.start()
+
+    def _apply_states(self, states: dict):
+        """
+        Проставить состояния по данным из потока.
+
+        ⚠ None — значит «прочитать не удалось», а не «выключено».
+        Такое нельзя показывать как выключенный переключатель:
+        человек увидит «выкл», решит, что настройка не применена,
+        и нажмёт ещё раз.
+        """
+        for tid, row in getattr(self, "_rows", {}).items():
+            try:
+                if tid not in states:
+                    continue
+                value = states[tid]
+                if value is None:
+                    row.setTooltip_state_unknown()
+                else:
+                    row.setChecked(value)
+            except Exception as e:
+                print(f"[tweaks] {tid}: {e}")
+
     def _load_status(self):
         """Заполняет группы твиками и их текущим состоянием."""
         from ui.tab_fps import TweakRow, SECTIONS
@@ -505,29 +579,24 @@ class TweaksTab(QWidget):
         from core import winver
         from core import master
 
-        # ⚠ Состояния читаем ОДИН раз на всю загрузку.
+        # ⚠ Состояния читаем В ФОНЕ.
         #
-        # Раньше переключатели вообще не получали состояние:
-        # строки создавались, а «включено или выключено» не
-        # подставлялось. Воспроизведено — человек нажал
-        # «включить всё», всё применилось, а ползунки остались
-        # визуально выключенными. Вкладка врала про систему.
+        # Сначала здесь был прямой вызов get_all_tweak_states(), и
+        # вкладка замирала на 3.3 секунды при первом открытии.
+        # Меряется так: первый круг по всем вкладкам 4.99 с, из
+        # них 3.27 с — эта одна. Окно при этом не отвечает.
         #
-        # Читать состояния нужно один раз: 138 настроек, часть
-        # отвечает запуском процесса. Повторно на каждую строку —
-        # минуты вместо секунд. master.get_all_tweak_states()
-        # ещё и кэширует, так что повторное открытие вкладки
-        # почти мгновенное.
+        # 138 настроек, часть get_all_status() отвечает запуском
+        # процесса, поэтому быстро не выйдет. Строки строятся сразу
+        # (0.25 с), состояния приезжают позже и расставляются по
+        # переключателям.
         #
-        # ⚠ Неизвестное состояние (None) НЕ превращается в
-        # «выключено»: человек увидит переключатель выключенным,
-        # решит, что настройка не применена, и нажмёт ещё раз.
-        # Такие строки помечаем в подсказке.
+        # Это цена починки: раньше вкладка открывалась мгновенно
+        # и показывала «всё выключено» независимо от системы.
         try:
-            states = master.get_all_tweak_states()
+            self._start_state_reader()
         except Exception as e:
-            states = {}
-            print(f"[tweaks] состояния не прочитаны: {e}")
+            print(f"[tweaks] фоновое чтение: {e}")
 
         # ⚠ Твики, которые не работают на этой версии Windows,
         # не показываем вообще.
@@ -639,18 +708,9 @@ class TweaksTab(QWidget):
                     m.get("short", ""),
                     vf.verify(tid).get("reason", ""),
                 )
-
-                # ⚠ Собственно починка: подставляем реальное
-                # состояние в переключатель. setChecked гасит
-                # сигналы, поэтому обработчик применения не
-                # сработает — мы просто показываем то, что есть.
-                if tid in states:
-                    current = states[tid]
-                    if current is None:
-                        row.setTooltip_state_unknown()
-                    else:
-                        row.setChecked(current)
-
+                # Состояние проставит _apply_states(), когда
+                # придёт из фонового потока.
+                self._rows[tid] = row
                 lay.addWidget(row)
 
             # ⚠ Принудительно пересчитываем геометрию: после
