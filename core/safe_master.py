@@ -448,7 +448,11 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
                # успехом. Раньше отчёт модуля выбрасывался целиком.
                # skipped_tweaks — отдельно то, что пропущено
                # проверкой совместимости: это не ошибка.
-                "failed_tweaks": [], "partial": [], "skipped_tweaks": []}
+                "failed_tweaks": [], "partial": [], "skipped_tweaks": [],
+                # ⚠ Добавлено: какие настройки реально применены.
+                # По ним считается разбивка по реальности влияния —
+                # см. _add_effect_report.
+                "applied_tweaks": []}
     total = len(SAFE_ORDER) + 2
 
     # Температура ДО применения — чтобы после сказать, не стало
@@ -556,15 +560,31 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
             # «iopagelock пропущено: только 16+ ГБ RAM» выглядело
             # как сбой. Теперь это видно отдельно.
             failed = []
+            applied_here = []
             for tid, verdict in (report or {}).items() \
                     if isinstance(report, dict) else []:
-                if not isinstance(verdict, str) or verdict == "OK":
+                if not isinstance(verdict, str):
+                    continue
+                if verdict == "OK":
+                    # ⚠ Запоминаем, что реально применилось.
+                    #
+                    # Раньше отчёт сводился к «применено N», где N —
+                    # число модулей. Читается это как «N вещей стали
+                    # быстрее», а на деле часть применённого сам
+                    # проект помечает как плацебо.
+                    #
+                    # Из 93 настроек: 29 влияют, 28 лабораторные,
+                    # 14 фоновых и 17 плацебо. Человек должен видеть
+                    # это различие цифрами.
+                    applied_here.append(tid)
                     continue
                 if verdict.startswith(SKIP_PREFIX):
                     results["skipped_tweaks"].append(
                         (title, tid, verdict[len(SKIP_PREFIX):]))
                 else:
                     failed.append((tid, verdict))
+
+            results["applied_tweaks"].extend(applied_here)
 
             if failed:
                 for tid, verdict in failed:
@@ -620,6 +640,7 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
     log.info("=" * 60)
 
     _add_thermal_report(results, _thermal_before)
+    _add_effect_report(results)
 
     # Профиль в ответе: интерфейс покажет, что выбрано для этой
     # машины и почему. Без этого нажатие выглядит одинаково на
@@ -632,6 +653,69 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
 
 # Температура, замерена ДО применения. Заполняется в apply().
 _thermal_before = None
+
+
+def _lg():
+    from . import logger as _l
+    return _l.get_logger()
+
+
+def _add_effect_report(results: dict) -> dict:
+    """
+    Разбить применённое по реальности влияния.
+
+    ⚠ Зачем. Проект сам делит настройки на четыре класса
+    (core/tweak_effect.py), и из 93 настроек на этой машине:
+    29 реально влияют, 28 лабораторные, 14 фоновых и чисточных,
+    17 — плацебо.
+
+    Но отчёт об применении всё это смешивал в одно число. Человек
+    читал «применено 15» и понимал как «15 вещей стало быстрее»,
+    хотя часть из них по определению кадров не добавляет.
+
+    Это то, на что и жаловался пользователь: плацебо выглядят как
+    настройки.
+
+    Теперь отчёт говорит: сколько влияет, сколько нет, и называет
+    бесполезные. Ничего не скрывается — просто цифры разделены.
+    """
+    try:
+        from . import tweak_effect as te
+    except Exception as e:
+        _lg().error(f"[SAFE] разбивка по эффекту: {e}", e)
+        return {}
+
+    buckets = {"real": [], "lab": [], "background": [], "placebo": [],
+               "unknown": []}
+    for tid in results.get("applied_tweaks", []):
+        try:
+            eff = te.get(tid)["effect"]
+        except Exception:
+            eff = None
+        if eff == te.REAL:
+            buckets["real"].append(tid)
+        elif eff == te.LAB:
+            buckets["lab"].append(tid)
+        elif eff == te.PLACEBO:
+            buckets["placebo"].append(tid)
+        elif eff == te.BACKGROUND:
+            buckets["background"].append(tid)
+        else:
+            buckets["unknown"].append(tid)
+
+    summary = {k: len(v) for k, v in buckets.items()}
+    results["effects"] = {**summary, "placebo_names": buckets["placebo"]}
+
+    _lg().info(f"[SAFE] из применённого: влияет {summary['real']}, "
+             f"лабораторных {summary['lab']}, "
+             f"фона {summary['background']}, "
+             f"плацебо {summary['placebo']}")
+
+    if buckets["placebo"]:
+        _lg().info("[SAFE] плацебо (кадров не добавляют): "
+                 + ", ".join(sorted(buckets["placebo"])[:12]))
+
+    return results["effects"]
 
 
 def _add_thermal_report(results: dict, before) -> None:
