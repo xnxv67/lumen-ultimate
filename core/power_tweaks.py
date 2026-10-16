@@ -63,6 +63,34 @@ def _ps_reg_set(path: str, name: str, value, type_: str = "DWord") -> bool:
         else:
             kind = winreg.REG_DWORD
 
+        # ⚠ Добавлено: не пишем, если значение уже такое.
+        #
+        # Зачем. Windows по умолчанию ставит SystemResponsiveness = 20
+        # и NetworkThrottlingIndex = 10. Эти значения правильные, и
+        # код их писал, чтобы «настройка выглядела сделанной».
+        #
+        # Из-за этого в отчёте появлялась запись без содержания:
+        # система ничего не меняла, а человек видел «применено».
+        #
+        # Теперь такая запись не пишется в реестр заново, но
+        # возвращает True: требуемое состояние достигнуто, ошибки
+        # не произошло. Возвращать False здесь нельзя — вызывающий
+        # код трактует это как «применить не удалось» и показывает
+        # ошибку на пустом месте.
+        #
+        # Что действительно изменилось — видно в логе.
+        try:
+            with winreg.OpenKey(hive, subpath, 0, winreg.KEY_READ) as k:
+                cur, cur_kind = winreg.QueryValueEx(k, name)
+                if cur_kind == kind and cur == value:
+                    print(f"[power] {name} = {value} уже стояло, "
+                          f"запись не потребовалась")
+                    return True
+        except FileNotFoundError:
+            pass          # значения нет — писать надо
+        except OSError:
+            pass          # читать не смогли — пробуем писать
+
         with winreg.CreateKeyEx(hive, subpath, 0, winreg.KEY_WRITE) as k:
             winreg.SetValueEx(k, name, 0, kind, value)
         return True

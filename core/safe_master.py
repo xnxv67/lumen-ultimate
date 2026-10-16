@@ -448,8 +448,27 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
                # успехом. Раньше отчёт модуля выбрасывался целиком.
                # skipped_tweaks — отдельно то, что пропущено
                # проверкой совместимости: это не ошибка.
-               "failed_tweaks": [], "partial": [], "skipped_tweaks": []}
+                "failed_tweaks": [], "partial": [], "skipped_tweaks": []}
     total = len(SAFE_ORDER) + 2
+
+    # Температура ДО применения — чтобы после сказать, не стало
+    # ли горячее. Замер лучше сделать здесь, а не в UI: если
+    # датчик есть, он отвечает быстро, а если нет — мы сразу
+    # узнаём это и не будем обещать проверку, которой не будет.
+    global _thermal_before
+    _thermal_before = None
+    try:
+        from . import thermal_guard as _tg0
+        _thermal_before = _tg0.snapshot()
+        if _thermal_before.get("ok"):
+            log.info(f"[SAFE] температура до: "
+                     f"{_thermal_before['temp']:.0f} °C "
+                     f"({_thermal_before['source']})")
+        else:
+            log.info("[SAFE] датчика температуры нет — "
+                     "перегрев проверить нечем")
+    except Exception as e:
+        log.error(f"[SAFE] замер температуры: {e}", e)
 
     # Шаг 0. Убираем твики, которые мешают FPS.
     #
@@ -573,7 +592,54 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
     log.info(f"БЕЗОПАСНАЯ ОПТИМИЗАЦИЯ: {len(results['ok'])}/{total}")
     log.info("=" * 60)
 
+    _add_thermal_report(results, _thermal_before)
+
     return results
+
+
+# Температура, замерена ДО применения. Заполняется в apply().
+_thermal_before = None
+
+
+def _add_thermal_report(results: dict, before) -> None:
+    """
+    Дописать в результат честный отчёт о температуре.
+
+    ⚠ Зачем. На Ryzen 7 7800X3D после «Применить всё» процессор
+    уходил в 90 градусов, и человек узнал об этом случайно — по
+    сторонней программе. Программа молчала.
+
+    Теперь после применения меряет температуру и говорит прямо:
+    насколько стало теплее. Если датчика нет — так и пишет, что
+    нет, а не делает вид, что всё в порядке.
+    """
+    try:
+        from . import thermal_guard as _tg
+    except Exception:
+        return
+
+    try:
+        after = _tg.snapshot()
+        cmp_ = _tg.compare(before or {}, after)
+    except Exception as e:
+        log.error(f"[SAFE] температура: {e}", e)
+        return
+
+    results["thermal"] = {"before": before or {}, "after": after,
+                          "compare": cmp_}
+
+    if cmp_["verdict"] == "нет данных":
+        log.info("[SAFE] температура: датчика нет, проверить нечем")
+        return
+
+    if cmp_.get("hot"):
+        log.info(f"[SAFE] ПЕРЕГРЕВ: {cmp_['after']:.0f} °C "
+                 f"(было {cmp_['before']:.0f})")
+    elif cmp_["delta"] and cmp_["delta"] >= 12:
+        log.info(f"[SAFE] стало теплее на {cmp_['delta']:+.0f} °C: "
+                 f"{cmp_['before']:.0f} -> {cmp_['after']:.0f}")
+    else:
+        log.info(f"[SAFE] температура в норме: {cmp_['after']:.0f} °C")
 
 
 def revert(progress_callback=None) -> dict:

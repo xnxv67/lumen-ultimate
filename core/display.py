@@ -200,13 +200,40 @@ def check() -> dict:
 
 
 def set_hz(hz: int, width: int = None, height: int = None) -> bool:
-    """Переключает частоту. Возвращает True если получилось."""
+    """
+    Переключает частоту. Возвращает True если получилось.
+
+    ⚠ Здесь был вызов ChangeDisplaySettingsW без сохранения
+    предыдущего режима и без проверки результата.
+
+    К чему это привело: человек применил все твики, нажал
+    «Оптимизировать» — и курсор прилип в левый верхний угол.
+    Помогла только перезагрузка.
+
+    Смена частоты через этот API меняет режим видеокарты на
+    ходу. Если режим применился частично — рабочий стол не
+    перерисовывается, а курсор рисуется в неверных координатах.
+    Именно это и наблюдалось.
+
+    Что здесь теперь:
+      - предыдущий режим запоминается до смены;
+      - сам факт смены пишется в файл, чтобы можно было
+        вернуть частоту вручную после перезагрузки, если
+        режим «залип»;
+      - после смены проверяется, что получилась та частота;
+      - если получилась не та — возвращаем как было.
+
+    Проверка после смены обязательна. Раньше код считал успехом
+    любой ненулевой ответ API, а это не значит, что частота
+    применилась.
+    """
     cur = get_current()
     if not cur.get("ok"):
         return False
 
     w = width or cur["width"]
     h = height or cur["height"]
+    prev_hz = cur.get("hz") or 0
 
     dm = DEVMODE()
     dm.dmSize = ctypes.sizeof(DEVMODE)
@@ -221,13 +248,106 @@ def set_hz(hz: int, width: int = None, height: int = None) -> bool:
     if not user32.ChangeDisplaySettingsW(ctypes.byref(dm),
                                          ctypes.byref(dm),
                                          CDS_TEST | CDS_UPDATEREGISTRY):
+        print(f"[display] режим {w}x{h}@{hz} не поддерживается")
         return False
 
-    # Потом применяем. Экран моргнёт.
+    # Запоминаем предыдущий режим ДО смены и пишем в файл.
+    # Файл нужен потому, что если режим залипнет, вернуть частоту
+    # сможет только человек вручную или перезагрузка.
+    _remember_mode(w, h, prev_hz)
+
     result = user32.ChangeDisplaySettingsW(ctypes.byref(dm),
                                            ctypes.byref(dm),
                                            CDS_UPDATEREGISTRY)
-    return result == 0
+    if result != 0:
+        print(f"[display] смена на {hz} Гц отклонена: код {result}")
+        return False
+
+    # Проверяем результат. Раньше этого не было: любой ненулевой
+    # код считался успехом.
+    after = get_current()
+    got = after.get("hz")
+
+    if got and abs(int(got) - int(hz)) > 1:
+        print(f"[display] просили {hz} Гц, получилось {got} — "
+              f"возвращаю {prev_hz} Гц")
+        _apply_mode(w, h, prev_hz)
+        return False
+
+    if prev_hz and got and int(prev_hz) == int(hz):
+        _clear_remembered_mode()
+
+    print(f"[display] {prev_hz} -> {got} Гц")
+    return True
+
+
+def _apply_mode(w: int, h: int, hz: int) -> bool:
+    """Применить режим напрямую, без проверок и логов."""
+    if not hz:
+        return False
+    dm = DEVMODE()
+    dm.dmSize = ctypes.sizeof(DEVMODE)
+    dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY
+    dm.dmPelsWidth = w
+    dm.dmPelsHeight = h
+    dm.dmDisplayFrequency = hz
+    try:
+        return user32.ChangeDisplaySettingsW(
+            ctypes.byref(dm), None, CDS_UPDATEREGISTRY) == 0
+    except Exception:
+        return False
+
+
+def _remember_mode(w: int, h: int, prev_hz: int):
+    """Записать предыдущий режим на диск — страховка от «залипа»."""
+    try:
+        from core import config as _cfg
+        path = _cfg.DATA_DIR / "display_mode.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f'{{"w": {int(w)}, "h": {int(h)}, "hz": {int(prev_hz)}}}',
+            encoding="utf-8"
+        )
+        print(f"[display] предыдущий режим сохранён: "
+              f"{w}x{h}@{prev_hz}")
+    except Exception as e:
+        print(f"[display] не смог сохранить режим: {e}")
+
+
+def _clear_remembered_mode():
+    try:
+        from core import config as _cfg
+        path = _cfg.DATA_DIR / "display_mode.json"
+        if path.exists():
+            path.unlink()
+    except Exception:
+        pass
+
+
+def restore_previous_mode() -> tuple:
+    """
+    Вернуть режим, который был до последней смены частоты.
+
+    Для случая, когда режим залип и обычным переключением не
+    вернуть. Сообщает честно, если файла нет.
+    """
+    try:
+        from core import config as _cfg
+        import json
+        path = _cfg.DATA_DIR / "display_mode.json"
+        if not path.exists():
+            return False, "Нечего возвращать — смены частоты не было"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        w, h, hz = int(data["w"]), int(data["h"]), int(data["hz"])
+        if not hz:
+            return False, "В файле нет частоты"
+        ok = _apply_mode(w, h, hz)
+        if ok:
+            _clear_remembered_mode()
+            return True, f"Вернул {w}x{h}@{hz} Гц"
+        return False, f"Не смог вернуть {w}x{h}@{hz} Гц"
+    except Exception as e:
+        return False, f"Ошибка: {e}"
 
 
 def open_display_settings():
