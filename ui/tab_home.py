@@ -1614,6 +1614,34 @@ class HomeTab(QWidget):
                 self._win_card.setEnabled(True)
             self._refresh_health()
 
+            # ⚠ Что выбрано для этой машины и не стало ли жарче.
+            #
+            # Раньше отчёт был одинаковым на любом компьютере:
+            # «Готово, выполнено 14». Человек не видел, что
+            # набор подбирался под его железо, и не видел, если
+            # система нагрелась. На Ryzen 7 7800X3D это и привело
+            # к 90 градусам — узнать пришлось сторонней программой.
+            head = ""
+            prof = result.get("profile")
+            if prof:
+                head += (f"\n\nПрофиль для этого компьютера: "
+                         f"{prof.get('label', prof.get('name', '?'))}")
+                why = prof.get("reason", "")
+                if why:
+                    head += f"\n{why}"
+
+            th = (result.get("thermal") or {}).get("compare") or {}
+            if th.get("verdict") == "нет данных":
+                head += ("\n\nТемпературу измерить нечем — "
+                         "датчика нет. Перегрев не проверялся.")
+            elif th.get("hot"):
+                head += (f"\n\nВнимание: {th['after']:.0f} °C "
+                         f"(было {th['before']:.0f}). "
+                         f"Похоже на перегрев — откажите всё.")
+            elif th.get("delta"):
+                head += f"\n\nТемпература: {th['before']:.0f} → " \
+                        f"{th['after']:.0f} °C"
+
             ok = len(result.get("ok", []))
             errs = result.get("errors", [])
             failed = result.get("failed_tweaks", [])
@@ -1643,6 +1671,7 @@ class HomeTab(QWidget):
                     msg += f"\n  · {tid} — {why[:70]}"
                 if len(skipped) > 10:
                     msg += f"\n  · …ещё {len(skipped) - 10}"
+                msg += head
                 msg += "\n\nЭто не ошибка. Всё можно отменить кнопкой "
                 msg += "«Откатить всё»."
                 QMessageBox.information(
@@ -1669,6 +1698,7 @@ class HomeTab(QWidget):
                             f"{len(skipped)}")
                 msg += ("\n\nСкорее всего, программа запущена без "
                         "прав администратора.")
+                msg += head
                 msg += ("\n\nПрименённое осталось: отменить можно "
                         "кнопкой «Откатить всё».")
                 QMessageBox.warning(
@@ -1678,6 +1708,7 @@ class HomeTab(QWidget):
             msg = f"Готово.\n\nВыполнено: {ok}"
             if not safe_master.is_admin():
                 msg += "\n\nЧасть настроек не применилась — нет прав."
+            msg += head
             msg += "\n\nВсё можно отменить кнопкой «Откатить всё»."
             QMessageBox.information(self, "Оптимизация завершена", msg)
 

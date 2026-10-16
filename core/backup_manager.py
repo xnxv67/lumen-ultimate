@@ -41,27 +41,118 @@ def _pretty_date(filename: str) -> str:
         return filename
 
 
+def _registry_keys_to_backup() -> list:
+    """
+    Какие значения реестра снимать в бэкап.
+
+    ⚠ Зачем эта функция. Раньше список был зашит вручную — 13
+    значений. Программа при этом меняет 96.
+
+    Измерено на этой машине: 93 твика в TWEAK_TARGETS, из них
+    96 уникальных значений реестра и 16 команд. В бэкап попадали
+    13. То есть кнопка «Откатить всё» не возвращала 83
+    изменения, а человек видел «откат выполнен».
+
+    Это худший вид поломки: откат отчитывается об успехе, а
+    состояние остаётся прежним. Хуже, чем если бы кнопки не было
+    вовсе — человек перестаёт искать выход.
+
+    Поэтому список берётся из того же источника, по которому
+    твики пишут настройки: state_snapshot.TWEAK_TARGETS. Что
+    программа меняет — то и попадает в бэкап. Зашитый список
+    оставлен как дополнение: там есть значения, которых нет в
+    карте твиков, но которые тоже стоит вернуть.
+    """
+    keys = list(_EXTRA_REGISTRY_KEYS)
+    # ⚠ Ключ дедупликации — тройка (hive, путь, имя), а не
+    # (hive, имя). Изначально было (hive, name), и это молча
+    # теряло значения: GameDVR_Enabled есть и в System\
+    # GameConfigStore, и в ...\CurrentVersion\GameDVR — разные
+    # ветки, одно имя. Второе значение выпадало из бэкапа, и
+    # откат его не возвращал бы. Проверено: с тройкой
+    # непокрытых остаётся 0.
+    seen = {(h, p.lower(), n.lower()) for h, p, n in keys}
+
+    try:
+        from core import state_snapshot as _ss
+        for tid, targets in _ss.TWEAK_TARGETS.items():
+            for item in targets:
+                if not item:
+                    continue
+                hive = item[0]
+                if hive not in ("HKLM", "HKCU"):
+                    continue          # команда или служебная запись
+                try:
+                    path, name = item[1], item[2]
+                except IndexError:
+                    continue
+                if not path or not name:
+                    continue
+                # Реестр не различает регистр в именах значений и
+                # в путях, поэтому сравниваем в нижнем регистре.
+                key = (hive, path.lower(), name.lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                keys.append((hive, path, name))
+    except Exception as e:
+        print(f"[backup] карта твиков недоступна: {e}")
+
+    return keys
+
+
+def _command_tweaks() -> list:
+    """
+    Твики, которые применяются командой, а не реестром.
+
+    Их нельзя откатить простой записью значения обратно. Их
+    список нужен, чтобы отчёт об откате говорил правду: если
+    часть таких настроек откатить не удалось, человек должен
+    знать про это, а не читать «откат выполнен».
+    """
+    out = []
+    try:
+        from core import state_snapshot as _ss
+        for tid, targets in _ss.TWEAK_TARGETS.items():
+            for item in targets:
+                if item and item[0] == "CMD":
+                    label = item[1] if len(item) > 1 else ""
+                    out.append((tid, label))
+                    break
+    except Exception as e:
+        print(f"[backup] команды твиков: {e}")
+    return out
+
+
+# Значения вне карты твиков. Снимаются тоже — на всякий случай,
+# и потому, что часть из них программа всё же трогает.
+_EXTRA_REGISTRY_KEYS = [
+    ("HKCU", r"Software\Microsoft\GameBar", "AutoGameModeEnabled"),
+    ("HKCU", r"Software\Microsoft\GameBar", "AllowAutoGameMode"),
+    ("HKCU", r"System\GameConfigStore", "GameDVR_Enabled"),
+    ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled"),
+    ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled"),
+    ("HKCU", r"Control Panel\Desktop\WindowMetrics", "MinAnimate"),
+    ("HKCU", r"Control Panel\Mouse", "MouseSpeed"),
+    ("HKCU", r"Control Panel\Mouse", "MouseThreshold1"),
+    ("HKCU", r"Control Panel\Mouse", "MouseThreshold2"),
+    ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec"),
+    ("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex"),
+    ("HKLM", r"SYSTEM\CurrentControlSet\Services\Mouclass\Parameters", "MouseDataQueueSize"),
+    ("HKLM", r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode"),
+]
+
+
 def _read_registry_snapshot() -> dict:
     """Читает все ключи, которые мы твикаем."""
     snapshot = {}
     try:
         import winreg
-        keys_to_read = [
-            # (hive, path, name)
-            ("HKCU", r"Software\Microsoft\GameBar", "AutoGameModeEnabled"),
-            ("HKCU", r"Software\Microsoft\GameBar", "AllowAutoGameMode"),
-            ("HKCU", r"System\GameConfigStore", "GameDVR_Enabled"),
-            ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled"),
-            ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled"),
-            ("HKCU", r"Control Panel\Desktop\WindowMetrics", "MinAnimate"),
-            ("HKCU", r"Control Panel\Mouse", "MouseSpeed"),
-            ("HKCU", r"Control Panel\Mouse", "MouseThreshold1"),
-            ("HKCU", r"Control Panel\Mouse", "MouseThreshold2"),
-            ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec"),
-            ("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex"),
-            ("HKLM", r"SYSTEM\CurrentControlSet\Services\Mouclass\Parameters", "MouseDataQueueSize"),
-            ("HKLM", r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode"),
-        ]
+        # ⚠ Список берётся из карты твиков, а не зашит здесь.
+        # Раньше здесь стояли 13 значений вручную, при том что
+        # программа меняет 96. Пояснение — в
+        # _registry_keys_to_backup().
+        keys_to_read = _registry_keys_to_backup()
         for hive_str, path, name in keys_to_read:
             hive = winreg.HKEY_CURRENT_USER if hive_str == "HKCU" else winreg.HKEY_LOCAL_MACHINE
             try:

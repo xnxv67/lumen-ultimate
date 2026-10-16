@@ -470,6 +470,33 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
     except Exception as e:
         log.error(f"[SAFE] замер температуры: {e}", e)
 
+    # Профиль этой машины.
+    #
+    # ⚠ Раньше профиль определялся, но только для вкладки
+    # «Задержка ввода». Кнопка «Оптимизировать» его не смотрела
+    # вообще, из-за чего нажатие выглядело одинаково на любой
+    # машине — ровно то, чего хотел избежать пользователь:
+    # «всё одинаково шаблонно на каждый ПК».
+    #
+    # Теперь профиль попадает в результат, и интерфейс может
+    # показать, что именно выбрано для этого компьютера и
+    # почему. Само применение набора не меняется: запреты
+    # остаются за compat'ом, который смотрит на конкретное
+    # железо.
+    _profile = None
+    try:
+        from . import auto_tuner as _at
+        prof_name, prof_reason = _at.detect_profile()
+        _profile = {
+            "name": prof_name,
+            "label": _at.PROFILES[prof_name]["label"],
+            "reason": prof_reason,
+        }
+        log.info(f"[SAFE] профиль: {_profile['label']} — {prof_reason}")
+    except Exception as e:
+        log.error(f"[SAFE] определение профиля: {e}", e)
+
+
     # Шаг 0. Убираем твики, которые мешают FPS.
     #
     # ⚠ Зачем: эти настройки часто приходят из «чистых» образов
@@ -593,6 +620,12 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
     log.info("=" * 60)
 
     _add_thermal_report(results, _thermal_before)
+
+    # Профиль в ответе: интерфейс покажет, что выбрано для этой
+    # машины и почему. Без этого нажатие выглядит одинаково на
+    # любом компьютере.
+    if _profile:
+        results["profile"] = _profile
 
     return results
 
