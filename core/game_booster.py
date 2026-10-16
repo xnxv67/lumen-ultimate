@@ -877,10 +877,32 @@ def apply_all(allow_warnings: bool = False) -> dict:
     # под блокировку, и на машине, где что-то её требует, это
     # кончается подкачкой и просадкой кадров.
     #
-    # Ручным тумблером по-прежнему можно — это осознанный выбор
-    # человека, а не побочный эффект кнопки «Оптимизировать».
-    if guard.is_blocked("iopagelock") and not allow_warnings:
+    # ⚠ Здесь стояло:
+    #     if guard.is_blocked("iopagelock") and not allow_warnings:
+    # То есть «заблокировано» считалось тем же, что
+    # «предупреждение», и флаг allow_warnings снимал его целиком.
+    # При этом master.apply_all() по умолчанию идёт с
+    # allow_warnings=True — кнопка «Оптимизировать» отменяла
+    # блокировку, которую сама же объявила.
+    #
+    # На процессоре с 3D V-Cache так проходил iopagelock, и у
+    # человека, который применил всё на Ryzen 7 7800X3D,
+    # процессор уходил в 90 градусов.
+    #
+    # Теперь уровня два, и флаг снимает только «предупреждение»:
+    # заблокированное не применяется никогда, флаг не помогает.
+    _status, _why = guard.status_of("iopagelock")
+    if _status == "blocked":
+        result["iopagelock"] = f"пропущено: {_why}"
+    elif guard.is_blocked("iopagelock"):
+        # остаётся ради ясности: свой список — тоже абсолютный
         result["iopagelock"] = f"пропущено: {guard.reason('iopagelock')}"
+    elif not allow_warnings:
+        _s2, _w2 = compat.check_tweak("iopagelock")
+        if _s2 != "ok":
+            result["iopagelock"] = f"пропущено: {_w2}"
+        else:
+            result["iopagelock"] = _report(iopagelock_on())
     else:
         result["iopagelock"] = _report(iopagelock_on())
 

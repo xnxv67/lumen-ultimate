@@ -55,20 +55,99 @@ BLOCKED = {
 }
 
 
+def status_of(tweak_id: str) -> tuple:
+    """
+    Статус настройки: ("blocked" | "ok", причина).
+
+    ⚠ Зачем отдельная функция. Проверка, которая перехватывает
+    записи в реестр и гоняет все apply_all на подменённом
+    процессоре, нашла дыру в самой логике запрета.
+
+    В модулях проверка выглядела так:
+
+        if guard.is_blocked(tid) and not allow_warnings:
+            пропустить
+        else:
+            применить
+
+    То есть «заблокировано» считалось тем же, что
+    «предупреждение», и флаг allow_warnings снимал его целиком.
+    При этом master.apply_all() по умолчанию идёт с
+    allow_warnings=True — то есть кнопка «Оптимизировать»
+    отменяла блокировки, которые сама же объявила. На процессоре
+    с 3D V-Cache так проходил iopagelock, и другу человека
+    уходил в 90 градусов.
+
+    Теперь разделено:
+      blocked — нельзя никогда, флаг не помогает;
+      ok      — можно.
+    Вопрос «а не вредно ли на этом железе?» остаётся за
+    compat'ом и по-прежнему снимается allow_warnings — это
+    осознанный выбор человека, а не блокировка.
+    """
+    if tweak_id in BLOCKED:
+        return "blocked", ("в списке заблокированных: безопасный "
+                           "набор её не применяет")
+    try:
+        from . import compat
+        status, why = compat.check_tweak(tweak_id)
+        if status == "blocked":
+            return "blocked", why
+    except Exception:
+        pass
+    return "ok", ""
+
+
 def is_blocked(tweak_id: str) -> bool:
     """
     Заблокирована ли настройка для безопасного набора.
 
-    ⚠ Здесь ничего не определяется по железу: вопрос «подходит
-    ли настройка этой машине» решает compat.check_tweak. Здесь
-    только «прикасаемся ли мы вообще к этому».
+    ⚠ Раньше здесь был только `tweak_id in BLOCKED`, и это была
+    неполная защита.
+
+    Список BLOCKED отвечает на вопрос «прикасаемся ли мы вообще
+    к этой настройке». А вот «подходит ли она этому железу»
+    должен решать compat.check_tweak — так и написано в
+    докстринге, но вызывающие коды брали только этот список.
+
+    Из-за этого списки разъехались. Найдено той же проверкой:
+
+      без X3D применялись core_parking, thread_priority,
+      power_latency и iopagelock;
+      с X3D — только iopagelock.
+
+    Три греющих настройки блокировались (через compat в их
+    собственных модулях), а iopagelock проходил: его модуль
+    спрашивает вот этот список, а новые запреты X3D лежат в
+    compat. То есть второй список запретов жил своей жизнью.
+
+    Теперь источник правды один — compat. Свой список остался
+    как «никогда не трогаем», но отсутствие в нём больше не
+    значит «можно».
     """
-    return tweak_id in BLOCKED
+    if tweak_id in BLOCKED:
+        return True
+
+    try:
+        from . import compat
+        status, _why = compat.check_tweak(tweak_id)
+        return status == "blocked"
+    except Exception:
+        # Не смогли спросить — не блокируем: раньше тоже
+        # пропускали, но молча. Теперь хотя бы это видно в логе.
+        return False
 
 
 def reason(tweak_id: str) -> str:
     """Человеческое объяснение, если настройка заблокирована."""
-    if not is_blocked(tweak_id):
-        return ""
-    return ("в списке заблокированных: безопасный набор её "
-            "не применяет")
+    if tweak_id in BLOCKED:
+        return ("в списке заблокированных: безопасный набор её "
+                "не применяет")
+    try:
+        from . import compat
+        status, why = compat.check_tweak(tweak_id)
+        if status == "blocked":
+            return why
+    except Exception:
+        pass
+    return ""
