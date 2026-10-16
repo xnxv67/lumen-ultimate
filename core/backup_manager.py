@@ -483,6 +483,52 @@ def list_backups() -> list[dict]:
     return result
 
 
+def restore_power_plan() -> tuple:
+    """
+    Вернуть план питания из последней точки отката.
+
+    ⚠ Зачем отдельно от restore(). Откат модулей вызывается
+    кнопкой «Откатить всё» и раньше просто ставил
+    «Сбалансированную». Это не откат: человек настраивал
+    «Высокую производительность», а получал «Сбалансированную».
+
+    Настоящий план лежит в бэкапе, поэтому откат берёт его
+    оттуда. Возвращает (удалось, сообщение) — сообщение
+    честное: откуда взят план.
+    """
+    try:
+        backups = list_backups()
+    except Exception as e:
+        return False, f"точки отката недоступны: {e}"
+
+    for b in backups:
+        path = b.get("path")
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            data = json.loads(
+                io.open(path, encoding="utf-8-sig").read())
+        except Exception:
+            continue
+
+        plan = data.get("power_plan")
+        if not plan:
+            continue
+
+        try:
+            r = shell.run(f"powercfg /setactive {plan}", shell=True,
+                          capture_output=True, timeout=5)
+            code = getattr(r, "returncode", 0)
+        except Exception as e:
+            return False, f"не удалось вернуть план: {e}"
+
+        if code == 0:
+            return True, f"план {plan} взят из точки отката"
+        return False, f"powercfg вернул код {code}"
+
+    return False, "точки с планом питания нет"
+
+
 def restore(filename: str) -> tuple[bool, str]:
     """
     Восстанавливает систему из точки.

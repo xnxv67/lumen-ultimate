@@ -511,7 +511,45 @@ def revert_all() -> dict:
         result["power_latency"] = "нет данных"
         result["thread_priority"] = "нет данных"
 
-    result["power_plan"] = "OK" if power_plan_balanced() else "Ошибка"
+    # ⚠ План питания.
+    #
+    # Раньше здесь стояло безусловно power_plan_balanced(). Это не
+    # откат, а подмена: если до Lumen стоял «Высокая
+    # производительность» или «Максимальная», человек получал
+    # «Сбалансированную» и терял то, что настроил сам.
+    #
+    # Настоящий план сохраняется в бэкапе — backup_manager его
+    # читает при создании точки. Поэтому откат берёт его оттуда,
+    # а «Сбалансированная» остаётся запасным вариантом на случай,
+    # если точки отката нет.
+    #
+    # Если восстановить не удалось — так и пишем, а не «Ошибка»
+    # без объяснения: человек должен знать, что план остался
+    # прежним.
+    result["power_plan"] = _revert_power_plan()
     result["power_throttling"] = "OK" if power_throttling_on() else "Ошибка"
     result["mmcss"] = "OK" if mmcss_off() else "Ошибка"
     return result
+
+
+def _revert_power_plan() -> str:
+    """
+    Вернуть план питания, который был до применения.
+
+    Возвращает честный отчёт: откуда взят план и что вышло.
+    """
+    # 1. План из бэкапа — точное значение.
+    try:
+        from . import backup_manager as _bm
+        ok, msg = _bm.restore_power_plan()
+        if ok:
+            return f"OK — {msg}"
+        # 2. Точки нет — ставим штатный «Сбалансированный».
+        if power_plan_balanced():
+            return "Сбалансированный (точки отката нет)"
+        return "Ошибка — не смог вернуть план питания"
+    except Exception as e:
+        print(f"[power] откат плана: {e}")
+        if power_plan_balanced():
+            return "Сбалансированный (точки отката нет)"
+        return "нет данных"
