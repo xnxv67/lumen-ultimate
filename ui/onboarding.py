@@ -35,9 +35,44 @@ class Onboarding(QDialog):
             }}
         """)
 
-        self._chosen_profile = "balanced"
+        # ⚠ Профиль определяется по железу, а не ставится вручную.
+        #
+        # Раньше здесь стоял _chosen_profile = "balanced" для
+        # всех. То есть при первом запуске программа молча
+        # выбирала «баланс» независимо от компьютера: и на
+        # Ryzen 5 7500F с 15 ГБ, и на чём-то слабом. Пользователь
+        # получал более осторожный профиль, чем машина выдерживает,
+        # и объяснения этому не было нигде.
+        #
+        # Теперь выбор делает auto_tuner.detect_profile() — тот
+        # же код, что и в основном применении, чтобы визард и
+        # кнопка «Оптимизировать» не спорили друг с другом.
+        self._detected_reason = ""
+        self._chosen_profile = self._detect_profile_for_picker()
+
         self._init_ui()
         self._goto(0)
+
+    # Профили auto_tuner и профили приложения называются
+    # по-разному: «шутер» там, «максимум» здесь. Словари
+    # разные, поэтому соответствие объявлено явно, а не
+    # подставляется по совпадению имени.
+    _TUNER_TO_APP = {
+        "safe": "safe",
+        "balanced": "balanced",
+        "shooter": "aggressive",
+    }
+
+    def _detect_profile_for_picker(self) -> str:
+        """Профиль, подходящий этому компьютеру, в терминах UI."""
+        try:
+            from core import auto_tuner
+            name, reason = auto_tuner.detect_profile()
+            self._detected_reason = reason
+            return self._TUNER_TO_APP.get(name, "balanced")
+        except Exception as e:
+            print(f"[onboarding] профиль не определён: {e}")
+            return "balanced"
 
     # ============================================================
     # UI
@@ -86,11 +121,23 @@ class Onboarding(QDialog):
         self.stack.setStyleSheet("background: transparent;")
         root.addWidget(self.stack, 1)
 
-        self.stack.addWidget(self._make_page_welcome())
-        self.stack.addWidget(self._make_page_system())
-        # Экран выбора профиля убран: визард больше НИЧЕГО не предлагает
-        # и НИЧЕГО не применяет. Профиль выбирается вручную позже,
-        # кнопкой «⚡ Профиль» в топбаре — с бэкапом и откатом.
+        # ⚠ Визард оставлен на ОДНОЙ странице.
+        #
+        # Раньше их было три: приветствие → «комплектующие» →
+        # выбор профиля. Страницу профиля удалили раньше, потому
+        # что визард ничего не применял. Остались две, и обе
+        # бесполезны: приветствие ни о чём не сообщает, а
+        # «комплектующие» просто перечисляет процессор, память и
+        # видеокарту — то, что и так видно в системе.
+        #
+        # Пользователь: «стартовое окно, где два раза надо
+        # нажимать “Далее”, бесполезное». Правильно — нажимать
+        # было нечего.
+        #
+        # Теперь это один экран с выбором профиля, и кнопка сразу
+        # «Готово». Профиль при этом не выдумывается, а
+        # определяется по железу — см. _detected_profile.
+        self.stack.addWidget(self._make_page_profile())
 
         # --- Футер с кнопками ---
         footer = QFrame()
@@ -177,85 +224,6 @@ class Onboarding(QDialog):
     # ============================================================
     # ЭКРАН 1 — ПРИВЕТСТВИЕ
     # ============================================================
-    def _make_page_welcome(self) -> QWidget:
-        page = QWidget()
-        page.setStyleSheet("background: transparent;")
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(48, 32, 48, 32)
-        lay.setSpacing(16)
-
-        lay.addStretch()
-
-        big = QLabel("◈")
-        big.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        big.setStyleSheet(f"""
-            color: {theme.ACCENT};
-            font-size: 72px;
-            font-weight: 300;
-            background: transparent;
-        """)
-        lay.addWidget(big)
-
-        h1 = QLabel("Lumen Ultimate")
-        h1.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        h1.setStyleSheet(f"""
-            color: {theme.TEXT};
-            font-size: 32px;
-            font-weight: 800;
-            background: transparent;
-            letter-spacing: 3px;
-        """)
-        lay.addWidget(h1)
-
-        sub = QLabel("Оптимизатор Windows для геймеров")
-        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub.setStyleSheet(f"""
-            color: {theme.TEXT_DIM};
-            font-size: 15px;
-            background: transparent;
-        """)
-        lay.addWidget(sub)
-
-        lay.addSpacing(20)
-
-        # Три плитки-преимущества
-        tiles = QHBoxLayout()
-        tiles.setSpacing(10)
-        tiles.addStretch()
-
-        for emoji, title, desc in [
-            ("⚡", "Одна кнопка", "Без ручного\nкопания в реестре"),
-            ("🛡", "Безопасно", "Каждый твик\nможно откатить"),
-            # ⚠ Раньше здесь стояло «+5-15% FPS — убирает микрофризы».
-            # Обещание ничем не подтверждено, и хуже того: часть
-            # «твиков от микрофризов» на Ryzen 5000/7000 микрофризы
-            # СОЗДАЁТ (EnablePreemption=0). Человек, который поверил
-            # обещанию и не заметил разницы, решит, что программа
-            # сломала игру — и напишет это разработчику.
-            #
-            # Что правда: часть настроек действительно убирает то,
-            # что мешает. Насколько — зависит от игры и железа,
-            # замеров на живых машинах нет, поэтому конкретную
-            # цифру назвать нельзя.
-            ("📈", "Ровнее кадры", "Убирает то,\nчто мешает"),
-        ]:
-            tiles.addWidget(self._make_advantage_tile(emoji, title, desc))
-
-        tiles.addStretch()
-        lay.addLayout(tiles)
-
-        lay.addStretch()
-
-        hint = QLabel("Нажми «Далее» — подберём профиль под твой ПК")
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint.setStyleSheet(f"""
-            color: {theme.TEXT_MUTED};
-            font-size: {theme.FONT_SMALL}px;
-            background: transparent;
-        """)
-        lay.addWidget(hint)
-
-        return page
 
     def _make_advantage_tile(self, emoji: str, title: str, desc: str) -> QFrame:
         f = QFrame()
@@ -303,98 +271,7 @@ class Onboarding(QDialog):
     # ============================================================
     # ЭКРАН 2 — СИСТЕМА
     # ============================================================
-    def _make_page_system(self) -> QWidget:
-        page = QWidget()
-        page.setStyleSheet("background: transparent;")
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(48, 32, 48, 32)
-        lay.setSpacing(12)
 
-        h = QLabel("Твоя система")
-        h.setStyleSheet(f"""
-            color: {theme.TEXT};
-            font-size: 22px;
-            font-weight: 800;
-            background: transparent;
-        """)
-        lay.addWidget(h)
-
-        sub = QLabel("Lumen подстроит рекомендации под твоё железо")
-        sub.setStyleSheet(f"""
-            color: {theme.TEXT_MUTED};
-            font-size: {theme.FONT_MAIN}px;
-            background: transparent;
-            padding-bottom: 8px;
-        """)
-        lay.addWidget(sub)
-
-        # Карточка с инфой
-        self.sys_card = QFrame()
-        self.sys_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.sys_card.setStyleSheet(f"""
-            QFrame {{
-                background-color: rgba(139, 92, 246, 0.1);
-                border: 1px solid rgba(139, 92, 246, 0.22);
-                border-radius: 12px;
-            }}
-        """)
-        card_lay = QVBoxLayout(self.sys_card)
-        card_lay.setContentsMargins(20, 16, 20, 16)
-        card_lay.setSpacing(10)
-
-        self.sys_rows = {}
-        for key, emoji, label in [
-            ("cpu", "🧠", "Процессор"),
-            ("gpu", "🎮", "Видеокарта"),
-            ("ram", "💾", "Память"),
-            ("windows", "🪟", "Windows"),
-        ]:
-            row = QHBoxLayout()
-            row.setSpacing(10)
-
-            ic = QLabel(emoji)
-            ic.setFixedWidth(24)
-            ic.setStyleSheet("font-size: 16px; background: transparent;")
-            row.addWidget(ic)
-
-            lbl = QLabel(label)
-            lbl.setFixedWidth(100)
-            lbl.setStyleSheet(f"""
-                color: {theme.TEXT_MUTED};
-                font-size: {theme.FONT_SMALL}px;
-                background: transparent;
-            """)
-            row.addWidget(lbl)
-
-            val = QLabel("—")
-            val.setWordWrap(True)
-            val.setStyleSheet(f"""
-                color: {theme.TEXT};
-                font-size: {theme.FONT_MAIN}px;
-                font-weight: 600;
-                background: transparent;
-            """)
-            row.addWidget(val, 1)
-
-            self.sys_rows[key] = val
-            card_lay.addLayout(row)
-
-        lay.addWidget(self.sys_card)
-        lay.addStretch()
-
-        # Наполняем данными
-        self._fill_system_info()
-
-        return page
-
-    def _fill_system_info(self):
-        try:
-            summary = compat.get_system_summary()
-            for key, val_widget in self.sys_rows.items():
-                v = summary.get(key, "—")
-                val_widget.setText(v if v else "—")
-        except Exception as e:
-            print(f"[onboarding] system info: {e}")
 
     # ============================================================
     # ЭКРАН 3 — ПРОФИЛЬ
@@ -440,21 +317,42 @@ class Onboarding(QDialog):
         # а внутри модулей вредные твики вырезаны. «Агрессивный»
         # и ULTIMATE отличались от «Сбалансированного» почти ничем,
         # и четыре почти одинаковых варианта только запутывали.
-        for pid, emoji, title, desc, recommended in [
+        for pid, emoji, title, desc, _was_rec in [
             ("safe", "\U0001F4CB", "По умолчанию",
              "Только проверенное. Точно ничего не сломает.",
-             True),
-            ("balanced", "\u2696", "Баланс",
+             False),
+            ("balanced", "⚖", "Баланс",
              "Оптимум для большинства: Windows, видеокарта, сеть.",
              False),
-            ("aggressive", "\u26A1", "Максимум",
+            ("aggressive", "⚡", "Максимум",
              "Всё, что может ускорить. Карта греется сильнее.",
              False),
         ]:
-            card = self._make_profile_card(pid, emoji, title, desc, recommended)
+            # ⚠ Рекомендуемым помечается профиль, определённый по
+            # железу, а не зашитый. Раньше «рекомендация» стояла
+            # жёстко на «по умолчанию», то есть на первом экране
+            # подсказка говорила одно, а применялось другое.
+            recommended = (pid == self._chosen_profile)
+            card = self._make_profile_card(
+                pid, emoji, title, desc, recommended)
             lay.addWidget(card)
 
         lay.addStretch()
+
+        # ⚠ Почему именно этот профиль — прямой ответ на вопрос
+        # «почему так?». Человек видит, что выбор сделан по его
+        # железу, а не взят с потолка.
+        if self._detected_reason:
+            why = QLabel(f"📊 Для этого компьютера выбран "
+                         f"профиль выше — {self._detected_reason}")
+            why.setWordWrap(True)
+            why.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: {theme.FONT_SMALL}px;
+                background: transparent;
+                padding-top: 6px;
+            """)
+            lay.addWidget(why)
 
         hint = QLabel(
             "💡 Ничего не применяется автоматически. Профиль только "
