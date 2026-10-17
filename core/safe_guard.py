@@ -151,3 +151,91 @@ def reason(tweak_id: str) -> str:
     except Exception:
         pass
     return ""
+
+
+# ============================================================
+# НУЖНО ЛИ ПОДТВЕРЖДЕНИЕ
+# ============================================================
+
+def risk_level(tweak_id: str) -> str:
+    """
+    Насколько настройка опасна: "careful" | "none".
+
+    ⚠ Зачем отдельно от status_of. status_of и compat отвечают на
+    разные вопросы:
+
+      compat     — «подходит ли это настройка этому железу»;
+      risk_level — «навредит ли это человеку, если он ошибся».
+
+    На процессоре без X3D core_parking подходит идеально и при
+    этом греет. То есть вердикт «подходит» не значит «безопасно»,
+    и подтверждение нельзя запрашивать только по первому.
+
+    Метки риска живут в двух каталогах, и обе молчали:
+
+      nvidia_profiles.PARAMETERS[...]["risk"]
+      manual_tweaks.MANUAL_TWEAKS[...]["risk"]
+
+    Проверено на этой машине: все 8 параметров с risk=careful
+    получают от compat «ok», и 3 ручных твика из 22 тоже. То
+    есть подтверждение не спрашивалось ни разу — единственным
+    рубежом был compat, а он про пригодность.
+    """
+    try:
+        from . import nvidia_profiles
+        spec = nvidia_profiles.PARAMETERS.get(tweak_id)
+        if spec and spec.get("risk") == "careful":
+            return "careful"
+    except Exception:
+        pass
+
+    try:
+        from . import manual_tweaks
+        t = manual_tweaks.get_by_id(tweak_id)
+        if t and t.get("risk") == "🔴":
+            return "careful"
+    except Exception:
+        pass
+
+    return "none"
+
+
+def confirm_required(tweak_id: str, reason_text: str = "") -> tuple:
+    """
+    Нужно ли спрашивать подтверждение перед применением.
+
+    Возвращает (нужно, причина). «Нужно» означает «спросить», а не
+    «запретить»: правило проекта — настройка не прячется и не
+    запрещается, но опасная всегда требует согласия.
+
+    Порядок:
+      1. compat сказал warning  — уже разбирали, спрашиваем;
+      2. метка risk=careful      — вред при неверном выборе;
+      3. иначе не спрашиваем.
+
+    ⚠ blocked сюда не входит: его нельзя снять подтверждением,
+    им занимается status_of и apply_gate.
+    """
+    try:
+        from . import compat
+        status, why = compat.check_tweak(tweak_id)
+        if status == "warning":
+            return True, why
+        if status == "blocked":
+            return False, ""
+    except Exception:
+        pass
+
+    if risk_level(tweak_id) == "careful":
+        if reason_text:
+            return True, reason_text
+        try:
+            from . import nvidia_profiles
+            spec = nvidia_profiles.PARAMETERS.get(tweak_id) or {}
+            return True, spec.get("desc", "") or (
+                "настройка меняет то, что трудно заметить сразу")
+        except Exception:
+            return True, ("настройка помечена как опасная: "
+                          "ошибку в ней видно не сразу")
+
+    return False, ""

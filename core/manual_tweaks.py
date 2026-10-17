@@ -463,6 +463,27 @@ def apply(tweak_id: str, value=None, allow_warnings: bool = False) -> dict:
         return {"ok": False, "reason": reason,
                 "skipped": True, "status": "warning"}
 
+    # --- второй рубеж: метка риска ---
+    #
+    # ⚠ Проверка выше — про пригодность («подходит ли это железу»).
+    # Ниже — про вред. Разные вопросы, и раньше спрашивал только
+    # первый: bufferbloat_off помечен красным («ломает autotuning,
+    # YouTube грузится медленно»), а compat на этой машине молчит,
+    # то есть настройка включалась без вопроса.
+    #
+    # Проверка стоит здесь, в ядре, а не в интерфейсе: чтобы
+    # вызывающий не мог её пропустить. Интерфейс тоже спрашивает,
+    # чтобы вопрос задал человек, а не функция молча отказала.
+    try:
+        from core import safe_guard as _sg
+        need, why = _sg.confirm_required(tweak_id,
+                                         tweak.get("reason", ""))
+    except Exception:
+        need, why = False, ""
+    if need and not allow_warnings:
+        return {"ok": False, "reason": why,
+                "skipped": True, "status": "risk"}
+
     # --- значение ---
     num = None
     if value is not None:

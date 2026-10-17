@@ -783,6 +783,53 @@ class NvidiaTab(QWidget):
                                      "ничего не менялось")
             return
 
+        # ⚠ Подтверждение опасных параметров.
+        #
+        # Раньше его здесь не было вообще. Подтверждение бралось
+        # только из compat.check_tweak, а compat отвечает на
+        # вопрос «подходит ли настройка этому железу», а не
+        # «навредит ли она». Это разные вопросы: core_parking на
+        # процессоре без X3D подходит идеально и при этом греет.
+        #
+        # Измерено на этой машине: ВСЕ 8 параметров с
+        # risk=careful получают от compat «ok», поэтому вопрос не
+        # показывался ни разу. В их числе PState, HwSchMode и
+        # LowLatencyMode — первые два меняют планировщик целиком,
+        # а их связка роняла систему с KMODE_EXCEPTION_NOT_HANDLED
+        # на этой же машине.
+        #
+        # Спрашиваем один раз на весь набор, а не по окну на
+        # параметр: человек менял три значения, и три диалога
+        # подряд только приучают закрывать их не читая.
+        try:
+            from core import safe_guard as _sg
+            risky = []
+            for name in touched:
+                need, why = _sg.confirm_required(name)
+                if need:
+                    risky.append((name, why))
+        except Exception:
+            risky = []
+
+        if risky:
+            names = ", ".join(
+                np.PARAMETERS.get(n, {}).get("label", n) for n, _ in risky)
+            first = risky[0][1] or "ошибку в ней видно не сразу"
+            extra = (f"\n\nИ ещё {len(risky) - 1}: "
+                     if len(risky) > 1 else "")
+            reply = QMessageBox.question(
+                self, "Требует подтверждения",
+                f"Эти настройки меняют то, что трудно заметить "
+                f"сразу:\n\n{names}{extra}\n\n{first}\n\n"
+                f"Применить всё равно?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if reply != QMessageBox.StandardButton.Yes:
+                self.lbl_status.setText(
+                    "Не применено — нужно подтверждение")
+                return
+
         # ⚠ Добавлено. Здесь пишется в ветку карты и в
         # HKEY_LOCAL_MACHINE\...\GraphicsDrivers, а точки отката
         # не создавалось: кнопка «Применить» меняла систему, и

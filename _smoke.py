@@ -423,6 +423,53 @@ try:
     except Exception as e:
         fail(f"панель NVIDIA: {type(e).__name__}: {e}")
 
+# 6.6 Подтверждение спрашивает про вред, а не про пригодность
+    try:
+        from core import safe_guard as sg
+        import core.nvidia_profiles as np
+        quiet = []
+        for n, s in np.PARAMETERS.items():
+            if s.get("risk") == "careful":
+                need, _ = sg.confirm_required(n)
+                if not need:
+                    quiet.append(f"{n} (панель NVIDIA)")
+        for t in mt.list_all():
+            if t.get("risk") == "🔴":
+                need, _ = sg.confirm_required(t["id"])
+                if not need:
+                    quiet.append(f"{t['id']} (красный ручной)")
+        if quiet:
+            fail(f"опасные без подтверждения: {quiet}")
+        else:
+            ok("все помеченные опасными спрашивают подтверждение")
+    except Exception as e:
+        fail(f"подтверждение опасных: {type(e).__name__}: {e}")
+
+    # 6.7 Ни один путь применения не пишет без точки отката
+    try:
+        import inspect
+        import ui.tab_tweaks as _tt
+        import ui.tab_nvidia as _tn
+        w_src = inspect.getsource(_tt.TweakWorker.run)
+        check_ok = (w_src.find("create_backup") != -1
+                    and w_src.find("create_backup")
+                    < w_src.find("fn()"))
+        if check_ok:
+            ok("TweakWorker: точка отката раньше записи")
+        else:
+            fail("TweakWorker: точка отката не раньше записи")
+
+        n_src = inspect.getsource(_tn.NvidiaTab._apply_changed)
+        n_ok = (n_src.find("create_backup") != -1
+                and n_src.find("create_backup")
+                < n_src.find("apply_parameter"))
+        if n_ok:
+            ok("панель NVIDIA: точка отката раньше записи")
+        else:
+            fail("панель NVIDIA: точка отката не раньше записи")
+    except Exception as e:
+        fail(f"точка отката до записи: {type(e).__name__}: {e}")
+
 except Exception as e:
     fail(f"инварианты: {type(e).__name__}: {e}")
     RESULTS.append(traceback.format_exc())

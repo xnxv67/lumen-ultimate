@@ -794,6 +794,26 @@ class TweaksTab(QWidget):
                 return
             allow = True
 
+        # ⚠ Второй рубеж: метка риска. compat молчит о bufferbloat_off
+        # («ломает autotuning, YouTube грузится медленно»), а
+        # настройка помечена красным.
+        try:
+            from core import safe_guard as _sg
+            need, why = _sg.confirm_required(tid)
+        except Exception:
+            need, why = False, ""
+        if need:
+            ans = QMessageBox.question(
+                self, "Требует подтверждения",
+                f"«{label}»\n\n{why or t.get('reason', '')}\n\n"
+                f"{'Включить' if state else 'Выключить'} всё равно?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                self._revert_manual(tid)
+                return
+
         try:
             res = _mt.apply(tid, allow_warnings=allow)
         except Exception as e:
@@ -1205,6 +1225,28 @@ class TweaksTab(QWidget):
             ans = QMessageBox.question(
                 self, "Требует подтверждения",
                 f"«{label}»\n\n{reason}\n\n"
+                f"{'Включить' if state else 'Выключить'} всё равно?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                self._revert_row(tid)
+                return
+
+        # ⚠ Повторная проверка через safe_guard: compat отвечает
+        # «подходит ли по железу», а метка риска — «навредит ли».
+        # Раньше спрашивал только compat, и настройка с risk
+        # careful получала «ок» и включалась молча.
+        try:
+            from core import safe_guard as _sg
+            need, why = _sg.confirm_required(tid)
+        except Exception:
+            need, why = False, ""
+        if need:
+            ans = QMessageBox.question(
+                self, "Требует подтверждения",
+                f"«{label}» — настройка помечена как опасная.\n\n"
+                f"{why}\n\n"
                 f"{'Включить' if state else 'Выключить'} всё равно?",
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
