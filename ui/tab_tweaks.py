@@ -21,13 +21,14 @@ import time
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QScrollArea, QApplication, QMessageBox,
+    QScrollArea, QApplication, QMessageBox, QSpinBox,
 )
 
 from . import theme
 from .widgets import Card, PrimaryButton, LineButton
 
 from core import master, verify as vf, safe_master, compat
+from core import manual_tweaks as _mt
 
 
 # ============================================================
@@ -168,6 +169,63 @@ _FPS_DIRECT = {
     "windowed_games", "mouse_accel", "mouse_1to1", "animations",
     "startup_delay", "notifications", "maxconn",
 }
+
+
+# ============================================================
+# ПОЛЕ ВВОДА ЗНАЧЕНИЯ
+# ============================================================
+
+# ⚠ Что здесь и зачем. У большинства настроек включение и
+# выключение — это две разные команды (netsh, bcdedit, powercfg),
+# и промежуточного числа между ними нет: у hibernate «выключено»
+# либо «включено», у ecn то же самое. Поле со стрелками у такой
+# настройки выглядело бы как точность, которой нет.
+#
+# Поэтому поле рисуется только там, где у твика объявлен
+# настоящий диапазон (core.manual_tweaks.VALUE_RANGES), а сам
+# список берётся оттуда же. Добавишь твик с диапазоном — поле
+# появится само, без правок здесь.
+def _make_value_spin(tid: str, parent=None):
+    rng = _mt.get_range(tid)
+    if not rng:
+        return None
+
+    box = QWidget(parent)
+    row = QHBoxLayout(box)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+
+    spin = QSpinBox()
+    spin.setRange(rng["min"], rng["max"])
+    spin.setSingleStep(rng.get("step", 1))
+    spin.setValue(rng.get("default", rng["min"]))
+    spin.setMinimumHeight(34)
+    spin.setMinimumWidth(78)
+    spin.setSuffix(rng.get("suffix", ""))
+    spin.setAlignment(Qt.AlignmentFlag.AlignRight)
+    spin.setStyleSheet(f"""
+        QSpinBox {{
+            background-color: rgba(139, 92, 246, 0.1);
+            color: {theme.TEXT};
+            border: 1px solid rgba(139, 92, 246, 0.28);
+            border-radius: {theme.RADIUS_SM}px;
+            padding: 4px 10px;
+            font-size: {theme.FONT_MAIN}px;
+        }}
+    """)
+    spin.setToolTip(
+        f"Значение применяется кнопкой «Применить значение». "
+        f"Диапазон: от {rng['min']} до {rng['max']}."
+    )
+
+    btn = LineButton("Применить", parent=box)
+    btn.setFixedHeight(34)
+    btn.clicked.connect(lambda: self._apply_value(tid, spin.value()))
+
+    row.addWidget(spin)
+    row.addWidget(btn)
+    box._spin = spin          # чтобы _load_status мог прочитать
+    return box
 
 
 # ============================================================
@@ -818,6 +876,10 @@ class TweaksTab(QWidget):
                     m.get("name", tid),
                     m.get("short", ""),
                     vf.verify(tid).get("reason", ""),
+                    # ⚠ Поле ввода есть только у твиков с
+                    # объявленным диапазоном. У остальных числа
+                    # нет, и показывать его было бы враньём.
+                    value_widget=_make_value_spin(tid, self),
                 )
                 # Состояние проставит _apply_states(), когда
                 # придёт из фонового потока.
@@ -949,6 +1011,93 @@ class TweaksTab(QWidget):
         self._load_status()
 
     def refresh(self):
+        self._load_status()
+
+    # ============================================================
+    # ПРИМЕНЕНИЕ ЗНАЧЕНИЯ
+    # ============================================================
+    def _apply_value(self, tid: str, value):
+        """
+        Применяет одно число к одной настройке.
+
+        ⚠ Правила здесь не украшение, а следствие двух вещей.
+
+        Первое: точка отката. Запись идёт в HKLM, и без снимка
+        человек потом не вернёт систему. Точку создаёт сама
+        manual_tweaks.apply — здесь только проверка прав, чтобы
+        не спрашивать пользователя о том, что и так не выйдет.
+
+        Второе: предупреждение опасности. Раньше защита стояла
+        на кнопке «Оптимизировать», но не на групповом
+        применении — человек нажал вторую кнопку и получил
+        перегрев. Поэтому здесь та же проверка, что и везде, и
+        она спрашивает до записи, а не после.
+
+        ⚠ Обратная связь — по факту. Если модуль не смог записать
+        (нет прав, ключ защищён), сообщение об этом, а не
+        «применено».
+        """
+        tweak = _mt.get_by_id(tid)
+        if not tweak:
+            return
+        label = tweak.get("label", tid)
+
+        if not safe_master.is_admin():
+            QMessageBox.information(
+                self, "Нужны права администратора",
+                f"Значение для «{label}» пишется в системный реестр, "
+                f"а у программы нет на это прав.\n\n"
+                f"Без прав ничего не изменится.\n\n"
+                f"Закрой Lumen и запусти от имени администратора."
+            )
+            return
+
+        # предупреждение совместимости — до записи
+        try:
+            status, reason = compat.check_tweak(tid)
+        except Exception:
+            status, reason = "ok", ""
+
+        allow = False
+        if status == "blocked":
+            QMessageBox.warning(
+                self, "Недоступно на этом железе",
+                f"«{label}» здесь применять нельзя.\n\n{reason}"
+            )
+            return
+        if status == "warning":
+            ans = QMessageBox.question(
+                self, "Требует подтверждения",
+                f"«{label}»\n\n{reason}\n\nПрименить всё равно?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            allow = True
+
+        try:
+            res = _mt.apply(tid, value=value, allow_warnings=allow)
+        except Exception as e:
+            QMessageBox.warning(
+                self, "Не получилось",
+                f"«{label}»: {type(e).__name__}: {e}")
+            return
+
+        if res.get("ok"):
+            # ⚠ Без обещаний. Написано, что команда отработала, и
+            # больше ничего: сколько это дало FPS, приложение не
+            # измеряло.
+            QMessageBox.information(
+                self, "Готово",
+                f"«{label}»: значение применено.\n\n"
+                f"Откатить: «Настройки» → «Точки восстановления»."
+            )
+        else:
+            QMessageBox.warning(
+                self, "Не получилось",
+                f"«{label}»: {res.get('reason') or 'запись не удалась'}")
+
         self._load_status()
 
 

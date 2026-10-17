@@ -608,6 +608,7 @@ class TweakRow(QFrame):
         short: str = "",
         tooltip_text: str = "",
         on_toggle=None,
+        value_widget=None,
         parent=None,
     ):
         super().__init__(parent)
@@ -618,6 +619,12 @@ class TweakRow(QFrame):
         self.short = short
         self.tooltip_text = tooltip_text
         self._on_toggle_cb = on_toggle
+        # ⚠ Добавлено. Поле ввода есть не у каждой строки: у
+        # большинства настроек включение и выключение — это две
+        # разные команды, и числа между ними нет. Поле передаёт
+        # тот, кому оно нужно, поэтому класс остаётся прежним для
+        # всех существующих вызовов.
+        self._value_widget = value_widget
 
         self._build_ui()
         TweakRow._instances.append(self)
@@ -672,6 +679,14 @@ class TweakRow(QFrame):
         self._txt_layout.addWidget(self._short_label)
 
         self._main_layout.addLayout(self._txt_layout, 1)
+
+        # ⚠ Поле входит между текстом и переключателем: глаз идёт
+        # слева направо, значение относится к настройке, а
+        # переключатель — это про неё же. Справа от него поле
+        # выглядело бы частью следующей строки.
+        if self._value_widget is not None:
+            self._main_layout.addWidget(
+                self._value_widget, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self._toggle_widget = CompatToggle(self.tweak_id)
         self._toggle_widget.toggled.connect(self._handle_toggle)

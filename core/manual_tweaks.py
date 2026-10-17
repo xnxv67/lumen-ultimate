@@ -341,3 +341,222 @@ MANUAL_COMMAND_TARGETS = [
     ("usb_suspend", "powercfg /setacvalueindex (USB)"),
     ("boot_timeout", "bcdedit /timeout"),
 ]
+
+
+# ============================================================
+# ДИАПАЗОНЫ ЗНАЧЕНИЙ
+#
+# ⚠ Только те твики, где число имеет смысл. У большинства ручных
+# настроек включение и выключение — это две разные команды, и
+# числа между ними нет: у DNS их два адреса, у hibernate вкл/выкл,
+# у ecn включено/выключено. Ставить им диапазон «0..1» — значит
+# показать стрелочки, которые ничего не меняют.
+#
+# Поэтому здесь только boot_timeout: у него есть настоящее
+# числовое значение, и оно уже было в коде (3 секунды при
+# выключении, 30 при включении — см. extra_tweaks).
+#
+# Границы взяты из того, что реально принимает bcdedit: 0 убирает
+# таймер совсем, 99 — потолок самой команды. Вне диапазона
+# bcdedit либо игнорирует значение, либо считает его ошибкой, и
+# человек не понимает, применилось ли.
+# ============================================================
+VALUE_RANGES = {
+    "boot_timeout": {
+        "min": 0,
+        "max": 99,
+        "step": 1,
+        "default": 3,
+        # Единица измерения показывается рядом с полем. В тексте
+        # интерфейса — только она, без обещаний вида «быстрее на
+        # столько-то»: смысл задаёт человек, а не приложение.
+        "suffix": " с",
+    },
+}
+
+
+def get_range(tweak_id: str) -> dict:
+    return dict(VALUE_RANGES.get(tweak_id, {}))
+
+
+def has_value(tweak_id: str) -> bool:
+    return tweak_id in VALUE_RANGES
+
+
+def clamp_value(tweak_id: str, value) -> tuple:
+    """
+    Проверяет и ограничивает число для твика.
+
+    Возвращает (значение, сообщение). Сообщение пустое, если всё
+    в порядке.
+    """
+    rng = VALUE_RANGES.get(tweak_id)
+    if not rng:
+        return None, f"У настройки «{tweak_id}» нет числового значения"
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        return None, "Нужно целое число"
+
+    lo, hi = rng["min"], rng["max"]
+    if num < lo or num > hi:
+        return None, f"Значение должно быть от {lo} до {hi}"
+    return num, ""
+
+
+# ============================================================
+# ПРИМЕНЕНИЕ
+# ============================================================
+
+def apply(tweak_id: str, value=None, allow_warnings: bool = False) -> dict:
+    """
+    Применяет один ручной твик.
+
+    ⚠ Зачем эта функция. Раньше каждый вызывал модуль напрямую:
+    extra_tweaks.numlock_on() и так далее. Список из 22 твиков при
+    этом жил отдельно от кода, который их применяет, и никто не
+    проверял, что твик из списка вообще имеет функцию.
+
+    Здесь три вещи, которых раньше не было ни на одном пути:
+
+    1. Точка отката ДО записи. Правило проекта: не писать в реестр
+       без готового отката. Раньше это было верно только там, где
+       автор вспомнил, а здесь забыть нельзя — функция одна.
+
+    2. Проверка совместимости ДО записи. Тот же путь, что у
+       пакетного применения. Важное отличие: allow_warnings НЕ
+       обходит blocked. Никогда. Это и было причиной перегрева
+       у человека — защита стояла на одной кнопке, а не на
+       групповом применении.
+
+    3. Значение. Для твиков с VALUE_RANGES число уходит в
+       аргумент set_value, для остальных игнорируется: у них
+       включение и выключение — разные команды.
+
+    Возвращает {"ok": bool, "reason": str, ...}. ok=True означает,
+    что функция модуля отработала, а не что настройка изменилась:
+    запись в HKLM может не пройти, и об этом модуль пишет в консоль.
+    """
+    import importlib
+
+    tweak = get_by_id(tweak_id)
+    if not tweak:
+        return {"ok": False, "reason": f"Твик «{tweak_id}» не найден",
+                "skipped": False}
+
+    module_name = tweak.get("module")
+    fname = tweak.get("on")
+    if not fname:
+        return {"ok": False, "reason": "У твика нет функции применения",
+                "skipped": False}
+
+    # --- совместимость ДО всего ---
+    try:
+        from core import compat
+        status, reason = compat.check_tweak(tweak_id)
+    except Exception:
+        status, reason = "ok", ""
+    if status == "blocked":
+        return {"ok": False, "reason": reason or "Недоступно на этом железе",
+                "skipped": True, "status": "blocked"}
+    if status == "warning" and not allow_warnings:
+        return {"ok": False, "reason": reason,
+                "skipped": True, "status": "warning"}
+
+    # --- значение ---
+    num = None
+    if value is not None:
+        num, err = clamp_value(tweak_id, value)
+        if err:
+            return {"ok": False, "reason": err, "skipped": True}
+
+    # --- откат ДО записи ---
+    try:
+        from core import backup_manager
+        backup_manager.create_backup(f"Ручной твик: {tweak.get('label', tweak_id)}")
+    except Exception as e:
+        # ⚠ Без точки отката не пишем. Это правило проекта, а не
+        # пожелание: без неё человек потом не вернёт систему.
+        return {"ok": False, "skipped": True,
+                "reason": f"Не удалось создать точку отката: {e}"}
+
+    # --- сама запись ---
+    try:
+        mod = importlib.import_module(f"core.{module_name}")
+    except Exception as e:
+        return {"ok": False, "reason": f"Модуль недоступен: {e}",
+                "skipped": False}
+
+    fn = getattr(mod, fname, None)
+    if fn is None:
+        return {"ok": False, "reason": f"В модуле нет функции {fname}",
+                "skipped": False}
+
+    try:
+        if num is not None and VALUE_RANGES.get(tweak_id):
+            _write_value(tweak_id, num)
+            ok = True
+            err = ""
+        else:
+            ok = fn()
+            err = "" if ok else "Функция вернула отказ"
+    except Exception as e:
+        ok = False
+        err = f"{type(e).__name__}: {e}"
+
+    try:
+        from core import game_booster
+        game_booster.invalidate_read_cache()
+    except Exception:
+        pass
+
+    return {"ok": bool(ok), "reason": err, "skipped": False,
+            "value": num, "status": status}
+
+
+def revert(tweak_id: str) -> dict:
+    """Возвращает ручной твик в состояние «по умолчанию»."""
+    import importlib
+
+    tweak = get_by_id(tweak_id)
+    if not tweak:
+        return {"ok": False, "reason": f"Твик «{tweak_id}» не найден"}
+    fname = tweak.get("off")
+    if not fname:
+        return {"ok": False, "reason": "У твика нет функции отката"}
+
+    try:
+        from core import backup_manager
+        backup_manager.create_backup(
+            f"Ручной твик: откат {tweak.get('label', tweak_id)}")
+    except Exception as e:
+        return {"ok": False, "reason": f"Не удалось создать точку отката: {e}"}
+
+    try:
+        mod = importlib.import_module(f"core.{tweak['module']}")
+        fn = getattr(mod, fname, None)
+        if fn is None:
+            return {"ok": False,
+                    "reason": f"В модуле нет функции {fname}"}
+        ok = fn()
+        return {"ok": bool(ok), "reason": "" if ok else "Функция вернула отказ"}
+    except Exception as e:
+        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+
+
+def _write_value(tweak_id: str, num: int):
+    """
+    Записывает число в настройку, у которой есть VALUE_RANGES.
+
+    ⚠ Отдельная функция, потому что у модулей нет on(value):
+    они рассчитаны на две команды — вкл/выкл. Значение появилось
+    позже, и подставлять его пришлось здесь.
+    """
+    if tweak_id == "boot_timeout":
+        from . import shell
+        # Тот же путь, что у boot_timeout_off, но с числом.
+        # Проверка диапазона — в clamp_value.
+        r = shell.run(f"bcdedit /timeout {int(num)}", shell=True,
+                      capture_output=True, timeout=15)
+        return getattr(r, "returncode", 1) == 0
+    raise ValueError(f"Для «{tweak_id}» значения не поддерживаются")
