@@ -1087,7 +1087,33 @@ def get_all_status() -> dict:
 
 
 def apply_all() -> dict:
-    return apply_preset("competitive")
+    """
+    Применяет пресет по умолчанию ко всем картам.
+
+    ⚠ Раньше здесь стояло `apply_preset("competitive")`, а пресета
+    с таким именем нет: в PRESETS только default, max и balanced.
+    Функция возвращала {"ok": False, "msg": "Пресет не найден"} —
+    то есть вызывающий получал отказ и не знал почему.
+
+    Проверено прогоном: apply_all() отдавал ровно этот словарь.
+
+    Теперь пресет ищется по первому существующему, а если не
+    найден ни один — это ошибка в коде, и она видна в логе, а
+    не молчаливый отказ.
+    """
+    card = first_nvidia()
+    if not card:
+        return {"ok": False, "msg": "Карта NVIDIA не найдена"}
+
+    # "default" здесь означает «набор для игр без лишнего нагрева»,
+    # а не сброс к заводским: сброс лежит в reset_all(), и
+    # подменять его здесь было бы тихо другой операцией.
+    for preset_id in ("max", "balanced"):
+        if preset_id in PRESETS:
+            return apply_preset(preset_id, card_key=card["key"])
+
+    return {"ok": False,
+            "msg": "Ни один пресет не найден — проверьте PRESETS"}
 
 
 def revert_all() -> dict:

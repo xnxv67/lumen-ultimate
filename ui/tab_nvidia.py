@@ -810,6 +810,29 @@ class NvidiaTab(QWidget):
     def _apply_changed(self):
         ok = 0
         failed = []
+
+        # ⚠ Добавлено. Здесь пишется в ветку карты и в
+        # HKEY_LOCAL_MACHINE\...\GraphicsDrivers, а точки отката
+        # не создавалось: кнопка «Применить» меняла систему, и
+        # вернуть её было нечем, кроме ручного редактирования
+        # реестра. Везде в проекте перед записью снимок делается
+        # (create_backup в tab_ping, tab_disk, tab_privacy и
+        # др.), и здесь должна была быть та же строка.
+        #
+        # Снимок берётся ДО первой записи, а не после: если он
+        # не создался, параметры не применяются вообще.
+        try:
+            from core import backup_manager
+            backup_manager.create_backup("Профили видеокарты: применить")
+        except Exception as e:
+            self.lbl_status.setText("❌ Не удалось создать точку отката")
+            QMessageBox.warning(
+                self, "Нет точки отката",
+                f"Не удалось создать точку восстановления:\n{e}\n\n"
+                f"Без неё параметры не применяются — иначе откатить "
+                f"будет нечем.")
+            return
+
         for name, row in self._rows.items():
             try:
                 # ⚠ Раньше все параметры шли в apply_parameter, который

@@ -844,12 +844,23 @@ class HomeTab(QWidget):
 
         self.btn_quick = LineButton("⚡ Простые настройки")
         self.btn_quick.setMinimumHeight(38)
-        self.btn_quick.clicked.connect(lambda: self._go(21))
+        # ⚠ Раньше здесь стояло self._go(21). Вкладок в окне 17,
+        # то есть индексы 0..16, и 21 не существовал.
+        # _switch_tab проверяет диапазон и молча выходит, поэтому
+        # кнопка просто ничего не делала: ни ошибки, ни перехода.
+        # Проверено прогоном на этой машине — индексы 20 и 21
+        # вне диапазона, вкладка не меняется.
+        #
+        # Правильный индекс — 16 (EasyTab, «Простые настройки»).
+        self.btn_quick.clicked.connect(lambda: self._go(16))
         row.addWidget(self.btn_quick)
 
         self.btn_nvidia = LineButton("🎛 Профили видеокарты")
         self.btn_nvidia.setMinimumHeight(38)
-        self.btn_nvidia.clicked.connect(lambda: self._go(20))
+        # ⚠ Здесь было self._go(20) — тоже вне диапазона.
+        # Профили NVIDIA это индекс 14 (ui/main_window.py,
+        # _TAB_FACTORIES).
+        self.btn_nvidia.clicked.connect(lambda: self._go(14))
         row.addWidget(self.btn_nvidia)
 
         v.addLayout(row)

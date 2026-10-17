@@ -136,7 +136,74 @@ def _registry_keys_to_backup() -> list:
         seen.add(key)
         keys.append(item)
 
+    # ⚠ Добавлено: ветка видеокарты. Панель NVIDIA пишет 29
+    # параметров прямо в Class\{4d36...}\<номер карты>, и их не
+    # было в снимке вообще: в TWEAK_TARGETS этот путь стоял
+    # заглушкой ("CMD", "GPU Class: ...", ""), потому что формат
+    # (hive, путь, имя) не умеет подставить номер подключа.
+    #
+    # Итог: 29 параметров применялись, а «Откатить всё» их не
+    # возвращал. Номер подключа — тоже часть пути, он свой на
+    # каждой машине, поэтому ветки перечисляются здесь.
+    for item in _display_class_keys():
+        key = (item[0], item[1].lower(), item[2].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        keys.append(item)
+
     return keys
+
+
+def _display_class_keys() -> list:
+    """
+    Параметры ветки видеокарты + системные настройки графики.
+
+    ⚠ Ветка Class\\{4d36e968-...}\\0000 своя у каждой карты, номер
+    не угадать. Читаются в момент снимка, как и ветки адаптеров
+    для DNS.
+
+    Список имён берётся из nvidia_profiles — из того же места,
+    откуда панель их пишет. Иначе через месяц панель получит
+    новый параметр, а снимок об этом не узнает, и покрытие
+    разойдётся молча, как уже разошлось.
+    """
+    out = []
+    try:
+        from core import nvidia_profiles as _np
+    except Exception as e:
+        print(f"[backup] профили видеокарты: {e}")
+        return out
+
+    base = str(_np.NVIDIA_CLASS).replace("HKLM:", "").replace("HKLM", "")
+
+    # --- ветка карты ---
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as k:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                if not sub.isdigit():
+                    continue
+                for name in _np.PARAMETERS:
+                    # глобальные не пишутся в ветку карты
+                    if name in _np.GLOBAL_PARAMS:
+                        continue
+                    out.append(("HKLM", f"{base}\\{sub}", name))
+    except Exception as e:
+        print(f"[backup] ветки видеокарт: {e}")
+
+    # --- системные настройки графики ---
+    gpath = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
+    for name in _np.GLOBAL_PARAMS:
+        out.append(("HKLM", gpath, name))
+
+    return out
 
 
 def _dns_adapter_keys() -> list:
