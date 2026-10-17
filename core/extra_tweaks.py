@@ -51,23 +51,51 @@ def _run(cmd: str) -> bool:
         return False
 
 
+def _split_path(path: str):
+    """
+    'HKCU:\\Software\\Foo' -> (HKEY_CURRENT_USER, 'Software\\Foo')
+
+    ⚠ Раньше в трёх местах стояло `path[6:]` — срез на шесть
+    символов от начала строки. Для HKLM:, HKCU:, HKCR: это
+    работало, потому что после двоеточия сразу шёл слеш. Но для
+    numlock путь задан как 'HKU:\\.DEFAULT\\Control Panel\\Keyboard',
+    и символы идут так: H K U : \\ . D... Шестой символ (индекс 5) —
+    это точка перед DEFAULT, и срез её съедал.
+
+    Итог: numlock_on писал в HKU\\DEFAULT\\Control Panel\\Keyboard.
+    Такой ветки на машине нет — она создавалась заново и оставалась
+    пустой, а настоящее значение в HKU\\.DEFAULT\\... не менялось.
+    Тумблер показывал «выключено» при любом состоянии, потому что
+    numlock_get читал правильную ветку.
+
+    Проверено перехватом: до правки ветка записи была
+    HKU:DEFAULT\\Control Panel\\Keyboard, после — HKU:.DEFAULT\\...
+
+    Разбор через partition, а не срез: длина префикса не важна.
+    """
+    if not HAS_WINREG or not path:
+        return None, None
+    head, sep, tail = path.partition(":")
+    if not sep:
+        return None, None
+    hives = {
+        "HKLM": winreg.HKEY_LOCAL_MACHINE,
+        "HKCU": winreg.HKEY_CURRENT_USER,
+        "HKCR": winreg.HKEY_CLASSES_ROOT,
+        "HKU": winreg.HKEY_USERS,
+    }
+    hive = hives.get(head.strip().upper())
+    if hive is None:
+        return None, None
+    return hive, tail.lstrip("\\")
+
+
 def _reg_set(path: str, name: str, value, type_: str = "DWord") -> bool:
     if not HAS_WINREG:
         return False
     try:
-        if path.startswith("HKLM:"):
-            hive = winreg.HKEY_LOCAL_MACHINE
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKCU:"):
-            hive = winreg.HKEY_CURRENT_USER
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKCR:"):
-            hive = winreg.HKEY_CLASSES_ROOT
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKU:"):
-            hive = winreg.HKEY_USERS
-            subpath = path[6:].lstrip("\\")
-        else:
+        hive, subpath = _split_path(path)
+        if hive is None:
             return False
 
         if type_ == "DWord":
@@ -93,19 +121,8 @@ def _reg_del(path: str, name: str) -> bool:
     if not HAS_WINREG:
         return False
     try:
-        if path.startswith("HKLM:"):
-            hive = winreg.HKEY_LOCAL_MACHINE
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKCU:"):
-            hive = winreg.HKEY_CURRENT_USER
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKCR:"):
-            hive = winreg.HKEY_CLASSES_ROOT
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKU:"):
-            hive = winreg.HKEY_USERS
-            subpath = path[6:].lstrip("\\")
-        else:
+        hive, subpath = _split_path(path)
+        if hive is None:
             return False
         try:
             with winreg.OpenKey(hive, subpath, 0, winreg.KEY_WRITE) as k:
@@ -132,19 +149,8 @@ def _reg_read(path: str, name: str, default=None):
     if not HAS_WINREG:
         return default
     try:
-        if path.startswith("HKLM:"):
-            hive = winreg.HKEY_LOCAL_MACHINE
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKCU:"):
-            hive = winreg.HKEY_CURRENT_USER
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKCR:"):
-            hive = winreg.HKEY_CLASSES_ROOT
-            subpath = path[6:].lstrip("\\")
-        elif path.startswith("HKU:"):
-            hive = winreg.HKEY_USERS
-            subpath = path[6:].lstrip("\\")
-        else:
+        hive, subpath = _split_path(path)
+        if hive is None:
             return default
         with winreg.OpenKey(hive, subpath, 0, winreg.KEY_READ) as k:
             return winreg.QueryValueEx(k, name)[0]
@@ -394,11 +400,25 @@ def numlock_get() -> bool:
 
 
 def numlock_on():
-    return _reg_set('HKU:\\.DEFAULT\\Control Panel\\Keyboard', 'InitialKeyboardIndicators', '2', 'String')
+    # ⚠ Раньше здесь стоял путь 'HKU:\\.DEFAULT\\Control Panel\
+    # Keyboard'. _reg_set отрезает префикс куста по path[6:], то
+    # есть шесть символов, и точка перед DEFAULT терялась. Запись
+    # уходила в HKU\DEFAULT\... — такой ветки на машине нет, она
+    # просто создавалась заново, а настоящее значение в
+    # HKU\.DEFAULT\... оставалось прежним.
+    #
+    # Проверено перехватом: numlock_on писал в
+    # HKU:DEFAULT\Control Panel\Keyboard, тогда как numlock_get
+    # читал HKU:.DEFAULT\Control Panel\Keyboard. На этой машине
+    # первая ветка не существует, вторая есть и содержит
+    # InitialKeyboardIndicators = '2147483648'.
+    return _reg_set('HKU:\\.DEFAULT\\Control Panel\\Keyboard',
+                    'InitialKeyboardIndicators', '2', 'String')
 
 
 def numlock_off():
-    return _reg_set('HKU:\\.DEFAULT\\Control Panel\\Keyboard', 'InitialKeyboardIndicators', '0', 'String')
+    return _reg_set('HKU:\\.DEFAULT\\Control Panel\\Keyboard',
+                    'InitialKeyboardIndicators', '0', 'String')
 
 
 def auto_reboot_get() -> bool:

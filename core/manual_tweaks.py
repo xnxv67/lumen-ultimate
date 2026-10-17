@@ -240,3 +240,104 @@ def is_manual(tweak_id: str) -> bool:
 
 def count() -> int:
     return len(MANUAL_TWEAKS)
+
+
+# ============================================================
+# ОТКАТ
+#
+# ⚠ Зачем эти два списка. Ручные твики по определению не входят
+# в «Применить ВСЁ», поэтому их нет в state_snapshot.TWEAK_TARGETS
+# — и до этого изменения они не попадали в снимок. То есть
+# переключатель работал, а кнопка «Откатить всё» его не
+# возвращала. Ровно та поломка, ради которой откат и писался:
+# отчёт говорит «восстановлено», состояние прежнее.
+#
+# Списки читает core/backup_manager.py. Поэтому твик, добавленный
+# в MANUAL_TWEAKS, обязан появиться и здесь — иначе покрытие
+# разойдётся молча, как уже разошлось однажды.
+#
+# Формат как в TWEAK_TARGETS: (hive, путь, имя).
+# Ключ — id твика из MANUAL_TWEAKS, чтобы покрытие можно было
+# проверить по каждому твику отдельно, а не «сколько всего строк».
+# ============================================================
+
+MANUAL_REGISTRY_TARGETS = {
+    # ipv6: netsh гасит привязку, но DisabledComponents в реестре
+    # тоже меняется
+    "ipv6": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters",
+         "DisabledComponents"),
+    ],
+    # mpo
+    "mpo": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode"),
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\Dwm", "OverlayMinFPS"),
+    ],
+    # pagingexec
+    "pagingexec": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager"
+         r"\Memory Management", "DisablePagingExecutive"),
+    ],
+    # largesyscache
+    "largesyscache": [
+        ("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager"
+         r"\Memory Management", "LargeSystemCache"),
+    ],
+    # camera / mic
+    "camera_privacy": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion"
+         r"\CapabilityAccessManager\ConsentStore\webcam", "Value"),
+    ],
+    "mic_privacy": [
+        ("HKLM", r"SOFTWARE\Microsoft\Windows\CurrentVersion"
+         r"\CapabilityAccessManager\ConsentStore\microphone", "Value"),
+    ],
+    # numlock. ⚠ Точка перед DEFAULT обязательна: ветка называется
+    # именно HKU\.DEFAULT. Раньше срез path[6:] её терял, и
+    # настройка писалась не туда. Исправлено в extra_tweaks.
+    "numlock": [
+        ("HKU", r".DEFAULT\Control Panel\Keyboard",
+         "InitialKeyboardIndicators"),
+    ],
+    # auto_reboot
+    "auto_reboot": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU",
+         "NoAutoRebootWithLoggedOnUsers"),
+    ],
+    # dns_*: имя ветки — GUID, статический список невозможен.
+    # Их читает backup_manager._dns_adapter_keys() в момент
+    # снимка. Здесь только имя значения, ветки подставляются там.
+    "dns_cloudflare": [],
+    "dns_google": [],
+}
+
+
+def all_registry_targets() -> list:
+    """Плоский список (hive, путь, имя) для backup_manager."""
+    out = []
+    for items in MANUAL_REGISTRY_TARGETS.values():
+        out.extend(items)
+    return out
+
+
+# Твики, которые меняются командой. Их нельзя вернуть записью
+# значения обратно: netsh/powercfg/bcdedit хранят состояние там,
+# куда обычная запись в реестр не пишет. Поэтому они попадают в
+# список «откат не вернёт», чтобы отчёт не врал.
+MANUAL_COMMAND_TARGETS = [
+    ("teredo", "netsh interface teredo set state ..."),
+    ("ecn", "netsh int tcp set global ecncapability=..."),
+    ("tcp_timestamps", "netsh int tcp set global timestamps=..."),
+    ("tcp_chimney", "netsh int tcp set global chimney=..."),
+    ("rsc", "netsh int tcp set global rsc=..."),
+    ("rss", "netsh int tcp set global rss=..."),
+    ("qos", "Disable-NetAdapterBinding ms_pacer"),
+    ("ipv6", "Disable-NetAdapterBinding ms_tcpip6"),
+    ("dns_cloudflare", "Set-DnsClientServerAddress (адаптеры)"),
+    ("dns_google", "Set-DnsClientServerAddress (адаптеры)"),
+    ("bufferbloat_off", "netsh int tcp set global autotuninglevel=..."),
+    ("timer_resolution", "bcdedit /set disabledynamictick"),
+    ("hibernate", "powercfg /h off"),
+    ("usb_suspend", "powercfg /setacvalueindex (USB)"),
+    ("boot_timeout", "bcdedit /timeout"),
+]

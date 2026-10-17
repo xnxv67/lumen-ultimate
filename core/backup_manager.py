@@ -80,8 +80,17 @@ def _registry_keys_to_backup() -> list:
                 if not item:
                     continue
                 hive = item[0]
-                if hive not in ("HKLM", "HKCU"):
-                    continue          # команда или служебная запись
+                # ⚠ Раньше здесь стояло `if hive not in ("HKLM",
+                # "HKCU")`. Из-за этого молча выпадали два куста:
+                # HKU (InitialKeyboardIndicators у numlock) и
+                # HKCR (IsPinnedToNameSpaceTree у onedrive).
+                # Ни один из них не доходил до снимка, и откат их
+                # не возвращал. Отфильтровывать надо только CMD —
+                # у них нет ветки и имени.
+                if hive == "CMD":
+                    continue
+                if hive not in _HIVES:
+                    continue
                 try:
                     path, name = item[1], item[2]
                 except IndexError:
@@ -98,7 +107,67 @@ def _registry_keys_to_backup() -> list:
     except Exception as e:
         print(f"[backup] карта твиков недоступна: {e}")
 
+    # ⚠ Добавлено: ручные твики. Их 22, и они по определению не
+    # входят в «Применить ВСЁ», то есть в TWEAK_TARGETS их нет.
+    # Список берётся из ручного списка, а не зашит: если твик
+    # добавят туда и забудут про бэкап, покрытие снова разойдётся
+    # молча.
+    try:
+        from core import manual_tweaks as _mt
+        for item in _mt.all_registry_targets():
+            hive, path, name = item
+            key = (hive, path.lower(), name.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            keys.append(item)
+    except Exception as e:
+        print(f"[backup] ручные твики недоступны: {e}")
+
+    # ⚠ Добавлено: ветки адаптеров под DNS. Их нельзя зашить
+    # списком — имя ветки это GUID, он свой на каждой машине.
+    # Поэтому они читаются в момент снимка. Без этого переключение
+    # «DNS Cloudflare/Google» меняло NameServer на всех адаптерах,
+    # а откат его не возвращал.
+    for item in _dns_adapter_keys():
+        key = (item[0], item[1].lower(), item[2].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        keys.append(item)
+
     return keys
+
+
+def _dns_adapter_keys() -> list:
+    """
+    NameServer на каждом сетевом адаптере.
+
+    ⚠ Имена веток — GUID, поэтому статический список невозможен:
+    на этой машине их 8, на другой будет другое число и другие
+    имена. Читаются в момент создания снимка.
+
+    Список нужен ручным DNS-твикам: они идут через
+    Set-DnsClientServerAddress, и та пишет NameServer именно сюда.
+    Проверено на этой машине: у 7 из 8 адаптеров NameServer есть,
+    у одного (ecfd02c6-...) его нет вовсе.
+    """
+    out = []
+    base = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as k:
+            i = 0
+            while True:
+                try:
+                    sub = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                out.append(("HKLM", f"{base}\\{sub}", "NameServer"))
+    except Exception as e:
+        print(f"[backup] ветки адаптеров: {e}")
+    return out
 
 
 def _command_tweaks() -> list:
@@ -109,6 +178,14 @@ def _command_tweaks() -> list:
     список нужен, чтобы отчёт об откате говорил правду: если
     часть таких настроек откатить не удалось, человек должен
     знать про это, а не читать «откат выполнен».
+
+    ⚠ Список дополнен ручными твиками. Из 22 ручных командных
+    большинство — именно netsh/powercfg/bcdedit: teredo, ecn,
+    tcp_timestamps, tcp_chimney, rsc, rss, qos, dns, hibernate,
+    usb_suspend, boot_timeout, autotuning, bcdedit. Записью в
+    реестр их не вернуть — значение живёт в настройках стека, и
+    чтобы вернуть, нужна обратная команда. Поэтому они и должны
+    попадать в этот список, а не молча считаться откатанными.
     """
     out = []
     try:
@@ -121,6 +198,16 @@ def _command_tweaks() -> list:
                     break
     except Exception as e:
         print(f"[backup] команды твиков: {e}")
+
+    try:
+        from core import manual_tweaks as _mt
+        for tid, label in _mt.MANUAL_COMMAND_TARGETS:
+            if tid in {t for t, _ in out}:
+                continue
+            out.append((tid, label))
+    except Exception as e:
+        print(f"[backup] команды ручных твиков: {e}")
+
     return out
 
 
@@ -142,6 +229,29 @@ _EXTRA_REGISTRY_KEYS = [
     ("HKLM", r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode"),
 ]
 
+# ⚠ Все кусты, а не только HKLM и HKCU. Раньше снимок и откат
+# понимали ровно два куста, и всё остальное молча читалось не из
+# того места: HKU отдавался как HKLM, а HKCR — тоже как HKLM.
+# Из-за этого значение, записанное в HKU, читалось из HKLM (то
+# есть None), и откат затем писал None обратно — то есть
+# стирал значение вместо возврата.
+_HIVES = {
+    "HKLM": "HKEY_LOCAL_MACHINE",
+    "HKCU": "HKEY_CURRENT_USER",
+    "HKCR": "HKEY_CLASSES_ROOT",
+    "HKU": "HKEY_USERS",
+}
+
+
+def _hive(hive_str: str):
+    """'HKU' -> winreg.HKEY_USERS. None для неизвестного куста."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    name = _HIVES.get(hive_str)
+    return getattr(winreg, name) if name else None
+
 
 def _read_registry_snapshot() -> dict:
     """Читает все ключи, которые мы твикаем."""
@@ -154,7 +264,15 @@ def _read_registry_snapshot() -> dict:
         # _registry_keys_to_backup().
         keys_to_read = _registry_keys_to_backup()
         for hive_str, path, name in keys_to_read:
-            hive = winreg.HKEY_CURRENT_USER if hive_str == "HKCU" else winreg.HKEY_LOCAL_MACHINE
+            # ⚠ Раньше здесь стояло `... if hive_str == "HKCU"
+            # else HKEY_LOCAL_MACHINE`. Любой куст, кроме HKCU,
+            # читался как HKLM. Для HKU и HKCR это чтение не из
+            # той ветки: значение находилось как отсутствующее и
+            # попадало в снимок как None, а откат потом стирал
+            # его вместо возврата.
+            hive = _hive(hive_str)
+            if hive is None:
+                continue
             try:
                 with winreg.OpenKey(hive, path, 0, winreg.KEY_READ) as k:
                     value, _ = winreg.QueryValueEx(k, name)
@@ -604,7 +722,14 @@ def _restore_registry_value(key_path: str, value):
     name = parts[-1]
     path = "\\".join(parts[1:-1])
 
-    hive = winreg.HKEY_CURRENT_USER if hive_str == "HKCU" else winreg.HKEY_LOCAL_MACHINE
+    # ⚠ Раньше здесь стояло `... if hive_str == "HKCU" else
+    # HKEY_LOCAL_MACHINE` — то же, что было в снимке. Ошибка
+    # проходила незамеченной ровно потому, что обе стороны
+    # ошибались одинаково: значение читалось не оттуда и
+    # записывалось не туда. Теперь куст определяется по строке.
+    hive = _hive(hive_str)
+    if hive is None:
+        return
 
     if value is None:
         # Удаляем значение
