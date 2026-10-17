@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import (
 from . import theme
 from .widgets import Card, PrimaryButton, LineButton
 
-from core import master, verify as vf, safe_master
+from core import master, verify as vf, safe_master, compat
 
 
 # ============================================================
@@ -111,7 +111,7 @@ class TweakWorker(QThread):
     #   noeffect — записано, но эффекта на этой системе нет
     #   failed   — не изменилось, вот это настоящая ошибка
     #   skipped  — не для этой версии Windows
-    done = pyqtSignal(int, int, list, int)  # applied, failed, failed_ids, noeffect
+    done = pyqtSignal(int, int, list, int, list)  # applied, failed, failed_ids, noeffect
 
     def __init__(self, ids, mode, parent=None):
         super().__init__(parent)
@@ -129,11 +129,33 @@ class TweakWorker(QThread):
         applied = 0
         noeffect = 0
         failed = []
+        # Заблокированные для этой машины: показываем отдельно,
+        # потому что «применено 12» при пропущенных четырёх —
+        # это разные вещи, и молчать об этом нельзя.
+        skipped_blocked = []
         total = len(self.ids)
 
         for i, tid in enumerate(self.ids):
             try:
-                # ⚠ Твик, который не работает на этой версии
+                # ⚠ Главное. Здесь проверялась только версия
+                # Windows, а совместимость с железом — нет.
+                #
+                # То есть на процессоре с 3D V-Cache кнопка
+                # «Применить» в группе ставила core_parking в обход
+                # _X3D_BLOCKED: проверка стояла только в
+                # master.apply_all и в тумблере одиночной настройки.
+                #
+                # Ровно этим путём человек получил 90 градусов.
+                # Кнопка «Оптимизировать» была защищена, а эта — нет.
+                status, why = compat.check_tweak(tid)
+                if status == "blocked":
+                    # Абсолютно. Флаг «разрешить предупреждения»
+                    # его не снимает: запрет — не предупреждение.
+                    skipped_blocked.append((tid, why))
+                    self.progress.emit(tid, i + 1, total)
+                    continue
+
+                # Твик, который не работает на этой версии
                 # Windows, не применяем вовсе. Раньше он писался
                 # в реестр и попадал в «применено», хотя на
                 # Windows 11 старые ключи просто не читаются.
@@ -184,7 +206,8 @@ class TweakWorker(QThread):
             self.progress.emit(tid, i + 1, total)
             time.sleep(0.02)
 
-        self.done.emit(applied, len(failed), failed, noeffect)
+        self.done.emit(applied, len(failed), failed, noeffect,
+                          skipped_blocked)
 
     # что значит «настройка включена» в значении
     _ON = ("включено", "1", "on", "да", "работает", "true",
@@ -766,11 +789,12 @@ class TweaksTab(QWidget):
 
         self._worker = TweakWorker(ids, mode, self)
         self._worker.done.connect(
-            lambda ok, bad, failed, noeffect:
-                self._on_done(ok, bad, failed, noeffect))
+            lambda ok, bad, failed, noeffect, blocked:
+                self._on_done(ok, bad, failed, noeffect, blocked))
         self._worker.start()
 
-    def _on_done(self, ok, bad, failed, noeffect=0):
+    def _on_done(self, ok, bad, failed, noeffect=0,
+                  blocked=()):
         """
         Показывает честный результат.
 
@@ -796,6 +820,12 @@ class TweaksTab(QWidget):
             msg += (f"\nЗаписано без эффекта на FPS: {noeffect}\n"
                     f"   (отключение телеметрии, чистка, "
                     f"безопасность — полезно, но кадры не поднимет)")
+
+        if blocked:
+            msg += ("\n\nПропущено как неподходящее этому железу: "
+                    + str(len(blocked)))
+            for tid, why in list(blocked)[:6]:
+                msg += f"\n  \u00b7 {tid} \u2014 {why[:64]}"
 
         if bad:
             msg += f"\n\nНе удалось: {bad}"
