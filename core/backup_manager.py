@@ -411,6 +411,12 @@ def _collect_snapshot() -> dict:
     return {
         "timestamp": datetime.now().isoformat(),
         "windows_version": _get_win_version(),
+        # ⚠ Отпечаток машины. Точка ORIGINAL — обещание вернуть
+        # систему как было. Оно верно только для той машины, где
+        # снимок сделан, а create_original() раньше проверяла
+        # только «файл есть». Папка данных, попавшая в релиз,
+        # становилась обещанием откатить чужой компьютер.
+        "machine_id": _machine_id(),
         "registry": _read_registry_snapshot(),
         # ⚠ Добавлено. Приложение отключает 77 служб, и их тип
         # запуска записывался только начиная с этого коммита.
@@ -420,6 +426,17 @@ def _collect_snapshot() -> dict:
         "power_plan": _read_power_plan(),
         "processes": _read_processes_snapshot(),
     }
+
+
+def _machine_id() -> str:
+    """MachineGuid. Пусто, если не прочитан — см. пояснение."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\Microsoft\Cryptography") as k:
+            return str(winreg.QueryValueEx(k, "MachineGuid")[0])
+    except Exception:
+        return ""
 
 
 def _get_win_version() -> str:
@@ -563,12 +580,35 @@ def _restore_services(snapshot: dict) -> list:
 def create_original() -> bool:
     """
     Создаёт ОРИГИНАЛЬНУЮ точку. Вызывается при первом запуске.
-    Если уже существует — не перезаписывает.
+    Если уже есть — не перезаписывает.
+
+    ⚠ Кроме своей машины. Проверка «файл есть» недостаточна:
+    папка данных может попасть в релиз или остаться от прежней
+    установки, и тогда оригинал с чужой машины становился бы
+    обещанием вернуть чужую систему. Измеренный случай: в
+    собранном релизе лежал снимок с 61 типом запуска служб
+    с машины разработчика.
+
+    Отпечатка в старых файлах нет, и такой файл остаётся своим:
+    молча выбрасывать человеку его точку отката нельзя.
     """
     _ensure_dir()
 
     if ORIGINAL_FILE.exists():
-        return False  # уже есть
+        try:
+            existing = json.loads(ORIGINAL_FILE.read_text(encoding="utf-8"))
+            theirs = existing.get("machine_id", "")
+            ours = _machine_id()
+            if not (theirs and ours and theirs != ours):
+                return False
+            aside = ORIGINAL_FILE.with_suffix(".foreign.json")
+            ORIGINAL_FILE.replace(aside)
+            print(f"[backup] оригинал с другой машины, убран в "
+                  f"{aside.name}; будет сделан свой")
+        except json.JSONDecodeError:
+            return False          # файл битый — не трогаем
+        except Exception:
+            return False
 
     snapshot = _collect_snapshot()
     data = json.dumps(snapshot, ensure_ascii=False, indent=2)

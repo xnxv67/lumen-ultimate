@@ -445,7 +445,28 @@ def has_snapshot() -> bool:
 
 def create_snapshot() -> bool:
     if has_snapshot():
-        return False
+        # ⚠ Отпечаток чужой машины — снимок не наш. Раньше здесь
+        # стояло просто «файл есть, значит не трогать», и папка
+        # данных из чужой установки (или из собранного релиза)
+        # становилась обещанием откатить чужую систему.
+        try:
+            existing = json.loads(SNAPSHOT_FILE.read_text(
+                encoding="utf-8"))
+            theirs = existing.get("machine_id", "")
+            ours = machine_id()
+            if theirs and ours and theirs != ours:
+                aside = SNAPSHOT_FILE.with_suffix(".foreign.json")
+                try:
+                    SNAPSHOT_FILE.replace(aside)
+                    print(f"[snapshot] снимок с другой машины, "
+                          f"убран в {aside.name}; будет сделан свой")
+                except Exception:
+                    pass
+            else:
+                return False
+        except Exception:
+            return False
+
     try:
         snapshot = _collect_snapshot()
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -955,9 +976,42 @@ def _read_via_module(tweak_id: str) -> str:
     return str(val)
 
 
+def machine_id() -> str:
+    """
+    Отпечаток машины. MachineGuid из реестра.
+
+    ⚠ Зачем. Снимок «до первого запуска» — это обещание вернуть
+    систему в то состояние, в каком она была. Обещание верное
+    только для той машины, где снимок сделан.
+
+    Раньше create_snapshot() просто проверяла «файл есть — значит
+    не трогать». И это молча ломалось, если снимок попадал на
+    другую машину: человек распаковывает новую версию поверх
+    старой, а рядом лежит папка данных от прошлой установки или
+    вовсе от чужих рук. Тогда свой снимок не создаётся, и
+    «откатить всё» возвращает состояние чужого компьютера.
+
+    Это не теория: папка данных собранного релиза содержала
+    снимок с 61 типом запуска служб с машины разработчика.
+
+    Пустая строка — MachineGuid не прочитан. Тогда файл
+    считается своим (см. create_snapshot): у снимков, сделанных
+    до этого изменения, отпечатка нет, и молча выбрасывать
+    собственную точку отката нельзя.
+    """
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\Microsoft\Cryptography") as k:
+            return str(winreg.QueryValueEx(k, "MachineGuid")[0])
+    except Exception:
+        return ""
+
+
 def _collect_snapshot() -> dict:
     snapshot = {
         "created": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "machine_id": machine_id(),
         "system": _get_system_info(),
         "states": {},
         "raw": {},
