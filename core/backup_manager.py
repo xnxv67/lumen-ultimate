@@ -670,7 +670,7 @@ def list_backups() -> list[dict]:
 
 def restore_power_plan() -> tuple:
     """
-    Вернуть план питания из последней точки отката.
+    Вернуть план питания из точки отката.
 
     ⚠ Зачем отдельно от restore(). Откат модулей вызывается
     кнопкой «Откатить всё» и раньше просто ставил
@@ -680,6 +680,27 @@ def restore_power_plan() -> tuple:
     Настоящий план лежит в бэкапе, поэтому откат берёт его
     оттуда. Возвращает (удалось, сообщение) — сообщение
     честное: откуда взят план.
+
+    ⚠ Здесь эта функция НИКОГДА не работала. В цикле стояло
+    `b.get("path")`, а list_backups() такого ключа не отдаёт —
+    он отдаёт file, date, name, timestamp, windows_version.
+    То есть path всегда был None, цикл всегда пустой, и
+    функция отдавала «точки с планом питания нет».
+
+    Проверено прогоном: powercfg не звался ни разу, а
+    power_tweaks._revert_power_plan() на это отвечал и ставил
+    «Сбалансированную» — то есть откат питания был фикцией,
+    и отчитывался об успехе.
+
+    Заодно убраны os.path и io.open: модуль не импортирует ни
+    os, ни io, так что при попадании в эти строки было бы
+    NameError. Проверялось: import os в модуле — False.
+
+    ⚠ Порядок точек: list_backups() отдаёт ОРИГИНАЛ первым.
+    Для отката это правильно — оригинал снят до первого
+    изменения, то есть это и есть «как было». Точки, где
+    power_plan пустой (снимки до исправления разбора вывода
+    powercfg), пропускаются — их на этой машине 12 из 12.
     """
     try:
         backups = list_backups()
@@ -687,12 +708,16 @@ def restore_power_plan() -> tuple:
         return False, f"точки отката недоступны: {e}"
 
     for b in backups:
-        path = b.get("path")
-        if not path or not os.path.exists(path):
+        # ⚠ Раньше здесь был b.get("path") — такого ключа нет.
+        # Имя файла лежит в "file".
+        filename = b.get("file")
+        if not filename:
+            continue
+        path = BACKUP_DIR / filename
+        if not path.exists():
             continue
         try:
-            data = json.loads(
-                io.open(path, encoding="utf-8-sig").read())
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
         except Exception:
             continue
 
@@ -708,7 +733,7 @@ def restore_power_plan() -> tuple:
             return False, f"не удалось вернуть план: {e}"
 
         if code == 0:
-            return True, f"план {plan} взят из точки отката"
+            return True, f"план {plan} взят из точки «{b.get('name') or b.get('date')}»"
         return False, f"powercfg вернул код {code}"
 
     return False, "точки с планом питания нет"
