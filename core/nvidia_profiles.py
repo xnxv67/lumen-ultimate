@@ -717,16 +717,24 @@ def _read_global(param: str):
     return None
 
 
-def read_global() -> dict:
-    """Текущие значения глобальных параметров."""
-    nvapi = r"HKLM:SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters"
-    gfx = r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
-    return {
-        "DisableTelemetry": reg.get_value(nvapi, "DisableTelemetry", None),
-        "TdrDelay": reg.get_value(gfx, "TdrDelay", None),
-        "HwSchMode": reg.get_value(gfx, "HwSchMode", None),
-        "LowLatencyMode": reg.get_value(gfx, "LowLatencyMode", None),
-    }
+def read_global(param: str = None):
+    """
+    Текущее значение глобального параметра (или всех сразу).
+
+    ⚠ Имя без подчёркивания — в отличие от _read_global. Внешнего
+    имённика раньше не было: читать глобальные параметры мог
+    только сам модуль, а панель брала reg.get_value напрямую из
+    ветки карты. Для HwSchMode, LowLatencyMode, TdrDelay и
+    DisableTelemetry это давало None при реально заданном значении
+    — переключатель показывал «не задано» для настроек, которые
+    были применены.
+
+    Без аргумента отдаёт все сразу — прежнее поведение
+    одноимённой функции.
+    """
+    if param is None:
+        return {name: _read_global(name) for name in GLOBAL_PARAMS}
+    return _read_global(param)
 
 
 def hags_get() -> bool:

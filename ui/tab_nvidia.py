@@ -351,6 +351,37 @@ class NvidiaTab(QWidget):
         self._card = None
         self._init_ui()
 
+    def _read_param(self, name: str):
+        """
+        Текущее значение параметра — из той ветки, куда он пишется.
+
+        ⚠ Зачем. Четыре параметра (HwSchMode, LowLatencyMode,
+        TdrDelay, DisableTelemetry) — системные настройки Windows,
+        они лежат в Control\\GraphicsDrivers и в ветке драйвера
+        nvlddmkm. Остальные лежат в ветке карты.
+
+        Раньше чтение шло в ветку карты для всех, включая эти
+        четыре. То есть для них всегда возвращалось None, и
+        переключатель показывал «не задано» независимо от того,
+        что в системе действительно было.
+
+        Проверено на этой машине (RTX 3060 Ti):
+            TdrDelay    в GraphicsDrivers = 10, в ветке карты = None
+            HwSchMode   в GraphicsDrivers = 0,  в ветке карты = None
+
+        То есть HAGS был выключен по-настоящему, а панель
+        показывала «не задано». Человек нажимал «применить» снова и
+        снова, потому что думал, что настройка не сработала. Она
+        сработала — её просто не показывали.
+
+        Запись шла правильно (apply_global), расходились только
+        чтение и отображение.
+        """
+        if name in np.GLOBAL_PARAMS:
+            return np.read_global(name)
+        return np.reg.get_value(
+            f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
+
     def _init_ui(self):
         self.setStyleSheet("background: transparent;")
         root = QVBoxLayout(self)
@@ -692,8 +723,7 @@ class NvidiaTab(QWidget):
 
             lay.addWidget(SectionTitle(group_name))
             for name, spec in picked:
-                current = np.reg.get_value(
-                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
+                current = self._read_param(name)
                 row = ParamRow(name, spec, current)
                 row.changed.connect(self._on_change)
                 lay.addWidget(row)
@@ -811,6 +841,31 @@ class NvidiaTab(QWidget):
         ok = 0
         failed = []
 
+        # ⚠ Ключевое изменение. Раньше кнопка писала ВСЕ строки
+        # подряд, независимо от того, трогал человек хоть одну.
+        #
+        # Проверено перехватом на этой машине: при 32 строках и
+        # нуле изменений кнопка отправляла 32 записи, из которых
+        # 19 значений в системе не было вообще — она писала
+        # дефолты туда, где решает драйвер. Среди них PState и
+        # HwSchMode: оба помечены risk=careful и оба меняют
+        # планировщик целиком.
+        #
+        # То есть «применить», не сделав ничего, меняло систему.
+        # Итог тот же, что у неработающего отката: человек нажимает
+        # кнопку, ничего не меняя, а состояние другое.
+        #
+        # Теперь пишется только то, что человек действительно
+        # поменял. Пометка ставится в _mark_touched и снимается,
+        # если значение вернулось к исходному.
+        touched = {name: row for name, row in self._rows.items()
+                   if getattr(row, "_touched", False)}
+
+        if not touched:
+            self.lbl_status.setText("Нечего применять — "
+                                     "ничего не менялось")
+            return
+
         # ⚠ Добавлено. Здесь пишется в ветку карты и в
         # HKEY_LOCAL_MACHINE\...\GraphicsDrivers, а точки отката
         # не создавалось: кнопка «Применить» меняла систему, и
@@ -833,7 +888,7 @@ class NvidiaTab(QWidget):
                 f"будет нечем.")
             return
 
-        for name, row in self._rows.items():
+        for name, row in touched.items():
             try:
                 # ⚠ Раньше все параметры шли в apply_parameter, который
                 # пишет в ветку карты. Но HAGS, TdrDelay и телеметрия
@@ -936,8 +991,6 @@ class NvidiaTab(QWidget):
             return
         for name, row in self._rows.items():
             try:
-                cur = np.reg.get_value(
-                    f"{np.NVIDIA_CLASS}\\{self._card['key']}", name, None)
-                row.set_from(cur)
+                row.set_from(self._read_param(name))
             except Exception:
                 pass
