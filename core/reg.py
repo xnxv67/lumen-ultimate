@@ -244,24 +244,12 @@ def display_subkeys() -> list:
     return enum_subkeys(DISPLAY_CLASS)
 
 
-def set_on_display(path_suffix: str, name: str, value, kind: str = "DWord") -> bool:
-    """Ставит значение сразу во все подключи видеокарт."""
-    ok = False
-    for sub in display_subkeys():
-        ok = set_value(f"{DISPLAY_CLASS}\\{sub}", name, value, kind) or ok
-    return ok
-
-
-def delete_on_display(name: str) -> bool:
-    ok = False
-    for sub in display_subkeys():
-        ok = delete_value(f"{DISPLAY_CLASS}\\{sub}", name) or ok
-    return ok
-
-
-def get_from_display(name: str, default=None):
-    for sub in display_subkeys():
-        v = get_value(f"{DISPLAY_CLASS}\\{sub}", name, None)
-        if v is not None:
-            return v
-    return default
+# ⚠ Удалены set_on_display, delete_on_display и get_from_display.
+# Ни у одной из них не было ни одного вызова — проверено обходом
+# AST по core/, ui/, launcher.py, _smoke.py и проверка.py, а не
+# поиском по тексту: эти три функции обращаются к display_subkeys
+# и DISPLAY_CLASS, и текстовый поиск находил бы их самих.
+#
+# set_on_display вдобавок принимала неиспользуемый path_suffix.
+# Смысл, который они описывали — «поставить во все подключи
+# видеокарт» — есть в gpu_tweaks, который перебирает ветки сам.

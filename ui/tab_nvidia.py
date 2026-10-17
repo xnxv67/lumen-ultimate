@@ -502,105 +502,10 @@ class NvidiaTab(QWidget):
 
         return card
 
-    # ---- что включать для FPS ----
-    def _build_checklist(self) -> QWidget:
-        """
-        Что включать, если хочешь больше FPS.
-
-        ⚠ Пользователь прямо сказал: «не понимаю что мне включать для
-        FPS на всех этих тумблерах». Поэтому ответ стоит перед
-        списком, словами, а не в подсказке.
-
-        Перечислены только те параметры, где есть что сказать.
-        Остальные помечены ➖ в строках — на них смотреть незачем.
-        """
-        card = Card()
-        v = QVBoxLayout(card)
-        v.setContentsMargins(16, 12, 16, 12)
-        v.setSpacing(6)
-
-        t = QLabel("🎯 Что включать, если хочешь больше FPS")
-        t.setStyleSheet(f"""
-            color: {theme.TEXT};
-            font-size: {theme.FONT_MAIN}px;
-            font-weight: 700;
-            background: transparent;
-        """)
-        v.addWidget(t)
-
-        rows = [
-            ("✅", "Умный планировщик (HAGS)",
-             "Планировщик видеозадач переносится с процессора на карту. "
-             "Даёт меньшую задержку ввода и ровнее 1% Low. "
-             "Замеров на этой машине не делали — цифру не называю. "
-             "⚠ НЕ ВКЛЮЧАЙ вместе с Low Latency — эта связка роняла "
-             "систему с KMODE_EXCEPTION_NOT_HANDLED прямо во время игры."),
-            ("✅", "Быстрый отклик (Low Latency Ultra)",
-             "Заметен в шутерах, в остальных играх разницы не видно. "
-             "⚠ Не включай вместе с HAGS. Если кадры начали дёргаться — "
-             "просто выключи обратно."),
-            ("✅", "Не вылетать из игр (TDR)",
-             "Сам FPS не добавляет, зато не даёт вылететь из игры."),
-            ("❌", "Режим сглаживания (AA)",
-             "Встроенное сглаживание отнимает кадры — 4x "
-             "заметно дешевле, 16x дороже всего. Для игр лучше "
-             "не трогать."),
-            ("❌", "Оверлей NVIDIA (Alt+Z)",
-             "Счётчик FPS и логи внутри игры стоят кадры. "
-             "Нужен, только если хочешь его видеть."),
-        ]
-
-        for icon, name, why in rows:
-            body = QWidget()
-            bv = QHBoxLayout(body)
-            bv.setContentsMargins(0, 0, 0, 0)
-            bv.setSpacing(8)
-
-            i = QLabel(icon)
-            i.setFixedWidth(22)
-            i.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            i.setStyleSheet("font-size: 13px; background: transparent;")
-            bv.addWidget(i)
-
-            text = QWidget()
-            tv = QVBoxLayout(text)
-            tv.setContentsMargins(0, 0, 0, 0)
-            tv.setSpacing(0)
-
-            n = QLabel(name)
-            n.setStyleSheet(f"""
-                color: {theme.TEXT};
-                font-size: 12px;
-                font-weight: 600;
-                background: transparent;
-            """)
-            tv.addWidget(n)
-
-            d = QLabel(why)
-            d.setWordWrap(True)
-            d.setStyleSheet(f"""
-                color: {theme.TEXT_MUTED};
-                font-size: 11px;
-                background: transparent;
-            """)
-            tv.addWidget(d)
-
-            bv.addWidget(text, 1)
-            v.addWidget(body)
-
-        note = QLabel(
-            "Остальные помечены ➖ — на FPS они не влияют. "
-            "Не знаешь, что выбрать — жми «Заводские настройки»."
-        )
-        note.setWordWrap(True)
-        note.setStyleSheet(f"""
-            color: {theme.WARNING};
-            font-size: 11px;
-            background: transparent;
-        """)
-        v.addWidget(note)
-
-        return card
+    # ⚠ Удалена _build_checklist («что включать для FPS»). Вызовов
+    # не было ни одного — проверено обходом AST, а не поиском по
+    # тексту. Панель начиналась с поиска и пресетов; чек-лист
+    # остался от прежней версии и занимал 99 строк.
 
     # ---- поиск ----
     def _build_search(self) -> QWidget:
