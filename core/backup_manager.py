@@ -199,9 +199,22 @@ def _display_class_keys() -> list:
         print(f"[backup] ветки видеокарт: {e}")
 
     # --- системные настройки графики ---
-    gpath = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"
+    #
+    # ⚠ Ветка берётся у самого модуля (_global_path), а не
+    # задаётся здесь. Раньше здесь стоял один путь на все
+    # глобальные параметры — GraphicsDrivers. Для DisableTelemetry
+    # это неверно: он лежит в ветке драйвера nvlddmkm.
+    #
+    # Из-за этого телеметрия попадала в снимок как отсутствующая
+    # (в GraphicsDrivers её нет), и откат её не возвращал — при том
+    # что настройка была в интерфейсе и записывалась.
     for name in _np.GLOBAL_PARAMS:
-        out.append(("HKLM", gpath, name))
+        path = _np._global_path(name)
+        if not path:
+            print(f"[backup] у {name} нет ветки — он не попадёт в снимок")
+            continue
+        out.append(("HKLM", str(path).replace("HKLM:", "").replace(
+            "HKLM", ""), name))
 
     return out
 

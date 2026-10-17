@@ -610,10 +610,32 @@ PARAMETERS = {
         "risk": "none",
     },
 
+    # ⚠ Добавлено. DisableTelemetry был только в GLOBAL_PARAMS, а
+    # groups() перебирает PARAMETERS. То есть настройка была
+    # объявлена, читалась, писалась, попадала в снимок — и не
+    # показывалась в панели ни в каком виде. Группа «Приватность»
+    # была пустой.
+    #
+    # Запись здесь означает: теперь она в каталоге. Имя ветки
+    # отсюда не следует — она определяется через GLOBAL_PARAMS
+    # (см. _global_path).
+    "DisableTelemetry": {
+        "fps": "none",
+        "group": "Приватность",
+        "label": "Отключить телеметрию NVIDIA",
+        "type": "check",
+        "desc": "Драйвер перестаёт отправлять данные о системе.",
+        "default": 1,
+        "risk": "none",
+    },
+
 }
 
 
-# Параметры уровня системы (не профиль карты)
+# Параметры уровня системы (не профиль карты).
+# ⚠ Это НЕ список параметров, а отметка: «здесь лежит не в ветке
+# карты». Сами описания живут в PARAMETERS, иначе groups() их
+# не увидит — так и случилось с DisableTelemetry.
 GLOBAL_PARAMS = {
     "TdrDelay": {
         "group": "Надёжность",
@@ -693,28 +715,54 @@ def _read_all(card_key: str) -> dict:
     return values
 
 
+_GLOBAL_BRANCHES = {
+    # Параметры драйвера NVIDIA живут в ветке nvlddmkm,
+    # остальные — в GraphicsDrivers, и это разные ветки.
+    "DisableTelemetry": r"HKLM:SYSTEM\CurrentControlSet\Services"
+                         r"\nvlddmkm\Parameters",
+    "TdrDelay": r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+    "HwSchMode": r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+    "LowLatencyMode": r"HKLM:SYSTEM\CurrentControlSet\Control"
+                      r"\GraphicsDrivers",
+}
+
+
+def _global_path(param: str):
+    """Ветка, в которой лежит глобальный параметр.
+
+    ⚠ Зачем. Ветка была вписана вручную в четырёх местах: чтение,
+    запись, сброс через пресет и сброс через reset_all. В сбросе
+    пресетом DisableTelemetry пропускался вручную (continue),
+    потому что для него ветка другая, — то есть правило «какая
+    ветка» жило в списке исключений, а не в данных.
+
+    Теперь ветка берётся из одного места, и добавить глобальный
+    параметр значит дописать одну строку, а не вспоминать про
+    четыре места.
+    """
+    return _GLOBAL_BRANCHES.get(param)
+
+
 def _read_global(param: str):
     """Читает глобальный параметр из его ветки."""
+    path = _global_path(param)
+    if not path:
+        return None
     try:
-        if param == "DisableTelemetry":
-            return reg.get_value(
-                r"HKLM:SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
-                "DisableTelemetry", None)
-        if param == "TdrDelay":
-            return reg.get_value(
-                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-                "TdrDelay", None)
-        if param == "HwSchMode":
-            return reg.get_value(
-                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-                "HwSchMode", None)
-        if param == "LowLatencyMode":
-            return reg.get_value(
-                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-                "LowLatencyMode", None)
+        return reg.get_value(path, param, None)
     except Exception:
         return None
-    return None
+
+
+def _delete_global(param: str) -> bool:
+    """Удаляет глобальный параметр из его ветки."""
+    path = _global_path(param)
+    if not path:
+        return False
+    try:
+        return reg.delete_value(path, param)
+    except Exception:
+        return False
 
 
 def read_global(param: str = None):
@@ -851,29 +899,26 @@ def apply_global(param: str, value) -> bool:
         print(f"[nvidia_profiles] {param}: {conflict}")
         return False
 
-    if param == "DisableTelemetry":
-        return reg.set_value(
-            r"HKLM:SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters",
-            "DisableTelemetry", int(bool(value)), "DWord")
-    if param == "TdrDelay":
-        return reg.set_value(
-            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-            "TdrDelay", int(value), "DWord")
-    if param == "HwSchMode":
-        return reg.set_value(
-            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-            "HwSchMode", int(value), "DWord")
+    # ⚠ Ветка берётся из _global_path, а не вписана здесь. Раньше
+    # путь повторялся в четырёх местах, и ветка для телеметрии
+    # отличалась от остальных — это знание жило в копии условий.
+    path = _global_path(param)
+    if not path:
+        return False
+
     if param == "LowLatencyMode":
-        ok = reg.set_value(
-            r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
-            "LowLatencyMode", int(value), "DWord")
+        ok = reg.set_value(path, param, int(value), "DWord")
         # HwFlipQueueEnabled — спутник Low Latency, без него
         # настройка работает вполсилы.
         ok = reg.set_value(
             r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
             "HwFlipQueueEnabled", 1, "DWord") or ok
         return ok
-    return False
+
+    kind = "DWord"
+    value = int(bool(value)) if PARAMETERS.get(param, {}).get(
+        "type") == "check" else int(value)
+    return reg.set_value(path, param, value, kind)
 
 
 def delete_parameter(card_key: str, param: str) -> bool:
@@ -964,15 +1009,27 @@ def apply_preset(preset_id: str, card_key: str = None) -> dict:
 
     if preset.get("clear"):
         # сброс: удаляем ключи, чтобы вернулись заводские
+        #
+        # ⚠ Раньше глобальные параметры удалялись из GraphicsDrivers
+        # по списку исключений, и DisableTelemetry выпадал из
+        # сброса совсем. А «cleared» в ответе считалось как
+        # len(PARAMETERS) + len(GLOBAL_PARAMS) — то есть заранее,
+        # а не по факту. Проверено: отчёт говорил 36, удалялось 35.
+        #
+        # Теперь считается по факту удаления, и глобальные идут в
+        # свою ветку через _delete_global.
+        cleared = 0
         for name in PARAMETERS:
-            delete_parameter(card_key, name)
-        for name in GLOBAL_PARAMS:
-            if name in ("DisableTelemetry",):
+            # глобальные лежат не в ветке карты — их сбрасываем ниже
+            if name in GLOBAL_PARAMS:
                 continue
-            reg.delete_value(
-                r"HKLM:SYSTEM\CurrentControlSet\Control\GraphicsDrivers", name)
+            if delete_parameter(card_key, name):
+                cleared += 1
+        for name in GLOBAL_PARAMS:
+            if _delete_global(name):
+                cleared += 1
         return {"ok": True, "msg": "Параметры сброшены к заводским",
-                "cleared": len(PARAMETERS) + len(GLOBAL_PARAMS)}
+                "cleared": cleared}
 
     for name, value in preset["values"].items():
         # ⚠ Раньше все значения шли в apply_parameter, который пишет
@@ -1008,7 +1065,18 @@ def reset_all(card_key: str = None) -> dict:
 
     n = 0
     for name in PARAMETERS:
+        # ⚠ Глобальные лежат не в ветке карты. Раньше цикл шёл по
+        # всем PARAMETERS без разбора, то есть удалял HwSchMode и
+        # TdrDelay из ветки карты (где их нет, поэтому без толку) и
+        # вообще не трогал DisableTelemetry, который в этой ветке
+        # как раз и лежит. Кнопка обещает возврат к заводским —
+        # телеметрия оставалась выключенной.
+        if name in GLOBAL_PARAMS:
+            continue
         if delete_parameter(card_key, name):
+            n += 1
+    for name in GLOBAL_PARAMS:
+        if _delete_global(name):
             n += 1
     return {"ok": True, "removed": n,
             "msg": f"Удалено параметров: {n}. Драйвер вернёт заводские значения."}

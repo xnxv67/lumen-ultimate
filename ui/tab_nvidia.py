@@ -229,6 +229,18 @@ class ParamRow(QFrame):
         elif self._spec["type"] == "check":
             self.chk.setChecked(bool(value) if value is not None
                                 else bool(self._spec["default"]))
+            # ⚠ Раньше здесь не было вызова _update_label. Для
+            # остальных типов он вызывался выше, а для check —
+            # нет. То есть у всех переключателей подпись значения
+            # оставалась пустой: справа от тумблера ничего.
+            #
+            # Проверено на этой машине: 8 строк из 33 с пустой
+            # подписью, все восемь — type=check (ShimPreload
+            # среди них нет, это 3D_Overlay, 3D_Deep3D и другие).
+            #
+            # Человек не мог отличить «выключено» от «приложение
+            # не знает» — а это разные вещи.
+            self._update_label(self.chk.isChecked())
         self.control.blockSignals(False)
 
         self._apply_state_style()
