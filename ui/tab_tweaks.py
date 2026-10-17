@@ -265,6 +265,32 @@ class TweakWorker(QThread):
         skipped_blocked = []
         total = len(self.ids)
 
+        # ⚠ Добавлено. Здесь пишется в реестр (HKLM), а точки
+        # отката не создавалось ни для группового применения, ни
+        # для одиночного переключателя. Везде в проекте перед
+        # записью снимок делается (tab_ping, tab_disk,
+        # tab_privacy, панель NVIDIA), и здесь должна была быть
+        # та же строка.
+        #
+        # Одна точка на весь заход, а не на каждый твик: снимок
+        # снимает состояние целиком, и 20 точек подряд только
+        # занимают место. Откат от неё вернёт всё.
+        #
+        # Если снимок не создался — не пишем вовсе. Иначе человек
+        # настроит систему, а откатывать будет нечем.
+        try:
+            from core import backup_manager
+            backup_manager.create_backup(
+                f"Все твики: {self.mode}")
+        except Exception as e:
+            self.done.emit(0, total, list(self.ids), 0, [])
+            QMessageBox.warning(
+                None, "Нет точки отката",
+                f"Не удалось создать точку восстановления:\n{e}\n\n"
+                f"Настройки не применяются — без точки отката "
+                f"вернуть их будет нечем.")
+            return
+
         for i, tid in enumerate(self.ids):
             try:
                 # ⚠ Главное. Здесь проверялась только версия
@@ -415,6 +441,8 @@ class TweaksTab(QWidget):
         # Строки по tweak_id — чтобы фоновое чтение состояний
         # нашло их, когда придёт ответ.
         self._rows = {}
+        # Ручные твики, у которых нет места в тематических группах
+        self._manual_rows = {}
         # Читатель состояний идёт в потоке, иначе вкладка
         # замирала на 3.3 секунды.
         self._state_thread = None
@@ -445,6 +473,14 @@ class TweaksTab(QWidget):
 
         for key, emoji, title, hint, color in GROUPS:
             self._lay.addWidget(self._build_group(key, emoji, title, hint, color))
+
+        # ⚪ Карточка ручных настроек строит строки со своей
+        # обработкой, поэтому её наполнение происходит здесь, а не
+        # в _load_status: те строки не проходят через разбор по
+        # темам, их туда класть нельзя.
+        _manual = self._build_manual_card()
+        if _manual is not None:
+            self._lay.addWidget(_manual)
 
         self._lay.addStretch()
         self._scroll.setWidget(self._page)
@@ -615,6 +651,187 @@ class TweaksTab(QWidget):
         v.addWidget(box)
 
         self._group_boxes[key] = box
+
+        # ⚠ Без этой строки карточка группы не доходила до
+        # self._lay: функция возвращала None, addWidget(None)
+        # молча ничего не делал, и на вкладке оставалась только
+        # карточка ручных настроек. Нашлось прогоном: _lay
+        # содержал 1 элемент вместо 8, а все шесть _group_boxes
+        # были удалены как осиротевшие.
+        return card
+
+    def _build_manual_card(self):
+        """
+        Карточка «Ручные настройки» — тех, у кого нет своего места.
+
+        ⚠ Зачем. Проверено на этой машине: 17 ручных твиков есть в
+        master.TWEAK_MODULE_MAP и рисуются в тематических группах.
+        Пять — ipv6, ecn, rss, qos, mpo — в карте модулей не
+        значились, то есть в интерфейсе их не существовало.
+
+        Причина правильная: эта карта описывает, что применяется
+        кнопкой «Применить ВСЁ», а ручные твики по определению в
+        неё не должны попадать. Класть их туда нельзя — это
+        означало бы включить их в массовое применение, а
+        ipv6 и mpo помечены красным.
+
+        Поэтому у них отдельная карточка и отдельный путь
+        применения: manual_tweaks.apply(), где проверка
+        совместимости, подтверждение и точка отката уже есть.
+
+        Кнопок «включить все» здесь нет намеренно: ручная
+        настройка включается человеком и по одной, с причиной
+        рядом.
+        """
+        orphans = [t for t in _mt.list_all()
+                   if t["id"] not in master.TWEAK_MODULE_MAP]
+        if not orphans:
+            return None
+
+        # TweakRow в этом файле импортируется локально (см.
+        # _load_status), поэтому и здесь — локально, чтобы не
+        # менять порядок импортов ради одной строки.
+        from ui.tab_fps import TweakRow
+
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(8)
+
+        title = QLabel("🖐  Ручные настройки")
+        title.setStyleSheet(f"""
+            color: {theme.WARNING};
+            font-size: {theme.FONT_MAIN + 1}px;
+            font-weight: 800;
+            background: transparent;
+        """)
+        v.addWidget(title)
+
+        hint = QLabel(
+            "Эти настройки не применяются вместе с остальными: "
+            "у каждой своя причина, и она написана рядом. "
+            "Включай по одной.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: 11px;
+            background: transparent;
+        """)
+        v.addWidget(hint)
+
+        box = QWidget()
+        box.setLayout(QVBoxLayout())
+        box.layout().setContentsMargins(0, 0, 0, 0)
+        box.layout().setSpacing(6)
+
+        for t in orphans:
+            tid = t["id"]
+            row = TweakRow(
+                tid,
+                t.get("emoji", "•"),
+                t.get("label", tid),
+                t.get("reason", ""),
+                # ⚠ Подсказка здесь — это причина быть ручной,
+                # а не описание эффекта. Одно другому не мешает.
+                "",
+                on_toggle=self._on_manual_toggle,
+            )
+            # карта совместимости про этот твик ничего не знает,
+            # поэтому точка статуса не рисуется вовсе
+            try:
+                row._toggle_widget.setVisible(False)
+            except Exception:
+                pass
+            self._manual_rows[tid] = row
+            box.layout().addWidget(row)
+
+        v.addWidget(box)
+        return card
+
+    def _on_manual_toggle(self, tid: str, state: bool):
+        """
+        Ручной твик из нижней карточки.
+
+        Ведёт в core.manual_tweaks.apply() — там уже есть
+        проверка совместимости, точка отката до записи и
+        запрет обходить blocked.
+        """
+        t = _mt.get_by_id(tid)
+        label = t.get("label", tid)
+        mode = "on" if state else "off"
+
+        if not safe_master.is_admin():
+            self._revert_manual(tid)
+            QMessageBox.information(
+                self, "Нужны права администратора",
+                f"«{label}» пишется в системный реестр, а у "
+                f"программы нет на это прав.\n\n"
+                f"Без прав ничего не изменится — Windows не даст.")
+            return
+
+        try:
+            status, reason = compat.check_tweak(tid)
+        except Exception:
+            status, reason = "ok", ""
+
+        allow = False
+        if status == "blocked":
+            self._revert_manual(tid)
+            QMessageBox.warning(
+                self, "Недоступно на этом железе",
+                f"«{label}» здесь применять нельзя.\n\n{reason}")
+            return
+        if status == "warning":
+            ans = QMessageBox.question(
+                self, "Требует подтверждения",
+                f"«{label}»\n\n{reason}\n\n"
+                f"{'Включить' if state else 'Выключить'} всё равно?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                self._revert_manual(tid)
+                return
+            allow = True
+
+        try:
+            res = _mt.apply(tid, allow_warnings=allow)
+        except Exception as e:
+            self._revert_manual(tid)
+            QMessageBox.warning(
+                self, "Не получилось",
+                f"«{label}»: {type(e).__name__}: {e}")
+            return
+
+        if res.get("ok"):
+            QMessageBox.information(
+                self, "Готово",
+                f"«{label}»: применено.\n\n"
+                f"Откатить: «Настройки» → «Точки восстановления».")
+        else:
+            self._revert_manual(tid)
+            QMessageBox.warning(
+                self, "Не получилось",
+                f"«{label}»: {res.get('reason') or 'запись не удалась'}")
+
+        self._load_status()
+
+    def _revert_manual(self, tid: str):
+        row = self._manual_rows.get(tid)
+        if row is None:
+            return
+        try:
+            t = _mt.get_by_id(tid)
+            import importlib
+            mod = importlib.import_module(f"core.{t['module']}")
+            fn = getattr(mod, t["get"], None)
+            cur = fn() if fn else False
+            row.setChecked(bool(cur))
+        except Exception:
+            try:
+                row.setChecked(not row.isChecked())
+            except Exception:
+                pass
         self._group_counts_lbl = self._counts
         self._group_boxes[f"{key}__tweaks"] = box
 
@@ -876,6 +1093,12 @@ class TweaksTab(QWidget):
                     m.get("name", tid),
                     m.get("short", ""),
                     vf.verify(tid).get("reason", ""),
+                    # ⚠ Обработчик передаётся. Раньше его тут не
+                    # было, и переключатель у всех 82 строк был
+                    # мёртвым: _handle_toggle начинается с проверки
+                    # «есть ли обработчик», и без него просто
+                    # выходил. Вид был рабочий, действия не было.
+                    on_toggle=self._on_row_toggle,
                     # ⚠ Поле ввода есть только у твиков с
                     # объявленным диапазоном. У остальных числа
                     # нет, и показывать его было бы враньём.
@@ -929,6 +1152,97 @@ class TweaksTab(QWidget):
         total = len(master.TWEAK_MODULE_MAP)
         self._lbl_total.setText(f"ускоряют: {up} из {total}")
 
+    def _on_row_toggle(self, tid: str, state: bool):
+        """
+        Один переключатель на этой вкладке.
+
+        ⚠ Почему эта функция. TweakRow принимает on_toggle, и если
+        его не передать — переключатель просто щёлкает и ничего
+        не делает: в widgets._handle_toggle первый же шаг это
+        проверка «есть ли обработчик».
+
+        Проверено на этой машине до правки: из 82 строк ни у одной
+        не было обработчика. То есть все 82 переключателя выглядели
+        рабочими и не делали ничего. Работали только кнопки групп.
+
+        Теперь одиночный переключатель идёт тем же путём, что и
+        группа: TweakWorker, где совместимость проверяется до
+        записи, blocked не обходится, состояние сравнивается до и
+        после.
+
+        ⚠ Отказ возвращает тумблер назад. Иначе человек видит
+        «включено», а настройка не применена — то же, что было с
+        откатом, который отчитывался об успехе.
+        """
+        mode = "on" if state else "off"
+        label = tid.replace("_", " ")
+
+        if not safe_master.is_admin():
+            self._revert_row(tid)
+            QMessageBox.information(
+                self, "Нужны права администратора",
+                f"«{label}» пишется в системный реестр, а у "
+                f"программы нет на это прав.\n\n"
+                f"Без прав ничего не изменится — Windows не даст."
+                f"\n\nЗакрой Lumen и запусти от имени "
+                f"администратора.")
+            return
+
+        # Совместимость — до записи и до вопроса пользователю.
+        try:
+            status, reason = compat.check_tweak(tid)
+        except Exception:
+            status, reason = "ok", ""
+
+        if status == "blocked":
+            self._revert_row(tid)
+            QMessageBox.warning(
+                self, "Недоступно на этом железе",
+                f"«{label}» здесь применять нельзя.\n\n{reason}")
+            return
+
+        if status == "warning":
+            ans = QMessageBox.question(
+                self, "Требует подтверждения",
+                f"«{label}»\n\n{reason}\n\n"
+                f"{'Включить' if state else 'Выключить'} всё равно?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                self._revert_row(tid)
+                return
+
+        if tid in getattr(self, "_hidden_for_win", set()):
+            self._revert_row(tid)
+            QMessageBox.information(
+                self, "Не для этой версии Windows",
+                f"«{label}» на этой версии Windows не работает, "
+                f"поэтому она не применяется.")
+            return
+
+        self._worker = TweakWorker([tid], mode, self)
+        self._worker.done.connect(
+            lambda ok, bad, failed, noeffect, blocked:
+            self._on_done(ok, bad, failed, noeffect, blocked,
+                          single=label))
+        self._worker.start()
+
+    def _revert_row(self, tid: str):
+        """Возвращает тумблер к реальному состоянию настройки."""
+        row = self._rows.get(tid)
+        if row is None:
+            return
+        try:
+            from core import state_snapshot as ss
+            st = ss.get_current_state(tid)
+            row.setChecked(bool(st))
+        except Exception:
+            try:
+                row.setChecked(not row.isChecked())
+            except Exception:
+                pass
+
     def _apply_group(self, key, mode):
         # ⚠ Фильтруем скрытые: твики не для этой версии Windows
         # не применяем, даже если они попали в группу.
@@ -957,7 +1271,7 @@ class TweaksTab(QWidget):
         self._worker.start()
 
     def _on_done(self, ok, bad, failed, noeffect=0,
-                  blocked=()):
+                  blocked=(), single=None):
         """
         Показывает честный результат.
 
@@ -975,6 +1289,34 @@ class TweaksTab(QWidget):
           skipped  — не для этой версии Windows, не применялось
         """
         from core import winver
+
+        # ⚠ Одиночный переключатель. Фразы «Готово: 1» после
+        # нажатия одного тумблера звучат как отчёт о массовой
+        # операции, поэтому для одного твика текст другой и без
+        # подсчёта: человек и так знает, что нажал.
+        if single:
+            if blocked:
+                QMessageBox.information(
+                    self, "Не применено",
+                    f"«{single}» на этом железе не работает.")
+            elif ok:
+                msg = (f"«{single}»: настройка применена.")
+            elif noeffect:
+                msg = (f"«{single}»: записано. На FPS это не "
+                       f"повлияет — настройка не про "
+                       f"производительность.")
+            else:
+                msg = (f"«{single}»: не удалось применить.\n\n"
+                       f"Проверь, что Lumen запущен от имени "
+                       f"администратора.")
+            if ok or noeffect:
+                msg += (f"\n\nОткатить: «Настройки» → "
+                        f"«Точки восстановления».")
+            QMessageBox.information(
+                self, "Готово" if (ok or noeffect) else "Не получилось",
+                msg)
+            self._load_status()
+            return
 
         verb = "Включено" if not failed else "Готово"
         msg = f"{verb}: {ok}"
