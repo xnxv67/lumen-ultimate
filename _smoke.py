@@ -724,6 +724,114 @@ except Exception as e:
 
 
 # ============================================================
+# 8. ПРОВЕРКА ОБХОДА БЛОКИРОВОК УБРАНА
+# ============================================================
+# ⚠ Добавлено. По просьбе убрано всё, что вылезало само:
+# окно при запуске, плитка «Обход» в здоровье, карточка с
+# кнопкой починки в настройках, секция в отчёте.
+#
+# Что было не так: «конфликтом» называлось любое недефолтное
+# значение ECN/IPv6/timestamps, а эти твики человек включает
+# сам и осознанно. Приложение постоянно сообщало, что у
+# человека включено то, что он сам включил.
+#
+# Твики остались, обход блокировок не тронут.
+section("8. ПРОВЕРКА ОБХОДА УБРАНА")
+
+try:
+    import ast as _ast
+    from pathlib import Path as _P2
+    from core import health as _h, report as _rp, bypass_guard as _bg
+    from core import manual_tweaks as _mt
+    import ui.tab_settings as _ts
+
+    _ROOT = _P2(__file__).parent
+    _lz = (_ROOT / "launcher.py").read_text(encoding="utf-8")
+    _lz_tree = _ast.parse(_lz)
+    _lz_defs = [n.name for n in _ast.walk(_lz_tree)
+                if isinstance(n, _ast.FunctionDef)]
+    if "check_bypass_guard" not in _lz_defs:
+        ok("launcher: окно проверки при запуске удалено")
+    else:
+        fail("launcher: check_bypass_guard всё ещё определена")
+    if "_build_bypass_dialog" not in _lz_defs:
+        ok("launcher: диалог удалён")
+    else:
+        fail("launcher: _build_bypass_dialog всё ещё определена")
+    if "check_bypass_guard(log" not in _lz:
+        ok("launcher: вызов убран")
+    else:
+        fail("launcher: всё ещё зовёт check_bypass_guard")
+
+    _zids = [z["id"] for z in _h.get_all()]
+    if "bypass" not in _zids:
+        ok(f"здоровье: плитки обхода нет ({_zids})")
+    else:
+        fail(f"здоровье: плитка обхода вернулась: {_zids}")
+    if not hasattr(_h, "_check_bypass"):
+        ok("здоровье: функция проверки удалена")
+    else:
+        fail("здоровье: _check_bypass всё ещё есть")
+
+    _w = _ts.SettingsTab()
+    _battr = [a for a in dir(_w) if "bypass" in a.lower()]
+    if not _battr:
+        ok("настройки: карточки обхода нет")
+    else:
+        fail(f"настройки всё ещё держат: {_battr}")
+
+    _md = _rp.build_markdown()
+    if "Обход блокировок" not in _md:
+        ok("отчёт: секция обхода убрана")
+    else:
+        fail("отчёт всё ещё содержит секцию «Обход блокировок»")
+
+    # настоящие вызовы, а не упоминания в пояснениях
+    _NAMES = {"check_bypass_guard", "_build_bypass_dialog",
+              "_refresh_bypass_status", "_fix_bypass", "_check_bypass",
+              "_get_bypass_status"}
+    _found = []
+    for _rel in ("launcher.py", "core/health.py", "ui/tab_settings.py",
+                 "core/report.py", "core/master.py", "ui/tab_master.py",
+                 "ui/health_card.py", "ui/main_window.py"):
+        _p = _ROOT / _rel
+        if not _p.exists():
+            continue
+        for _node in _ast.walk(_ast.parse(_p.read_text(encoding="utf-8"))):
+            if not isinstance(_node, _ast.Call):
+                continue
+            _fn = _node.func
+            _nm = (_fn.attr if isinstance(_fn, _ast.Attribute)
+                   else getattr(_fn, "id", ""))
+            if _nm in _NAMES:
+                _found.append(f"{_rel}:{_node.lineno} {_nm}()")
+    if not _found:
+        ok("вызовов проверки не осталось нигде")
+    else:
+        fail("остались вызовы: " + "; ".join(_found))
+
+    # твики не выкинули вместе с проверкой
+    _ids = {t["id"] for t in _mt.MANUAL_TWEAKS}
+    _need = {"ipv6", "ecn", "teredo", "tcp_timestamps", "tcp_chimney",
+             "rsc", "rss", "qos", "dns_cloudflare", "dns_google",
+             "bufferbloat_off", "mpo"}
+    _missing = _need - _ids
+    if not _missing:
+        ok(f"твики на месте: все {len(_need)}")
+    else:
+        fail(f"пропали твики: {sorted(_missing)}")
+
+    if hasattr(_bg, "restore_all"):
+        ok("молчаливая починка в откате мастера осталась")
+    else:
+        fail("bypass_guard.restore_all исчез, а откат его зовёт")
+
+except Exception as e:
+    fail(f"проверка обхода убрана: {type(e).__name__}: {e}")
+    RESULTS.append(traceback.format_exc())
+
+
+# ============================================================
 # ИТОГ
 # ============================================================
 section("ИТОГ")

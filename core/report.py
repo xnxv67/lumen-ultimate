@@ -91,12 +91,10 @@ def _get_sysinfo() -> dict:
         return {}
 
 
-def _get_bypass_status() -> list:
-    try:
-        from . import bypass_guard
-        return bypass_guard.get_all_status()
-    except Exception:
-        return []
+# ⚠ Удалено: _get_bypass_status(). Секция «Обход блокировок» из
+# отчёта убрана — она называла недефолтные значения «конфликтами»
+# и выглядела так, будто у человека что-то сломано. Твики
+# остались, обход блокировок (Goodbye DPI, Zapret) не тронут.
 
 
 # ============================================================
@@ -153,23 +151,12 @@ def build_markdown() -> str:
     lines.append(f"| **Итого** | **{total_active}** | **{total_all}** |")
 
     # --- обход блокировок ---
-    bypass = _get_bypass_status()
-    if bypass:
-        broken = [b for b in bypass if b["broken"]]
-        lines.append("")
-        lines.append("## Обход блокировок")
-        lines.append("")
-        if not broken:
-            lines.append("✅ **Конфликтов нет** — обход работает корректно.")
-        else:
-            lines.append(f"⚠️ **Найдено конфликтов:** {len(broken)}")
-            lines.append("")
-            lines.append("| Параметр | Сейчас | Должно быть |")
-            lines.append("|---|---|---|")
-            for b in broken:
-                cur = b.get("current", "—")
-                safe = b.get("safe", "—")
-                lines.append(f"| {b['label']} | `{cur}` | `{safe}` |")
+    # ⚠ Секция убрана по просьбе. Раньше отчёт писал «⚠️ Найдено
+    # конфликтов: N» с таблицей ECN / IPv6 / TCP Timestamps и
+    # колонкой «Должно быть». Но «конфликт» означал только
+    # недефолтное значение, а эти твики человек включает сам и
+    # осознанно. Отчёт, который ты шлёшь другу, выглядел так,
+    # будто у тебя что-то сломано. Сами твики остались.
 
     # --- детали по модулям ---
     lines.append("")

@@ -127,62 +127,36 @@ def fix_hotkey():
     return hk
 
 
-def _build_bypass_dialog(parent, text: str) -> QMessageBox:
-    msg = QMessageBox(parent)
-    msg.setWindowTitle("Обход блокировок сломан")
-    msg.setIcon(QMessageBox.Icon.Warning)
-    msg.setTextFormat(Qt.TextFormat.PlainText)
+def _bypass_check_removed():
+    """
+    ⚠ УДАЛЕНО ПО ПРОСЬБЕ: проверка обхода блокировок при запуске.
 
-    body = (
-        "Найдены твики, которые мешают обходу блокировок\n"
-        "(Zapret / Goodbye DPI / VPN).\n\n"
-        "Симптомы:\n"
-        "  - медленный YouTube\n"
-        "  - долгий коннект в Discord-чаты\n"
-        "  - обрывы VPN, часть сайтов не открывается\n\n"
-        + text + "\n\n"
-        # ⚠ Раньше здесь было только «Починить сейчас?». Человек
-        # не знал, что кнопка вернёт DNS на автоматический и
-        # поменяет 6 глобальных параметров TCP — а если у него
-        # был свой DNS или свои настройки сети, они пропадали.
-        "Починить сейчас вернёт к значениям Windows:\n"
-        "  • DNS всех адаптеров — на автоматический (DHCP)\n"
-        "  • TCP: autotuning, ECN, timestamps, RSS, chimney, Teredo\n"
-        "  • привязка IPv6 на всех адаптерах\n\n"
-        "Если у тебя был свой DNS или свои настройки сети —\n"
-        "после починки их придётся выставить заново.\n\n"
-        "Починить сейчас?"
-    )
-    msg.setText(body)
-    msg.setStandardButtons(
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-    )
-    msg.setDefaultButton(QMessageBox.StandardButton.Yes)
-    return msg
+    Что было: `check_bypass_guard()` и `_build_bypass_dialog()`.
+    При каждом старте Lumen проверял, не выключил ли кто-то ECN,
+    IPv6, TCP timestamps или autotuning, и если да — показывал
+    окно «Обход блокировок сломан» со списком и кнопкой
+    «Починить».
 
+    Почему убрано. Твики ECN/IPv6/timestamps живут в ручном
+    списке и включаются осознанно. Если человек их включил —
+    он знает, зачем. А окно вылезало само, при каждом запуске, и
+    предлагало снести его настройку без спроса, что именно
+    этому человеку нужно.
 
-def check_bypass_guard(log, parent=None):
-    try:
-        from core import bypass_guard
-        if not bypass_guard.has_conflicts():
-            log.info("[bypass] конфликтов нет")
-            return
+    Плюс кнопка «Починить» молча возвращала DNS всех адаптеров
+    на автоматический и меняла 6 глобальных параметров TCP —
+    об этом было сказано в окне, но не в самом действии.
 
-        log.warning("[bypass] найдены конфликты с обходом блокировок")
-        text = bypass_guard.get_status_text()
-        msg = _build_bypass_dialog(parent, text)
-        reply = msg.exec()
+    Сами твики остались: IPv6, ECN, Teredo, timestamps, RSC, RSS,
+    QoS, Anti-BufferBloat, форс-DNS, MPO — всё это по-прежнему
+    доступно вручную в «Опасных настройках». Обход блокировок
+    (Goodbye DPI, Zapret) мы не трогаем, он работает сам по себе.
 
-        if reply == QMessageBox.StandardButton.Yes:
-            fixed = bypass_guard.restore_all()
-            log.info(f"[bypass] починено: {fixed}")
-            QMessageBox.information(
-                parent, "Готово",
-                f"Починено пунктов: {len(fixed)}\n\n"
-                "Перезапусти браузер и Discord — обход заработает корректно."
-            )
-    except Exception as e:
-        log.error(f"bypass check: {e}", e)
+    Молчаливый починки внутри «Применить всё» и «Откатить всё»
+    (master.py) остались: они ничего не показывают и не мешают
+    ручному выбору — просто приводят сеть к значениям Windows.
+    """
+    pass
 
 
 def _remember_chosen_profile(profile_id: str, log):
@@ -355,10 +329,11 @@ def main():
             log.info("Главное окно открыто")
 
             QTimer.singleShot(300, lambda: start_ultimate_services(log))
-            QTimer.singleShot(
-                600,
-                lambda: check_bypass_guard(log, parent=window)
-            )
+            # ⚠ Убрано: проверка обхода блокировок при запуске.
+            # Она показывала окно само, без спроса, и предлагала
+            # вернуть ECN/IPv6/timestamps/autotuning к дефолту.
+            # Твики остались доступны вручную — см.
+            # _bypass_check_removed().
 
             try:
                 from core import discord_rpc

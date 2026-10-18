@@ -27,47 +27,27 @@ def _reg_read(hive, path, name, default=None):
 
 
 # ============================================================
-# ЗОНА 1 — ОБХОД БЛОКИРОВОК
+# ЗОНА «ОБХОД» УБРАНА
 # ============================================================
-def _check_bypass() -> dict:
-    try:
-        items = bypass_guard.get_all_status()
-        broken = [i for i in items if i["broken"]]
-        if not broken:
-            return {
-                "id": "bypass",
-                "label": "Обход",
-                "emoji": "🛡",
-                "status": "good",
-                "detail": "Конфликтов нет",
-                "action": None,
-            }
-        names = ", ".join(b["label"] for b in broken[:3])
-        if len(broken) > 3:
-            names += f" +{len(broken) - 3}"
-        return {
-            "id": "bypass",
-            "label": "Обход",
-            "emoji": "🛡",
-            "status": "bad",
-            "detail": f"Сломан: {names}",
-            "action": bypass_guard.restore_all,
-        }
-    except Exception as e:
-        return {
-            "id": "bypass",
-            "label": "Обход",
-            "emoji": "🛡",
-            "status": "off",
-            "detail": f"Ошибка: {e}",
-            "action": None,
-        }
+# ⚠ Удалено по просьбе. Что было: _check_bypass(), первая зона.
+#
+# Показывала плитку «Обход — Сломан: ECN, IPv6, TCP Timestamps»
+# и кнопку починки, которая возвращала эти значения к дефолту.
+# Плитка висела постоянно: твики живут в ручном списке, их
+# включают осознанно, а «сломано» тут означало только «кто-то
+# выбрал недефолт». Со стороны это выглядело так, будто программа
+# ругается на человека за его же настройки.
+#
+# Твики остались: ECN, IPv6, Teredo, timestamps, RSC, RSS, QoS,
+# Anti-BufferBloat, форс-DNS, MPO — всё доступно вручную.
+# Сам обход блокировок (Goodbye DPI, Zapret) не тронут.
 
 
 # ============================================================
-# ЗОНА 2 — СЕТЬ
+# ЗОНА 1 — СЕТЬ
 # ============================================================
 def _check_network() -> dict:
+
     issues = []
 
     # Nagle — если TCPNoDelay=1, это норма (наш твик)
@@ -301,7 +281,13 @@ def _check_tweaks() -> dict:
 def get_all() -> list:
     """Возвращает список всех зон."""
     return [
-        _check_bypass(),
+        # ⚠ Зона «Обход» убрана по просьбе. Раньше здесь стояла
+        # _check_bypass(), и она постоянно показывала плитку
+        # «Обход — Сломан: ECN, IPv6…» с кнопкой починки. Твики
+        # ECN/IPv6/timestamps живут в ручном списке и включаются
+        # осознанно, так что «сломано» там означало лишь «кто-то
+        # выбрал недефолт». Обход блокировок (Goodbye DPI, Zapret)
+        # мы не трогаем — он работает сам по себе.
         _check_network(),
         _check_gpu(),
         _check_privacy(),

@@ -107,59 +107,20 @@ class SettingsTab(QWidget):
         # ============================================================
         # ОБХОД БЛОКИРОВОК
         # ============================================================
-        lay.addWidget(SectionTitle("🛡️ Сеть и обход блокировок"))
-
-        bypass_card = QFrame()
-        bypass_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        bypass_card.setStyleSheet(f"""
-            QFrame {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.16);
-                border-radius: {theme.RADIUS}px;
-            }}
-        """)
-        bc_lay = QVBoxLayout(bypass_card)
-        bc_lay.setContentsMargins(18, 14, 18, 14)
-        bc_lay.setSpacing(10)
-
-        bc_title = QLabel("🛡️  Обход блокировок")
-        bc_title.setStyleSheet(f"""
-            color: {theme.TEXT};
-            font-size: {theme.FONT_MAIN + 1}px;
-            font-weight: 700;
-            background: transparent;
-        """)
-        bc_lay.addWidget(bc_title)
-
-        bc_desc = QLabel(
-            "Если после оптимизации YouTube грузится медленно, Discord "
-            "коннектится долго, а VPN работает нестабильно — значит "
-            "какой-то твик конфликтует с Goodbye DPI / Zapret."
-        )
-        bc_desc.setWordWrap(True)
-        bc_desc.setStyleSheet(f"""
-            color: {theme.TEXT_DIM};
-            font-size: {theme.FONT_SMALL}px;
-            background: transparent;
-        """)
-        bc_lay.addWidget(bc_desc)
-
-        self.bypass_status = QLabel("Проверка...")
-        self.bypass_status.setWordWrap(True)
-        self.bypass_status.setStyleSheet(f"""
-            color: {theme.TEXT_MUTED};
-            font-size: {theme.FONT_SMALL}px;
-            background: transparent;
-            padding: 6px 0;
-        """)
-        bc_lay.addWidget(self.bypass_status)
-
-        self.btn_bypass_fix = PrimaryButton("🔧  Проверить и починить")
-        self.btn_bypass_fix.setMinimumHeight(38)
-        self.btn_bypass_fix.clicked.connect(self._fix_bypass)
-        bc_lay.addWidget(self.btn_bypass_fix)
-
-        lay.addWidget(bypass_card)
+        # ⚠ Вся карточка удалена по просьбе: заголовок «Сеть и
+        # обход блокировок», плашка статуса и кнопка
+        # «Проверить и починить».
+        #
+        # Она висела в настройках постоянно и говорила
+        # «⚠ Найдено конфликтов: N» со списком (ECN, IPv6,
+        # TCP Timestamps…). Но «конфликт» тут означал лишь
+        # «значение недефолтное», а эти твики человек включает
+        # сам, в «Опасных настройках», и осознанно. Со стороны
+        # это читалось как «программа ругается на меня за мою же
+        # настройку».
+        #
+        # Твики остались. Обход блокировок (Goodbye DPI, Zapret)
+        # не тронут — он работает сам по себе.
 
         # ============================================================
         # ЭКСПОРТ ОТЧЁТА
@@ -403,7 +364,8 @@ class SettingsTab(QWidget):
             self.sw_isolation.blockSignals(False)
             self._refresh_isolation_info()
 
-        self._refresh_bypass_status()
+        # ⚠ Убрано: self._refresh_bypass_status(). Карточки
+        # проверки обхода больше нет, звать нечего.
 
     def _refresh_isolation_info(self):
         """
@@ -473,68 +435,31 @@ class SettingsTab(QWidget):
     # ============================================================
     # ОБХОД БЛОКИРОВОК
     # ============================================================
-    def _refresh_bypass_status(self):
-        try:
-            from core import bypass_guard
-            broken = [i for i in bypass_guard.get_all_status() if i["broken"]]
+    # ⚠ Блок с плашкой статуса и кнопкой «Починить» удалён —
+    # приложение больше не сообщает, что человек сам включил
+    # недефолтный ECN/IPv6/timestamps. Подробности ниже, в
+    # месте, где раньше лежали _refresh_bypass_status() и
+    # _fix_bypass().
 
-            if not broken:
-                self.bypass_status.setText("✅  Конфликтов нет — обход блокировок работает корректно")
-                self.bypass_status.setStyleSheet(f"""
-                    color: #4caf50;
-                    font-size: {theme.FONT_SMALL}px;
-                    background: transparent;
-                    padding: 6px 0;
-                """)
-                self.btn_bypass_fix.setText("🔍  Проверить ещё раз")
-            else:
-                lines = [f"⚠  Найдено конфликтов: {len(broken)}"]
-                for b in broken[:5]:
-                    lines.append(f"     • {b['label']}")
-                if len(broken) > 5:
-                    lines.append(f"     • ... и ещё {len(broken) - 5}")
-                self.bypass_status.setText("\n".join(lines))
-                self.bypass_status.setStyleSheet(f"""
-                    color: #ff6b6b;
-                    font-size: {theme.FONT_SMALL}px;
-                    background: transparent;
-                    padding: 6px 0;
-                """)
-                self.btn_bypass_fix.setText("🔧  Починить сейчас")
-        except Exception as e:
-            self.bypass_status.setText(f"Ошибка проверки: {e}")
-            self.bypass_status.setStyleSheet(f"""
-                color: {theme.TEXT_MUTED};
-                font-size: {theme.FONT_SMALL}px;
-                background: transparent;
-            """)
-
-    def _fix_bypass(self):
-        try:
-            from core import bypass_guard
-
-            if not bypass_guard.has_conflicts():
-                QMessageBox.information(
-                    self, "Всё ок",
-                    "Конфликтов с обходом блокировок не найдено.\n\n"
-                    "Если YouTube/Discord всё ещё работают плохо — "
-                    "проблема не в твиках Lumen."
-                )
-                return
-
-            fixed = bypass_guard.restore_all()
-            self._refresh_bypass_status()
-
-            if fixed:
-                QMessageBox.information(
-                    self, "Готово",
-                    f"Починено пунктов: {len(fixed)}\n\n"
-                    "Перезапусти браузер и Discord — обход заработает корректно."
-                )
-            else:
-                QMessageBox.information(self, "Готово", "Всё и так в порядке.")
-        except Exception as e:
-            QMessageBox.warning(self, "Ошибка", str(e))
+    # ============================================================
+    # ПРОВЕРКА ОБХОДА БЛОКИРОВОК — УБРАНА
+    # ============================================================
+    # ⚠ Удалено: _refresh_bypass_status(), _fix_bypass(), плашка
+    # bypass_status и кнопка btn_bypass_fix.
+    #
+    # Здесь постоянно висело «⚠ Найдено конфликтов: 3» со
+    # списком (ECN, IPv6, TCP Timestamps…) и кнопкой
+    # «Починить сейчас». Конфликтом тут называлось любое
+    # недефолтное значение, а эти твики человек включает сам и
+    # осознанно. То есть приложение постоянно сообщало, что
+    # человеку включено то, что он сам и включил.
+    #
+    # Кнопка «Починить» вдобавок возвращала DNS всех адаптеров
+    # на автоматический и меняла 6 глобальных параметров TCP.
+    #
+    # Твики остались в «Опасных настройках» — см.
+    # MANUAL_TWEAKS в core/manual_tweaks.py. Обход блокировок
+    # (Goodbye DPI, Zapret) не тронут.
 
     # ============================================================
     # ЭКСПОРТ ОТЧЁТА
