@@ -947,7 +947,18 @@ class HomeTab(QWidget):
 
             def do_revert():
                 safe_master.revert()
-                bm.restore(newest.get("file", ""))
+                # ⚠ Возвращаем результат restore() наружу.
+                # Раньше здесь стояло голое `bm.restore(file)` —
+                # кортеж (успех, сообщение) уходил в никуда, и
+                # интерфейс дальше смотрел только на res от
+                # apply_with_guard, то есть на откат модулей.
+                # Итог был такой: bm.restore мог вернуть полный
+                # отказ (файл повреждён, доступ запрещён, нечего
+                # восстанавливать), а человек всё равно видел
+                # «Настройки Lumen отменены».
+                # Это была единственная кнопка отката в программе,
+                # и она показывала успех, когда откат не прошёл.
+                return bm.restore(newest.get("file", ""))
 
             res = safety_net.apply_with_guard(
                 do_revert, label="откат", enabled=False)
@@ -968,17 +979,48 @@ class HomeTab(QWidget):
         # понимаешь, что чинить.
         _irr = (res or {}).get("irreversible") or []
 
-        if res is not None and res.get("ok"):
+        # Результат восстановления файла. do_revert возвращает
+        # его через apply_with_guard, но тот про свою задачу
+        # ничего не знает, поэтому берём из res, а если там
+        # ничего нет — считаем файл не восстановленным.
+        _fr = (res or {}).get("restore")
+        if _fr is None and isinstance(_restore_box := (res or {}).get(
+                "result"), tuple):
+            _fr = _restore_box
+        _f_ok, _f_msg = (_fr if isinstance(_fr, tuple) and len(_fr) == 2
+                         else (False, "результат не получен"))
+
+        _mods_ok = bool(res and res.get("ok"))
+
+        if _mods_ok and _f_ok:
             msg = ("Настройки Lumen отменены.\n\n"
-                   "Если что-то выглядит не так — перезагрузи "
-                   "компьютер, некоторые настройки читаются только "
-                   "при загрузке.")
+                   f"Восстановлено по точке: {_f_msg}")
             if _irr:
                 msg += ("\n\nЧто отменить нельзя было и раньше:\n"
                         "  · " + "\n  · ".join(_irr))
             QMessageBox.information(self, "Готово", msg)
+        elif _mods_ok and not _f_ok:
+            # Модули откатились, а файл — нет. Раньше этот случай
+            # не отличался от успеха вообще.
+            QMessageBox.warning(
+                self, "Откат неполный",
+                "Настройки модулей отменены, но восстановление из "
+                f"точки не удалось.\n\n{_f_msg}\n\n"
+                "Часть настроек могла остаться. Открой «Резервные "
+                "копии» и попробуй другую точку.")
         elif res is None:
-            QMessageBox.information(self, "Готово", "Настройки отменены.")
+            # ⚠ Раньше здесь стояло
+            # QMessageBox.information(..., "Настройки отменены.")
+            # То есть на самом пути отказа — когда откат вообще
+            # не запустился — сообщали об успехе.
+            QMessageBox.warning(
+                self, "Откат не выполнен",
+                "Откат не начался: до применения дело не дошло. "
+                "Ничего не изменено.\n\nПопробуй ещё раз.")
+        else:
+            QMessageBox.warning(
+                self, "Откат не выполнен",
+                f"Причина: {(res or {}).get('reason', 'неизвестно')}")
 
     def _action_card(self, icon, title, desc, color, action,
                      badge) -> QFrame:

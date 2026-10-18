@@ -476,6 +476,254 @@ except Exception as e:
 
 
 # ============================================================
+# 7. ЧЕСТНОСТЬ ОТКАТА
+# ============================================================
+# ⚠ Добавлено. Самое важное в программе — кнопка «Откатить всё».
+# Проверяем, что она не может сказать «готово», когда откат
+# не прошёл.
+#
+# Что тут было сломано (найдено перехватом, не чтением):
+#   • bm.restore() возвращался в никуда, интерфейс смотрел
+#     только на откат модулей;
+#   • apply_with_guard выбрасывал ответ apply_fn на всех
+#     четырёх вызовах;
+#   • на пути res=None стояло information «Настройки отменены»;
+#   • отсутствие поля services в старом бэкапе считалось ошибкой,
+#     из-за чего успешный откат докладывался как отказ;
+#   • «откат не удался, потому что функция не понимает revert»
+#     проглатывался и отдавался как успех.
+section("7. ЧЕСТНОСТЬ ОТКАТА")
+
+try:
+    import json as _json
+    import shutil as _shutil
+    import tempfile as _tmpf
+    import ui.tab_home as _th
+    from core import backup_manager as _bm
+    from core import safety_net as _sn
+
+    # --- 7.1 restore() не путает «сломано» и «не было» ---
+    from pathlib import Path as _Path
+    _sandbox = _Path(_tmpf.mkdtemp(prefix="lumen_smoke_"))
+
+    _real_dir, _real_orig = _bm.BACKUP_DIR, _bm.ORIGINAL_FILE
+    _bm.BACKUP_DIR = _sandbox
+    _bm.ORIGINAL_FILE = _sandbox / "_ORIGINAL.json"
+
+    # реестр и команды — заглушки
+    _imported = {}
+
+    class _K:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    import winreg as _wr
+    _imported["CreateKeyEx"] = _wr.CreateKeyEx
+    _imported["SetValueEx"] = _wr.SetValueEx
+    _imported["DeleteValue"] = _wr.DeleteValue
+    _imported["OpenKey"] = _wr.OpenKey
+    _wr.CreateKeyEx = lambda *a, **kw: _K()
+    _wr.SetValueEx = lambda *a, **kw: None
+    _wr.DeleteValue = lambda *a, **kw: None
+    _wr.OpenKey = lambda *a, **kw: _K()
+
+    def _write(name, payload):
+        (_sandbox / name).write_text(
+            _json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    # старый формат: поля services нет
+    _write("2026-01-01_00-00-00.json",
+           {"timestamp": "2026-01-01T00:00:00", "power_plan": "",
+            "registry": {"HKCU\\Software\\Smoke\\A": 1}})
+    _r_ok, _r_msg = _bm.restore("2026-01-01_00-00-00.json")
+    if _r_ok and "ошибк" not in _r_msg.lower():
+        ok("старый бэкап откатывается и не назван ошибкой")
+    else:
+        fail(f"старый бэкап: ({_r_ok}, {_r_msg})")
+
+    # пустая точка — честный отказ, а не тишина
+    _write("2026-01-02_00-00-00.json",
+           {"timestamp": "2026-01-02T00:00:00", "power_plan": "",
+            "registry": {}})
+    _e_ok, _e_msg = _bm.restore("2026-01-02_00-00-00.json")
+    if not _e_ok and "нечего" in _e_msg.lower():
+        ok("пустая точка: сказано, что восстанавливать нечего")
+    else:
+        fail(f"пустая точка: ({_e_ok}, {_e_msg})")
+
+    # битый файл — по-человечески, без сырого исключения
+    (_sandbox / "2026-01-03_00-00-00.json").write_text("{битый",
+                                                       encoding="utf-8")
+    _b_ok, _b_msg = _bm.restore("2026-01-03_00-00-00.json")
+    _raw = ("Expecting property", "line 1 column", "char 1",
+            "JSONDecodeError")
+    if not _b_ok and not any(x in _b_msg for x in _raw):
+        ok("битая точка: сообщение по-человечески")
+    else:
+        fail(f"битая точка: ({_b_ok}, {_b_msg!r})")
+
+    # реальная ошибка записи обязана быть отказом
+    _write("2026-01-04_00-00-00.json",
+           {"timestamp": "2026-01-04T00:00:00", "power_plan": "",
+            "services": {}, "registry": {"HKCU\\Software\\Smoke\\B": 2}})
+    _real_rrv = _bm._restore_registry_value
+
+    def _boom(*a, **kw):
+        raise OSError("отказано в доступе")
+
+    _bm._restore_registry_value = _boom
+    _f_ok, _f_msg = _bm.restore("2026-01-04_00-00-00.json")
+    _bm._restore_registry_value = _real_rrv
+    if not _f_ok and "доступ" in _f_msg:
+        ok("ошибка записи: отказ, а не успех")
+    else:
+        fail(f"ошибка записи: ({_f_ok}, {_f_msg})")
+
+    _wr.CreateKeyEx = _imported["CreateKeyEx"]
+    _wr.SetValueEx = _imported["SetValueEx"]
+    _wr.DeleteValue = _imported["DeleteValue"]
+    _wr.OpenKey = _imported["OpenKey"]
+    _bm.BACKUP_DIR, _bm.ORIGINAL_FILE = _real_dir, _real_orig
+    _shutil.rmtree(_sandbox, ignore_errors=True)
+
+    # --- 7.2 apply_with_guard не теряет ответ apply_fn ---
+    _saved = (_sn.measure, _sn.worse, _sn.time.sleep,
+              _sn.config.load_settings)
+    _sn.measure = lambda: {"ok": True, "fps": 100}
+    _sn.worse = lambda a, b: (False, "")
+    _sn.time.sleep = lambda s: None
+    _sn.config.load_settings = lambda: {"auto_rollback": True}
+
+    _MARK = ("ВЕРНУЛОСЬ", 7)
+    _lost = []
+    for _en in (False, True):
+        _g = _sn.apply_with_guard(lambda: _MARK, label="т", enabled=_en)
+        if _g.get("result") != _MARK:
+            _lost.append(f"enabled={_en}")
+    if not _lost:
+        ok("страховка возвращает ответ apply_fn")
+    else:
+        fail(f"ответ apply_fn потерян при {_lost}")
+
+    # откат, которого нет, больше не отдаётся за успех
+    _sn.worse = lambda a, b: (True, "стало хуже")
+    _g = _sn.apply_with_guard(lambda: _MARK, label="т", enabled=True)
+    if _g.get("ok") is False and _g.get("rolled_back") is False:
+        ok("несуществующий откат больше не назван успехом")
+    else:
+        fail(f"несуществующий откат: ok={_g.get('ok')} "
+             f"rolled_back={_g.get('rolled_back')}")
+
+    (_sn.measure, _sn.worse, _sn.time.sleep,
+     _sn.config.load_settings) = _saved
+
+    # --- 7.3 кнопка «Откатить всё» ---
+    # ⚠ Заглушки обязательны. Без них do_revert() зовёт
+    # настоящий safe_master.revert(), и прогон дёргает
+    # откат настоящей системы.
+    _boxed = []
+
+    class _MB:
+        class StandardButton:
+            Yes = 1
+            No = 2
+
+        @staticmethod
+        def question(*a, **kw):
+            return _MB.StandardButton.Yes
+
+        @staticmethod
+        def information(*a, **kw):
+            _boxed.append(("information", a[1] if len(a) > 1 else ""))
+
+        @staticmethod
+        def warning(*a, **kw):
+            _boxed.append(("warning", a[1] if len(a) > 1 else ""))
+
+    _r_mb = _th.QMessageBox
+    _r_rev = _th.safe_master.revert
+    _r_res = _bm.restore
+    _r_lb = _bm.list_backups
+    _r_guard = _sn.apply_with_guard
+    _r_admin = _th.safe_master.is_admin
+
+    _th.QMessageBox = _MB
+    _th.safe_master.revert = lambda *a, **kw: None
+    _bm.restore = lambda f: (True, "Восстановлено: 12")
+    _bm.list_backups = lambda: [{"file": "b.json",
+                                 "timestamp": "2026-10-18T10:00:00",
+                                 "date": "18.10.2026", "name": "точка"}]
+    _th.safe_master.is_admin = lambda: True
+
+    def _press(mods_ok, file_res):
+        _boxed.clear()
+
+        def _fg(apply_fn, label=None, enabled=None):
+            if mods_ok is None:
+                return None
+            if mods_ok is False:
+                return {"ok": False, "reason": "замер не удался"}
+            apply_fn()
+            return {"ok": True, "rolled_back": False, "guarded": False,
+                    "result": file_res}
+
+        _sn.apply_with_guard = _fg
+        _th.safety_net = _sn
+        _t = _th.HomeTab()
+        _t._busy = False
+        _t._fill_dashboard = lambda: None
+        _t._undo_everything()
+        return _boxed[0] if _boxed else ("НЕТ", "")
+
+    _good = _press(True, (True, "Восстановлено: 12"))
+    if _good[0] == "information" and "готово" in _good[1].lower():
+        ok("полный откат: «Готово»")
+    else:
+        fail(f"полный откат показал {_good}")
+
+    _bad = _press(True, (False, "Файл точки повреждён"))
+    if _bad[0] == "warning":
+        ok("откат файла не удался: предупреждение, а не «Готово»")
+    else:
+        fail(f"провал файла показал {_bad}")
+
+    _none = _press(None, None)
+    if _none[0] == "warning":
+        ok("откат не начался: предупреждение, а не «Настройки отменены»")
+    else:
+        fail(f"откат не начался показал {_none}")
+
+    # главное: успех невозможен при провале файла
+    _liars = []
+    for _m, _f in [(True, (True, "ок")), (True, (False, "упало")),
+                   (True, None), (False, (False, "упало"))]:
+        _got = _press(_m, _f)
+        if _got[0] == "information" and not (_f and _f[0] is True):
+            _liars.append(f"модули={_m} файл={_f} -> {_got}")
+    if not _liars:
+        ok("успех показывается только когда файл реально восстановлен")
+    else:
+        fail("успех при провале файла: " + "; ".join(_liars))
+
+    _th.QMessageBox = _r_mb
+    _th.safe_master.revert = _r_rev
+    _th.safe_master.is_admin = _r_admin
+    _bm.restore = _r_res
+    _bm.list_backups = _r_lb
+    _sn.apply_with_guard = _r_guard
+
+except Exception as e:
+    fail(f"честность отката: {type(e).__name__}: {e}")
+    RESULTS.append(traceback.format_exc())
+
+
+# ============================================================
 # ИТОГ
 # ============================================================
 section("ИТОГ")

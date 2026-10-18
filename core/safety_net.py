@@ -270,21 +270,39 @@ def apply_with_guard(apply_fn, label: str = "настройки",
     результат всё равно возвращается: пользователь увидит
     правду, а не тишину.
     """
+    _res = {}
+
+    def _call():
+        """Вызывает apply_fn и запоминает его ответ.
+
+        ⚠ Добавлено. Раньше возвращаемое значение apply_fn
+        уходило в никуда на всех четырёх вызовах, из-за чего
+        кнопка «Откатить всё» не могла узнать, восстановился ли
+        файл точки: она смотрела только на ok этого словаря,
+        то есть на откат модулей. Обычные apply-функции ничего не
+        возвращают, так что у них res["result"] будет None.
+        """
+        out = apply_fn()
+        _res["result"] = out
+        return out
+
     if enabled is None:
         enabled = config.load_settings().get("auto_rollback", True)
 
     if not enabled:
-        apply_fn()
-        return {"ok": True, "rolled_back": False, "guarded": False}
+        _call()
+        return {"ok": True, "rolled_back": False, "guarded": False,
+                **_res}
 
     before = measure()
     if not before.get("ok"):
         # без замера не откатываем, но и не притворяемся
-        apply_fn()
+        _call()
         return {"ok": True, "rolled_back": False, "guarded": False,
-                "note": "замер не удался, страховка не работала"}
+                "note": "замер не удался, страховка не работала",
+                **_res}
 
-    apply_fn()
+    _call()
 
     # ждём, чтобы система устоялась после применения
     time.sleep(2.0)
@@ -295,7 +313,7 @@ def apply_with_guard(apply_fn, label: str = "настройки",
     if not bad:
         return {
             "ok": True, "rolled_back": False, "guarded": True,
-            "before": before, "after": after,
+            "before": before, "after": after, **_res,
         }
 
     # стало хуже — откатываем
@@ -305,17 +323,34 @@ def apply_with_guard(apply_fn, label: str = "настройки",
     except TypeError:
         try:
             apply_fn(undo=True)
-        except Exception:
-            pass
+        except TypeError:
+            # ⚠ Раньше здесь стоял `except Exception: pass`.
+            # Для функции без параметров оба вызова дают
+            # TypeError, то есть откат от отката не выполнялся
+            # молча, а сверху отдавалось rolled_back: True.
+            # Человек видел, что систему стало хуже и её
+            # откатили, хотя отката не было.
+            print(f"[safety] {label}: функция не умеет откатываться "
+                  f"(revert/undo не приняты) — откат не выполнен")
+            return {"ok": False, "rolled_back": False, "guarded": True,
+                    "reason": f"стало хуже ({why}), но отменить "
+                              f"применение нечем: функция не понимает "
+                              f"revert/undo",
+                    "before": before, "after": after, **_res}
+        except Exception as e:
+            print(f"[safety] откат не удался: {e}")
+            return {"ok": True, "rolled_back": False, "guarded": True,
+                    "reason": f"стало хуже ({why}), но откат не сработал",
+                    "before": before, "after": after, **_res}
     except Exception as e:
         print(f"[safety] откат не удался: {e}")
         return {"ok": True, "rolled_back": False, "guarded": True,
                 "reason": f"стало хуже ({why}), но откат не сработал",
-                "before": before, "after": after}
+                "before": before, "after": after, **_res}
 
     return {
         "ok": True, "rolled_back": True, "guarded": True,
-        "reason": why, "before": before, "after": after,
+        "reason": why, "before": before, "after": after, **_res,
     }
 
 

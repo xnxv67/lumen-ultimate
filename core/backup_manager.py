@@ -803,33 +803,52 @@ def restore(filename: str) -> tuple[bool, str]:
 
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False, "Файл точки не найден"
+    except json.JSONDecodeError:
+        return False, ("Файл точки повреждён и не читается. Откат из "
+                       "него невозможен — выбери другую точку или "
+                       "создай новую")
     except Exception as e:
-        return False, f"Не удалось прочитать: {e}"
+        return False, f"Не удалось прочитать файл точки: {e}"
+
+    # ⚠ Разделено на две вещи, потому что раньше это была одна
+    # переменная и от этого зависел успех:
+    #   errors — что-то СЛОМАЛОСЬ при откате (запись не прошла);
+    #   notes  — этого просто не было в снимке (старый формат).
+    # Второе ничего не ломает. Но снимки служб появились недавно,
+    # поэтому в любой точке, сделанной до этого изменения, поля
+    # services нет — и раньше такая точка откатывалась целиком,
+    # а отчёт говорил «Восстановлено с ошибками: 1», то есть
+    # False. Человек видел отказ после успешного отката.
+    errors = []
+    notes = []
+    restored = 0
 
     # Восстанавливаем реестр
-    errors = []
     try:
         import winreg
         for key_path, value in data.get("registry", {}).items():
             try:
                 _restore_registry_value(key_path, value)
+                restored += 1
             except Exception as e:
                 errors.append(f"{key_path}: {e}")
     except ImportError:
         errors.append("winreg недоступен")
 
-    # ⚠ Добавлено. Службы в снимке появились недавно, поэтому в
-    # старых бэкапах этого поля нет — и там та же картина, что
-    # была раньше: откат служб из файла не работает. Это
-    # говорится прямо, а не молча пропускается.
+    # Службы в снимке появились недавно, поэтому в старых бэкапах
+    # этого поля нет.
     services = data.get("services")
     if services:
-        errors.extend(_restore_services(services))
+        bad = _restore_services(services)
+        errors.extend(bad)
+        restored += max(0, len(services) - len(bad))
+    elif data.get("services") == {}:
+        notes.append("службы в снимке пустые")
     else:
-        errors.append(
-            "Службы: в этом бэкапе их нет (снимок создан до "
-            "этого изменения). Их вернуть нечем — откати вручную "
-            "или создай точку заново")
+        notes.append("службы в этой точке не записаны — снимок сделан "
+                     "до их появления; вернуть их отсюда нечем")
 
     # Восстанавливаем план питания
     plan = data.get("power_plan", "")
@@ -844,17 +863,43 @@ def restore(filename: str) -> tuple[bool, str]:
                     err = err.decode("cp866", errors="ignore")
                 errors.append(f"План питания: код {code}"
                               f"{', ' + err.strip()[:50] if err.strip() else ''}")
+            else:
+                restored += 1
         except Exception as e:
             errors.append(f"План питания: {e}")
+    else:
+        notes.append("план питания в этой точке не записан")
 
     # ⚠ Раньше здесь стояло `return True` в обоих случаях, то
     # есть даже при списке ошибок отдавалось True, а сообщение
     # «Восстановлено с ошибками: N» — это «сработало». Проверка
     # в интерфейсе смотрела именно на первый элемент кортежа:
     # на экране появлялось «Точка восстановлена».
+    #
+    # ⚠ Потом стало наоборот: любая запись в errors делала откат
+    # неуспешным, а в errors попадало и «в этом снимке нет полей,
+    # созданных позже». Итог: откат проходил целиком, а человек
+    # читал отказ. Успех теперь значит именно «ничего не сломалось».
     if errors:
-        return False, f"Восстановлено с ошибками: {len(errors)}"
-    return True, "OK"
+        detail = "; ".join(errors[:3])
+        more = f" и ещё {len(errors) - 3}" if len(errors) > 3 else ""
+        if restored:
+            return False, (f"Восстановлено {restored}, но с ошибками "
+                           f"({len(errors)}): {detail}{more}")
+        return False, f"Не удалось восстановить: {detail}{more}"
+
+    if restored == 0:
+        # Раньше такой случай отдавал «Восстановлено с ошибками: 1»
+        # или, после разделения, молчал об успехе. Ни то, ни другое
+        # неправда: восстанавливать было нечего.
+        return False, ("В этой точке нечего восстанавливать: "
+                       "она пустая или сделана в формате, который "
+                       "не содержит настроек")
+
+    msg = f"Восстановлено: {restored}"
+    if notes:
+        msg += ". Не вернуто: " + "; ".join(notes)
+    return True, msg
 
 
 def _restore_registry_value(key_path: str, value):
