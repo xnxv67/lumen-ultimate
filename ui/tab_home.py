@@ -14,7 +14,7 @@ ui/tab_home.py  🌟 ULTIMATE
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
     QMessageBox, QProgressDialog, QApplication, QGridLayout,
-    QProgressBar
+    QProgressBar, QScrollArea
 )
 from PyQt6.QtCore import Qt, QThread, QObject, pyqtSignal, QTimer
 from PyQt6.QtGui import QPainter, QColor, QPen
@@ -125,7 +125,31 @@ class HomeTab(QWidget):
 
     def _init_ui(self):
         self.setStyleSheet("background: transparent;")
-        root = QVBoxLayout(self)
+
+        # ⚠ Добавлена прокрутка. Раньше всё лежало прямо в self
+        # одним QVBoxLayout, и minimumSizeHint вкладки был 1083px.
+        # Минимальный размер ОКНА складывался из минимальных
+        # размеров всех вкладок, то есть тоже 1083. На экране
+        # 1920x1080 рабочая высота около 1040 — окно туда не
+        # влезало и уезжало нижним краем за экран. Отсюда было
+        # «при полном экране снизу ничего не видно и не достать»,
+        # а нижние тумблеры нельзя было даже щёлкнуть.
+        #
+        # Теперь содержимое лежит в QScrollArea, и вкладка просит
+        # у окна уже не 1083, а скроллбар.
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollArea > QWidget > QWidget { background: transparent; }
+        """)
+
+        inner = QWidget()
+        inner.setStyleSheet("background: transparent;")
+        root = QVBoxLayout(inner)
         root.setContentsMargins(24, 20, 24, 20)
         root.setSpacing(14)
 
@@ -136,6 +160,14 @@ class HomeTab(QWidget):
         root.addWidget(self._build_legend())
         root.addWidget(self._build_health())
         root.addStretch()
+
+        scroll.setWidget(inner)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(scroll)
+        self._scroll = scroll
 
     # ---- дашборд: состояние в цифрах ----
     def _build_dashboard(self) -> QWidget:

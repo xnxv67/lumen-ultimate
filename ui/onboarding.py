@@ -557,9 +557,17 @@ class Onboarding(QDialog):
 # ХЕЛПЕР
 # ============================================================
 def needs_onboarding() -> bool:
-    """True — если юзер ещё не проходил визард."""
-    try:
-        s = config.load_settings()
-        return not s.get("onboarding_done", False)
-    except Exception:
-        return True
+    """
+    True — если юзер ещё не проходил визард.
+
+    ⚠ Всегда False: первый экран убран по просьбе. Он
+    спрашивал профиль при каждом запуске на чистой машине, а
+    профиль сам по себе ничего не применяет (см.
+    _remember_chosen_profile в launcher.py) — то есть экран
+    спрашивал, не делая ничего.
+
+    Сам визард и класс Onboarding оставлены: код вызова на
+    месте, и если экран понадобится, достаточно вернуть здесь
+    `not s.get("onboarding_done", False)`.
+    """
+    return False

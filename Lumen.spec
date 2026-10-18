@@ -148,6 +148,7 @@ exe = EXE(
 # в datas файлы в dist не доезжали — иконка в трее не появлялась,
 # а чистка standby возвращала «файл не найден».
 import shutil
+import os
 from pathlib import Path as _P
 
 _dist = _P(SPECPATH) / "dist"
@@ -187,6 +188,26 @@ for _f in ("icon.ico", "EmptyStandbyList.exe"):
 # первом запуске программа создаст свою.
 _data_dist = _dist / "данные_Ultimate"
 if _data_dist.exists():
-    shutil.rmtree(_data_dist, ignore_errors=True)
+    shutil.rmtree(_data_dist)
+    if _data_dist.exists():
+        # ⚠ Добавлено. Раньше стояло ignore_errors=True, и при
+        # запущенной программе удаление молча не срабатывало:
+        # лог держит файл открытым, rmtree бросает исключение,
+        # ignore_errors его глотает — и в dist остаётся папка с
+        # чужими точками отката, которые уедут покупателю.
+        # Проверено на машине пользователя: приложение было
+        # запущено, папка выжила, сборка отчиталась об успехе.
+        print()
+        print("[spec] ОШИБКА: не удалось удалить папку данных из dist.")
+        print("[spec] Почти всегда это значит, что Lumen сейчас "
+              "запущен — он держит открытым свой лог.")
+        print("[spec] Закрой Lumen и собери заново. Выпускать релиз "
+              "с папкой данных нельзя: покупатель получит чужие "
+              "точки отката.")
+        print("[spec] Осталось внутри:")
+        for _r, _d, _fs in os.walk(_data_dist):
+            for _fn in _fs[:10]:
+                print(f"[spec]   {_P(_r) / _fn}")
+        raise SystemExit(1)
     print("[spec] удалена папка данных из dist — покупатель получит "
           "чистую, свои точки отката он создаст сам")

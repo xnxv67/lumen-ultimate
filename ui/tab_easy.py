@@ -639,12 +639,40 @@ class EasyRow(QFrame):
             return
 
         if state:
-            ok = _write(self._spec, self._spec["value"])
+            spec = self._spec
+            # ⚠ Раньше здесь стояло `self._spec["value"]` без
+            # разбора. У настроек вида kind='perf' (парковка ядер,
+            # VRR, оконный режим) одного значения в реестре нет
+            # вообще: состояние спрашивается у модуля, а
+            # включение вызывает fn_on. Ключа 'value' у них не
+            # существует, и нажатие падало с KeyError: 'value'.
+            #
+            # Судя по логу сборки, у пользователя это и случилось:
+            # «ui\tab_easy.py, line 642, _on_toggle: KeyError
+            # 'value'» — тумблер «CPU Core Parking» оставался
+            # переключённым, ничего не писал и подпись не
+            # менял. Ровно то, что он описал как «тумблеры не
+            # переключаются».
+            if spec.get("kind") == "perf":
+                ok = _write(spec, True)
+            elif "value" in spec:
+                ok = _write(spec, spec["value"])
+            else:
+                # Настройка без известного способа включения.
+                # Молча переключаться нельзя — возвращаем тумблер.
+                ok = False
+                QMessageBox.warning(
+                    self, "Не получилось",
+                    f"Для «{spec.get('title', '')}» не задано "
+                    f"значение, которое надо записать.\n\n"
+                    f"Ничего не изменено.")
             if ok:
                 self.lbl_state.setText("включено")
-                if self._spec.get("reboot"):
+                if spec.get("reboot"):
                     self.lbl_state.setText("включено\n(нужен перезапуск)")
-            else:
+            elif spec.get("kind") != "perf":
+                # Для perf функция откатывающаяся возвращает
+                # False сама и молча — там своя подпись.
                 QMessageBox.warning(self, "Не получилось",
                                     "Windows не дала записать параметр.")
         else:

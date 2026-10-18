@@ -241,7 +241,7 @@ class TweakWorker(QThread):
     #   noeffect — записано, но эффекта на этой системе нет
     #   failed   — не изменилось, вот это настоящая ошибка
     #   skipped  — не для этой версии Windows
-    done = pyqtSignal(int, int, list, int, list)  # applied, failed, failed_ids, noeffect
+    done = pyqtSignal(int, int, list, int, list, dict)  # applied, failed, failed_ids, noeffect, blocked, reasons
 
     def __init__(self, ids, mode, parent=None):
         super().__init__(parent)
@@ -259,6 +259,15 @@ class TweakWorker(QThread):
         applied = 0
         noeffect = 0
         failed = []
+        # ⚠ Добавлено: настоящая причина каждого провала.
+        # Раньше она терялась, и интерфейс писал человеку одно и
+        # то же на любой случай: «Проверь, что Lumen запущен от
+        # имени администратора». Но права к этому моменту уже
+        # проверены (см. is_admin() выше по коду) — если прав нет,
+        # приложение выходит раньше. То есть совет про админа
+        # был гарантированно неверным и уводил человека искать
+        # не ту проблему.
+        reasons = {}
         # Заблокированные для этой машины: показываем отдельно,
         # потому что «применено 12» при пропущенных четырёх —
         # это разные вещи, и молчать об этом нельзя.
@@ -283,7 +292,7 @@ class TweakWorker(QThread):
             backup_manager.create_backup(
                 f"Все твики: {self.mode}")
         except Exception as e:
-            self.done.emit(0, total, list(self.ids), 0, [])
+            self.done.emit(0, total, list(self.ids), 0, [], {})
             QMessageBox.warning(
                 None, "Нет точки отката",
                 f"Не удалось создать точку восстановления:\n{e}\n\n"
@@ -330,6 +339,7 @@ class TweakWorker(QThread):
                 funcs = APPLY_FUNC.get(tid)
                 if not funcs:
                     failed.append(tid)
+                    reasons[tid] = "для этой настройки нет функции применения"
                     self.progress.emit(tid, i + 1, total)
                     continue
 
@@ -354,16 +364,21 @@ class TweakWorker(QThread):
                         noeffect += 1
                 else:
                     failed.append(tid)
+                    reasons[tid] = (
+                        f"значение в реестре не изменилось "
+                        f"(было «{before}», осталось «{after}»)")
 
             except Exception as e:
                 print(f"[tweaks] {tid}: {e}")
                 failed.append(tid)
+                reasons[tid] = f"{type(e).__name__}: {e}"
 
             self.progress.emit(tid, i + 1, total)
             time.sleep(0.02)
 
         self.done.emit(applied, len(failed), failed, noeffect,
-                          skipped_blocked)
+                       skipped_blocked, reasons)
+
 
     # что значит «настройка включена» в значении
     _ON = ("включено", "1", "on", "да", "работает", "true",
@@ -1265,9 +1280,9 @@ class TweaksTab(QWidget):
 
         self._worker = TweakWorker([tid], mode, self)
         self._worker.done.connect(
-            lambda ok, bad, failed, noeffect, blocked:
+            lambda ok, bad, failed, noeffect, blocked, reasons:
             self._on_done(ok, bad, failed, noeffect, blocked,
-                          single=label))
+                          single=label, reasons=reasons))
         self._worker.start()
 
     def _revert_row(self, tid: str):
@@ -1308,12 +1323,14 @@ class TweaksTab(QWidget):
 
         self._worker = TweakWorker(ids, mode, self)
         self._worker.done.connect(
-            lambda ok, bad, failed, noeffect, blocked:
-                self._on_done(ok, bad, failed, noeffect, blocked))
+            lambda ok, bad, failed, noeffect, blocked, reasons:
+            self._on_done(ok, bad, failed, noeffect, blocked,
+                          reasons=reasons))
+
         self._worker.start()
 
     def _on_done(self, ok, bad, failed, noeffect=0,
-                  blocked=(), single=None):
+                  blocked=(), single=None, reasons=None):
         """
         Показывает честный результат.
 
@@ -1348,9 +1365,20 @@ class TweaksTab(QWidget):
                        f"повлияет — настройка не про "
                        f"производительность.")
             else:
-                msg = (f"«{single}»: не удалось применить.\n\n"
-                       f"Проверь, что Lumen запущен от имени "
-                       f"администратора.")
+                # ⚠ Раньше здесь был один текст на любой провал:
+                # «Проверь, что Lumen запущен от имени
+                # администратора». Он неверен: права к этому
+                # моменту уже проверены, и без них код выходит
+                # раньше по is_admin(). Человек запускал от админа,
+                # видел совет проверить админа — и терялся время,
+                # потому что дело было в другом.
+                why = (reasons or {}).get(failed[0] if failed else "", "")
+                msg = f"«{single}»: не удалось применить."
+                if why:
+                    msg += f"\n\nПричина: {why}"
+                msg += ("\n\nЕсли значение в реестре не изменилось, "
+                        "Windows не дала его записать — ключ может "
+                        "быть защищён политикой или защитником.")
             if ok or noeffect:
                 msg += (f"\n\nОткатить: «Настройки» → "
                         f"«Точки восстановления».")
