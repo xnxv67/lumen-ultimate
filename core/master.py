@@ -12,8 +12,17 @@ from . import (
     gpu_tweaks, network_tweaks, privacy_tweaks, disk_tweaks,
     service_tweaks, extra_tweaks, uwp_tweaks, performance_tweaks,
     debloat, edge_tweaks, launch_tweaks, bypass_guard,
-    backup_manager, compat, logger,
+    backup_manager, compat, logger, restore_point,
 )
+
+# Премиум опции (по умолчанию выключены)
+try:
+    from . import core0_unloader, msi_mode
+    HAS_PREMIUM_OPTS = True
+except Exception:
+    core0_unloader = None
+    msi_mode = None
+    HAS_PREMIUM_OPTS = False
 
 # Модули помечают настройку, пропущенную проверкой совместимости,
 # строкой "пропущено: <причина>". Тот же префикс в profiles.py
@@ -38,6 +47,13 @@ MODULES = [
     ("Debloat", debloat),
     ("Edge", edge_tweaks),
 ]
+
+# Опциональные премиум-модули (по умолчанию выключены)
+PREMIUM_MODULES = []
+if HAS_PREMIUM_OPTS and core0_unloader is not None:
+    PREMIUM_MODULES.append(("Core0 Unload", core0_unloader))
+if HAS_PREMIUM_OPTS and msi_mode is not None:
+    PREMIUM_MODULES.append(("MSI Mode", msi_mode))
 
 
 TWEAK_MODULE_MAP = {
@@ -81,8 +97,6 @@ TWEAK_MODULE_MAP = {
     "shader_cache": gpu_tweaks,
     "thread_priority": gpu_tweaks,
     "power_latency": gpu_tweaks,
-    "hdcp_off": gpu_tweaks,
-    "scaling_off": gpu_tweaks,
 
     "nagle_off": network_tweaks,
     "bufferbloat_off": network_tweaks,
@@ -206,19 +220,80 @@ def _apply_module(module, allow_warnings: bool):
     return module.apply_all()
 
 
+def apply_premium(enable_core0: bool = False, enable_msi: bool = False, progress_callback=None) -> dict:
+    """
+    Применение опциональных премиум-функций. По умолчанию выключены.
+    """
+    log = logger.get_logger()
+    results = {"ok": [], "errors": [], "premium": []}
+
+    if enable_core0 and core0_unloader is not None:
+        try:
+            if progress_callback:
+                progress_callback("Разгрузка Core 0", 0, 2)
+            res = core0_unloader.unload_core0()
+            results["premium"].append(("core0", res))
+            if res.get("ok"):
+                results["ok"].append("Core0 Unload")
+            else:
+                results["errors"].append(("Core0 Unload", res.get("errors")))
+        except Exception as e:
+            results["errors"].append(("Core0 Unload", str(e)))
+
+    if enable_msi and msi_mode is not None:
+        try:
+            if progress_callback:
+                progress_callback("MSI Mode", 1, 2)
+            res = msi_mode.enable_msi_mode()
+            results["premium"].append(("msi", res))
+            if res.get("ok"):
+                results["ok"].append("MSI Mode")
+            else:
+                results["errors"].append(("MSI Mode", res.get("errors")))
+        except Exception as e:
+            results["errors"].append(("MSI Mode", str(e)))
+
+    if progress_callback:
+        progress_callback("Готово", 2, 2)
+    return results
+
+
 def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
     log = logger.get_logger()
     log.info("=" * 60)
     log.info("МАСТЕР: ПРИМЕНИТЬ ВСЁ")
     log.info("=" * 60)
 
+    # БЕЗОПАСНОСТЬ: создаём точку восстановления Windows ПЕРЕД применением
+    try:
+        rp_ok = restore_point.ensure_restore_point("Lumen Ultimate - перед применением твиков (master)")
+        if not rp_ok:
+            log.error("[SECURITY] Не удалось создать точку восстановления. Применение твиков отменено.")
+            return {
+                "ok": False,
+                "errors": [("Точка восстановления", "Не удалось создать точку восстановления Windows. Применение отменено.")],
+                "skipped": [],
+                "applied_count": 0,
+                "skipped_count": 0,
+                "failed_tweaks": [],
+                "partial": [],
+                "skipped_tweaks": [],
+            }
+        log.info("[SECURITY] Точка восстановления создана")
+    except Exception as e:
+        log.error(f"[SECURITY] restore point: {e}")
+        return {
+            "ok": False,
+            "errors": [("Точка восстановления", f"Ошибка создания точки восстановления: {e}")],
+            "skipped": [],
+            "applied_count": 0,
+            "skipped_count": 0,
+            "failed_tweaks": [],
+            "partial": [],
+            "skipped_tweaks": [],
+        }
+
     # ⚠ Сбрасываем состояния ДО и ПОСЛЕ изменения.
-    #
-    # Сброс после — то, что чинит исходную жалобу. Раньше после
-    # «включить всё» переключатели оставались в старом
-    # положении, потому что никто не перечитывал состояние заново:
-    # человек видел систему с применёнными настройками и
-    # переключателями в положении «выключено».
     invalidate_states_cache()
 
     try:

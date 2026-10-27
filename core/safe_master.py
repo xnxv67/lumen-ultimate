@@ -19,7 +19,7 @@ from . import (
     game_booster, power_tweaks, input_tweaks, directx_tweaks,
     gpu_tweaks, network_tweaks, privacy_tweaks, disk_tweaks,
     service_tweaks, uwp_tweaks, debloat, edge_tweaks,
-    backup_manager, compat, logger, bypass_guard, reg,
+    backup_manager, compat, logger, bypass_guard, reg, restore_point,
 )
 
 # ⚠ Раньше здесь стояло `import nvidia_tweaks as _nv` — без
@@ -435,7 +435,37 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
     if not is_admin():
         log.warning("НЕТ прав администратора — часть настроек не применится")
 
-    # точка восстановления ДО любых изменений
+    # БЕЗОПАСНОСТЬ: точка восстановления Windows ДО любых изменений
+    try:
+        rp_ok = restore_point.ensure_restore_point("Lumen Ultimate - перед применением твиков (safe_master)")
+        if not rp_ok:
+            log.error("[SECURITY] Не удалось создать точку восстановления. Применение твиков отменено.")
+            return {
+                "ok": False,
+                "error": "Не удалось создать точку восстановления Windows. Применение отменено.",
+                "errors": [("Точка восстановления", "Не удалось создать точку восстановления Windows. Применение отменено.")],
+                "skipped": [],
+                "cancelled": False,
+                "failed_tweaks": [],
+                "partial": [],
+                "skipped_tweaks": [],
+                "applied_tweaks": [],
+            }
+        log.info("[SECURITY] Точка восстановления создана")
+    except Exception as e:
+        log.error(f"[SECURITY] restore point: {e}")
+        return {
+            "ok": False,
+            "error": f"Ошибка создания точки восстановления: {e}",
+            "errors": [("Точка восстановления", f"Ошибка создания точки восстановления: {e}")],
+            "skipped": [],
+            "cancelled": False,
+            "failed_tweaks": [],
+            "partial": [],
+            "skipped_tweaks": [],
+            "applied_tweaks": [],
+        }
+
     try:
         backup_manager.create_backup("Безопасная оптимизация")
         log.info("Бэкап создан — можно откатить")

@@ -597,10 +597,34 @@ class SettingsTab(QWidget):
         except Exception as e:
             logger.log_error(f"autostart: {e}", e)
 
+    def _rollback_factory(self):
+        a = QMessageBox.question(
+            self, "Сбросить к заводским настройкам",
+            "Вы уверены? Это откатит все твики Lumen к оригинальному состоянию.\n\n"
+            "Будет использован оригинальный бэкап/снапшот системы.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if a != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from core import backup_manager
+            try:
+                if backup_manager.restore_from_snapshot():
+                    QMessageBox.information(self, "Готово", "Откат выполнен из снапшота состояния.")
+                    return
+            except Exception:
+                pass
+            if backup_manager.restore():
+                QMessageBox.information(self, "Готово", "Откат выполнен из бэкапа.")
+                return
+            QMessageBox.warning(self, "Ошибка", "Не удалось выполнить откат. Проверьте логи.")
+        except Exception as e:
+            QMessageBox.warning(self, "Ошибка", str(e))
+
     def _reset_settings(self):
         a = QMessageBox.question(
-            self, "Сбросить настройки?",
-            "Все настройки вернутся к стандартным.",
+            self, "Сбросить настройки приложения?",
+            "Будут сброшены только настройки Lumen, системные твики не затрагиваются.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         if a != QMessageBox.StandardButton.Yes:
@@ -611,4 +635,4 @@ class SettingsTab(QWidget):
         config.save_settings(keep)
 
         self._load_settings()
-        QMessageBox.information(self, "Готово", "Настройки сброшены.")
+        QMessageBox.information(self, "Готово", "Настройки приложения сброшены.")

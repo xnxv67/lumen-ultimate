@@ -232,7 +232,13 @@ def power_plan_ultimate():
 
 
 def power_plan_high():
-    _run(f"powercfg /setactive {HIGH_GUID}")
+    ok, _ = _run(f"powercfg /setactive {HIGH_GUID}")
+    return ok
+
+
+def power_plan_ultimate():
+    """Ultimate Performance не используется автоматически. Всегда использует High Performance."""
+    return power_plan_high()
 
 
 def power_plan_balanced():

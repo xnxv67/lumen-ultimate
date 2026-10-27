@@ -141,20 +141,9 @@ def get_interrupt_devices() -> list[dict]:
 
 def smart_assign() -> dict:
     """
-    Умно распределяет ядра между устройствами:
-    - GPU → последнее ядро (меньше системных процессов)
-    - Network → предпоследнее
-    - USB → ещё одно свободное
-
-    Возвращает:
-    {
-        "devices": [
-            {"device": ..., "core": N, "mask": hex},
-            ...
-        ],
-        "cpu": {...},
-        "reasoning": "текст почему так",
-    }
+    Умно распределяет ядра между устройствами с учётом Hardware Profiler.
+    - X3D: привязка к ядрам с кэшем (CCD0)
+    - Intel P/E: игра/IRQ к P-ядрам
     """
     cpu = get_cpu_info()
     devices = get_interrupt_devices()
@@ -162,8 +151,59 @@ def smart_assign() -> dict:
     if not devices:
         return {"devices": [], "cpu": cpu, "reasoning": "Устройства не найдены"}
 
-    # Используем ФИЗИЧЕСКИЕ ядра (без HT)
-    # Начинаем с последнего — там обычно меньше системных прерываний
+    try:
+        from . import hardware_profiler as hp
+        prof = hp.analyze()
+        game_mask = prof.get("affinity_game_mask", 0) if hasattr(prof, "get") else 0
+        if isinstance(prof, dict):
+            game_mask = prof.get("affinity_game_mask", 0)
+            if prof.get("is_x3d") and game_mask:
+                # Для X3D - используем только кешированные ядра
+                assignments = []
+                used_cores = []
+                for c in range(cpu.get("logical", 64)):
+                    if game_mask & (1 << c):
+                        used_cores.append(c)
+                        break
+                if used_cores:
+                    for d in devices:
+                        if d["category"] == "gpu":
+                            assignments.append({"device": d, "core": used_cores[0], "mask": game_mask})
+                            break
+                    for d in devices:
+                        if d["category"] == "network" and d not in [a["device"] for a in assignments]:
+                            assignments.append({"device": d, "core": used_cores[0], "mask": game_mask})
+                            break
+                    if assignments:
+                        reasoning = (
+                            f"[HARDWARE-PROFILER] AMD X3D обнаружен. Привязка к ядрам CCD0 с 3D V-Cache. "
+                            f"game_mask=0x{game_mask:x}"
+                        )
+                        return {"devices": assignments, "cpu": cpu, "reasoning": reasoning}
+            if prof.get("is_intel_hybrid") and prof.get("p_cores"):
+                assignments = []
+                p_cores = prof.get("p_cores", [])
+                mask_g = 0
+                for c in p_cores:
+                    if c < 64:
+                        mask_g |= (1 << c)
+                if mask_g:
+                    for d in devices:
+                        if d["category"] == "gpu":
+                            assignments.append({"device": d, "core": p_cores[0] if p_cores else 0, "mask": mask_g})
+                            break
+                    for d in devices:
+                        if d["category"] == "network" and d not in [a["device"] for a in assignments]:
+                            assignments.append({"device": d, "core": p_cores[0] if p_cores else 0, "mask": mask_g})
+                            break
+                    if assignments:
+                        reasoning = (
+                            f"[HARDWARE-PROFILER] Intel P/E обнаружен. Привязка игры/IRQ к P-ядрам. "
+                            f"game_mask=0x{mask_g:x}"
+                        )
+                        return {"devices": assignments, "cpu": cpu, "reasoning": reasoning}
+    except Exception:
+        pass
 
     physical = cpu["physical"]
     if physical <= 1:
@@ -173,32 +213,20 @@ def smart_assign() -> dict:
             "reasoning": "Недостаточно ядер для распределения",
         }
 
-    # Доступные ядра (в порядке приоритета)
-    # Для HT-систем — берём физические (0, 1, 2...), но не их "братьев"
-    if cpu["has_ht"]:
-        # Логические: 0,1,2,3,4,5,6,7
-        # Физические: 0, 2, 4, 6 (для 8-логических)
+    if cpu.get("has_ht"):
         available_cores = [i * 2 for i in range(physical)]
     else:
         available_cores = list(range(physical))
-
-    # Начинаем с предпоследних — они обычно свободнее
-    # GPU → самое последнее ядро
-    # Network → чуть раньше
-    # USB → ещё раньше
 
     used_cores = []
     assignments = []
 
     def pick_core(exclude: list[int]) -> Optional[int]:
-        """Выбирает лучший свободный core."""
-        # Идём с конца — там обычно меньше системных процессов
         for c in reversed(available_cores):
             if c not in exclude:
                 return c
         return None
 
-    # GPU → последнее ядро
     for d in devices:
         if d["category"] == "gpu":
             c = pick_core(used_cores)
@@ -211,7 +239,6 @@ def smart_assign() -> dict:
                 })
             break
 
-    # Network → предпоследнее
     for d in devices:
         if d["category"] == "network":
             c = pick_core(used_cores)
@@ -224,7 +251,6 @@ def smart_assign() -> dict:
                 })
             break
 
-    # USB → ещё одно свободное
     for d in devices:
         if d["category"] == "usb":
             c = pick_core(used_cores)

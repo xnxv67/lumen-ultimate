@@ -84,7 +84,20 @@ def is_admin() -> bool:
         return False
 
 
-if not is_admin() and "--no-admin" not in sys.argv:
+if not is_admin() and "--no-admin" not in sys.argv and "--force-no-admin" not in sys.argv:
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(
+            0,
+            "Lumen Ultimate требует прав администратора.\n\n"
+            "Часть твиков (реестр HKLM, bcdedit, powercfg, netsh) не применится.\n\n"
+            "Закройте и запустите от имени администратора:\n"
+            "Правый клик по Lumen.exe → Запуск от имени администратора",
+            "Lumen Ultimate - Требуются права администратора",
+            0x10,
+        )
+    except Exception:
+        pass
     print("=" * 60)
     print("Lumen работает БЕЗ прав администратора")
     print()
@@ -94,10 +107,7 @@ if not is_admin() and "--no-admin" not in sys.argv:
     print("  - powercfg (план питания, гибернация)")
     print("  - HKLM реестр")
     print()
-    print("Для полной работы запусти от админа:")
-    print("  Win+X -> Терминал (Администратор)")
-    print("  cd C:\\Users\\Вад\\Desktop")
-    print("  python launcher.py")
+    print("Рекомендуется запуск от имени администратора.")
     print("=" * 60)
     print()
 
@@ -193,10 +203,19 @@ def main():
     logger.install_excepthook()
     logger.log_system_info()
 
+    # Инициализируем dry-run хук
+    try:
+        from core import dry_run
+        dry_run.install_hook()
+    except Exception:
+        pass
+
     if is_admin():
         log.info("РЕЖИМ: администратор")
     else:
         log.warning("РЕЖИМ: ограниченный (НЕТ админ-прав)")
+        # При отсутствии прав - всё ещё можно запустить, но твики требуют админ
+        # Кнопки применения будут блокироваться в UI; здесь просто логируем
 
     # ⚠ Дампы при BSOD.
     #

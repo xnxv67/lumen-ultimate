@@ -15,7 +15,7 @@ ui/tab_easy.py  🌟 ULTIMATE
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QScrollArea, QMessageBox, QSpinBox
+    QScrollArea, QMessageBox, QSpinBox, QGridLayout
 )
 from PyQt6.QtCore import Qt
 
@@ -332,9 +332,13 @@ class EasyRow(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             EasyRow {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.16);
-                border-radius: 12px;
+                background-color: rgba(16, 16, 20, 0.7);
+                border: 1px solid rgba(0, 234, 255, 0.25);
+                border-radius: 14px;
+            }}
+            EasyRow:hover {{
+                background-color: rgba(0, 234, 255, 0.08);
+                border: 1px solid rgba(0, 234, 255, 0.6);
             }}
         """)
 
@@ -745,37 +749,27 @@ class EasyTab(QWidget):
         # только показывали «всё в порядке» и занимали место. Та же
         # диагностика доступна на главном экране.
 
-        lay.addWidget(SectionTitle("Видеокарта — отклик и FPS"))
-        for key in ("power_max", "low_latency", "hags", "tdr"):
-            lay.addWidget(self._add_row(lay, key))
+        # Плитки вместо списков
+        grid_wrap = QWidget()
+        grid_wrap.setStyleSheet("background: transparent;")
+        self._grid = QGridLayout(grid_wrap)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(12)
+        self._grid.setVerticalSpacing(12)
 
-        # ⚠ Добавлено: парковка ядер — единственное, что реально
-        # поднимает FPS со стороны процессора. Раньше его можно было
-        # включить только вручную через консоль.
-        lay.addWidget(SectionTitle("Процессор — не даём ядрам засыпать"))
-        lay.addWidget(self._add_row(lay, "core_parking"))
+        keys = ["hags", "low_latency", "power_max", "core_parking", "tdr", "no_lag", "vsync_off", "textures"]
+        for i, key in enumerate(keys):
+            if key in SIMPLE:
+                row = EasyRow(key, SIMPLE[key])
+                self._rows.append(row)
+                self._grid.addWidget(row, i // 2, i % 2)
 
-        lay.addWidget(SectionTitle("Плавность"))
-        for key in ("no_lag", "vsync_off"):
-            lay.addWidget(self._add_row(lay, key))
-
-        # Разгон памяти (EXPO) убран отсюда намеренно: это настройка BIOS,
-        # из Windows её включить нельзя. Кнопка, которая ничего не может
-        # сделать, только вводит в заблуждение. Инструкция — в разделе
-        # «Ядро, BIOS, Игры».
-        lay.addWidget(SectionTitle("Дополнительно"))
-        for key in ("textures", "fps_cap", "defender"):
-            lay.addWidget(self._add_row(lay, key))
+        lay.addWidget(grid_wrap)
 
         lay.addStretch()
         scroll.setWidget(container)
         root.addWidget(scroll, 1)
 
-        # ⚠ Блок задержки ввода убран из этой вкладки.
-        #
-        # Он был приклеен к низу и не помещался в прокрутку.
-        # Пользователь просил отдельную вкладку — теперь это
-        # ui/tab_input_lag.py, отдельный пункт в меню.
         root.addWidget(self._build_bottom())
 
     def _add_row(self, lay, key):
