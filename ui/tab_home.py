@@ -149,14 +149,14 @@ class HomeTab(QWidget):
         grid.setVerticalSpacing(16)
 
         grid.addWidget(Card(
-            "Оптимизация Windows", "Безопасные твики простыми "
-            "переключателями", "🛠", lambda: self._go(3)), 0, 0)
+            "Оптимизация Windows", "Все твики: службы, питание, "
+            "сеть — простыми переключателями", "🛠", lambda: self._go(3)), 0, 0)
         grid.addWidget(Card(
             "Твики GPU и CPU", "Панель NVIDIA, планирование, "
-            "задержки", "🎛", lambda: self._go(1)), 0, 1)
+            "задержки", "🎛", lambda: self._go(14)), 0, 1)
         grid.addWidget(Card(
             "Задержка ввода", "Мышь, клавиатура, отклик игры", "⚡",
-            lambda: self._go(2)), 0, 2)
+            lambda: self._go(15)), 0, 2)
         root.addWidget(grid_wrap)
 
         # ---- статус и прогресс применения ----
@@ -208,7 +208,7 @@ class HomeTab(QWidget):
         row.setSpacing(10)
         self.btn_quick = LineButton("⚡ Простые настройки")
         self.btn_quick.setMinimumHeight(38)
-        self.btn_quick.clicked.connect(lambda: self._go(3))
+        self.btn_quick.clicked.connect(lambda: self._go(16))
         row.addWidget(self.btn_quick)
         self.btn_undo = LineButton("↩️  Откатить всё")
         self.btn_undo.setMinimumHeight(38)

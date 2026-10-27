@@ -3,20 +3,31 @@ ui/main_window.py
 
 Главное окно. Согласовано с ui/sidebar.py:
 
-    0. Главная (HomeTab)
-    1. Твики GPU и CPU (NvidiaTab)
-    2. Задержка ввода (InputLagTab)
-    3. Простые настройки (EasyTab)   — открывается карточкой с главной
-    4. Настройки программы (SettingsTab)
+    0.  Домой (HomeTab)
+    1.  Запуск (LaunchTab)
+    2.  Процессы (ProcessesTab)
+    3.  Все твики (TweaksTab) ~100 штук
+    4.  Ping (TabPing)
+    5.  Прерывания (TabInterrupts)
+    6.  Информация о системе (SysInfoTab)
+    7.  Приватность, службы, Debloat (PrivacyTab)
+    8.  Диск и память (DiskTab)
+    9.  Очистка (CleanerTab)
+    10. Автозагрузка (AutostartTab)
+    11. Действия (SysActionsTab)
+    12. Настройки программы (SettingsTab)
+    13. Твики запуска (LaunchTweaksTab)
+    14. Профили NVIDIA (NvidiaTab)
+    15. Задержка ввода (InputLagTab)
+    16. Простые настройки (EasyTab)
 
 ⚠ Каждый индекс в _TAB_FACTORIES обязан существовать и быть
 настоящей вкладкой, а не заглушкой QWidget: пустой индекс —
-это кнопка, которая молча ничего не делает (уже было с 20 и 21).
-Проверка: _smoke.py, раздел 5.
+это кнопка, которая молча ничего не делает. Проверка: _smoke.py.
 """
 from PyQt6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame,
-    QStackedWidget, QPushButton, QApplication
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QFrame, QPushButton, QApplication
 )
 from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve
 
@@ -26,21 +37,26 @@ from .widgets import AnimatedStack, set_compact
 from .sidebar import Sidebar
 from core import config
 
-from .tab_home import HomeTab
-from .tab_input_lag import InputLagTab
+from .tab_launch import LaunchTab
+from .tab_processes import ProcessesTab
+from .tab_tweaks import TweaksTab
+from .tab_ping import PingTab
+from .tab_interrupts import TabInterrupts
+from .tab_sysinfo import SysInfoTab
+from .tab_privacy import PrivacyTab
+from .tab_disk import DiskTab
+from .tab_cleaner import CleanerTab
+from .tab_autostart import AutostartTab
+from .tab_sysactions import SysActionsTab
+from .tab_launch_tweaks import LaunchTweaksTab
+from .tab_settings import SettingsTab
+from .tab_nvidia import NvidiaTab
 from .tab_easy import EasyTab
+from .tab_input_lag import InputLagTab
+from .tab_home import HomeTab
+
 from .profile_selector import ProfileSelector
 from core.tray import get_app_icon
-
-try:
-    from .tab_nvidia import NvidiaTab
-except Exception:
-    NvidiaTab = None
-
-try:
-    from .tab_settings import SettingsTab
-except Exception:
-    SettingsTab = None
 
 
 class MainWindow(QMainWindow):
@@ -52,60 +68,20 @@ class MainWindow(QMainWindow):
         self._init_ui()
         self._fade_in()
 
-    # ------------------------------------------------------------
-    # Фабрики вкладок. Индексы соответствуют ui/sidebar.py.
-    # ------------------------------------------------------------
-    def _make_tab_0(self):
-        self.home_tab = HomeTab()
-        return self.home_tab
-
-    def _make_tab_1(self):
-        if NvidiaTab is None:
-            raise RuntimeError("tab_nvidia недоступен")
-        self.nvidia_tab = NvidiaTab()
-        return self.nvidia_tab
-
-    def _make_tab_2(self):
-        self.input_lag_tab = InputLagTab()
-        return self.input_lag_tab
-
-    def _make_tab_3(self):
-        self.easy_tab = EasyTab()
-        return self.easy_tab
-
-    def _make_tab_4(self):
-        if SettingsTab is None:
-            raise RuntimeError("tab_settings недоступен")
-        self.settings_tab = SettingsTab()
-        try:
-            self.settings_tab.compact_changed.connect(self._on_compact_changed)
-        except Exception:
-            pass
-        try:
-            self.settings_tab.tray_changed.connect(self._on_tray_changed)
-        except Exception:
-            pass
-        return self.settings_tab
-
-    _TAB_FACTORIES = (
-        _make_tab_0,
-        _make_tab_1,
-        _make_tab_2,
-        _make_tab_3,
-        _make_tab_4,
-    )
-
     def _init_ui(self):
         settings = config.load_settings()
+
         self.setWindowTitle("Lumen Ultimate")
         self.setWindowIcon(get_app_icon())
         self.resize(theme.WINDOW_WIDTH, theme.WINDOW_HEIGHT)
         self.setStyleSheet(theme.get_stylesheet())
 
-        set_compact(settings.get("compact_mode", True))
+        compact = settings.get("compact_mode", True)
+        set_compact(compact)
 
         central = QWidget()
         self.setCentralWidget(central)
+
         self._bg_grid = GridBackground(central)
         self._bg_grid.setGeometry(0, 0, self.width(), self.height())
         self._bg_grid.lower()
@@ -121,33 +97,95 @@ class MainWindow(QMainWindow):
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
+
         self.topbar = self._build_topbar()
         right.addWidget(self.topbar)
 
-        #🔎 Все вкладки лежат в стеке сразу (заглушки там, где ещё не
-        # построены) — иначе currentIndex уезжает относительно
-        # индексов сайдбара при ленивой сборке.
         self.tabs = AnimatedStack()
         self.tabs.setStyleSheet("background: transparent;")
+
+        # ⚠ Все вкладки лежат в стеке сразу (заглушки там, где ещё
+        # не построены) — иначе currentIndex уезжает относительно
+        # индексов сайдбара при ленивой сборке, и вкладки
+        # «пропадали», когда уходишь и возвращаешься.
         for _ in self._TAB_FACTORIES:
             self.tabs.addWidget(QWidget())
         right.addWidget(self.tabs, 1)
         root.addLayout(right, 1)
 
-        self._switch_tab(0)
+        self._current = 0
+        self._build_tab_lazy(0)
+
+    # ------------------------------------------------------------
+    # Фабрики вкладок. Индексы соответствуют ui/sidebar.py.
+    # Вкладка строится при первом переходе на неё — иначе окно
+    # открывалось 7-8 секунд, пока строились все 17.
+    # ------------------------------------------------------------
+    def _make_tab_0(self):
+        self.home_tab = HomeTab()
+        return self.home_tab
+
+    def _make_tab_12(self):
+        self.settings_tab = SettingsTab()
+        try:
+            self.settings_tab.compact_changed.connect(self._on_compact_changed)
+        except Exception:
+            pass
+        try:
+            self.settings_tab.tray_changed.connect(self._on_tray_changed)
+        except Exception:
+            pass
+        return self.settings_tab
+
+    def _make_tab_14(self):
+        """Профили NVIDIA. Позиция 14 по боковой панели."""
+        self.nvidia_tab = NvidiaTab()
+        return self.nvidia_tab
+
+    def _make_tab_16(self):
+        """Простые настройки. Позиция 16 по боковой панели."""
+        self.easy_tab = EasyTab()
+        return self.easy_tab
+
+    _TAB_FACTORIES = (
+        lambda s: s._make_tab_0(),      # 0
+        lambda s: LaunchTab(),          # 1
+        lambda s: ProcessesTab(),       # 2
+        lambda s: TweaksTab(),          # 3
+        lambda s: PingTab(),            # 4
+        lambda s: TabInterrupts(),      # 5
+        lambda s: SysInfoTab(),         # 6
+        lambda s: PrivacyTab(),         # 7
+        lambda s: DiskTab(),            # 8
+        lambda s: CleanerTab(),         # 9
+        lambda s: AutostartTab(),       # 10
+        lambda s: SysActionsTab(),      # 11
+        lambda s: s._make_tab_12(),     # 12
+        lambda s: LaunchTweaksTab(),    # 13
+        lambda s: s._make_tab_14(),     # 14
+        lambda s: InputLagTab(),        # 15
+        lambda s: s._make_tab_16(),     # 16
+    )
 
     def _build_tab_lazy(self, index: int) -> None:
         if index in self._built:
             return
         if not (0 <= index < len(self._TAB_FACTORIES)):
             return
+
         try:
             widget = self._TAB_FACTORIES[index](self)
         except Exception as e:
+            # ⚠ Здесь был print и return. В оконной сборке print
+            # некуда, ошибка выглядела как пустая вкладка. Теперь
+            # traceback всё равно печатается, а заглушка честно
+            # показывается пустой до перезапуска.
             print(f"[main_window] вкладка {index}: {e}")
             import traceback
             traceback.print_exc()
             return
+
+        self._widgets[index] = widget
         old = self.tabs.widget(index)
         if old is not None:
             self.tabs.removeWidget(old)
@@ -155,6 +193,11 @@ class MainWindow(QMainWindow):
         self.tabs.insertWidget(index, widget)
         self.tabs.setCurrentIndex(self._current)
         self._built.add(index)
+
+        actual = self.tabs.indexOf(widget)
+        if actual != index:
+            print(f"[main_window] вкладка {index} попала на позицию "
+                  f"{actual} — порядок нарушен")
 
     def _on_compact_changed(self, state: bool):
         set_compact(state)
@@ -165,11 +208,12 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         settings = config.load_settings()
         close_to_tray = settings.get("close_to_tray", True)
+
         if close_to_tray and self.tray is not None:
             event.ignore()
             self.hide()
             try:
-                self.tray.notify("Lumen Ultimate", "Свёрнут в трей.")
+                self.tray.notify("Lumen Ultimate", "Свёрнут в трей. Ctrl+Alt+L — открыть.")
             except Exception as e:
                 print(f"[main_window] notify: {e}")
         else:
@@ -182,8 +226,6 @@ class MainWindow(QMainWindow):
             QApplication.quit()
 
     def _build_topbar(self) -> QFrame:
-        if theme.TOPBAR_HEIGHT <= 0:
-            return None
         bar = QFrame()
         bar.setObjectName("topbar")
         bar.setFixedHeight(theme.TOPBAR_HEIGHT)
@@ -194,18 +236,38 @@ class MainWindow(QMainWindow):
                 border-bottom: 1px solid {theme.BORDER};
             }}
         """)
+
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(20, 0, 20, 0)
         layout.setSpacing(8)
+
         layout.addStretch()
+
         self.profile_selector = ProfileSelector()
         self.profile_selector.profile_applied.connect(self._on_profile_applied)
         layout.addWidget(self.profile_selector)
-        self.btn_home = QPushButton("Главная")
+
+        layout.addSpacing(4)
+
+        self.btn_home = QPushButton("🏠  Домой")
         self.btn_home.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_home.setFixedHeight(28)
+        self.btn_home.setFixedHeight(30)
+        self.btn_home.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {theme.ACCENT};
+                color: {theme.ACCENT_TEXT};
+                border: none;
+                border-radius: {theme.RADIUS_SM}px;
+                padding: 4px 16px;
+                font-weight: 700;
+                font-size: {theme.FONT_SMALL}px;
+            }}
+            QPushButton:hover {{ background-color: {theme.ACCENT_HOVER}; }}
+            QPushButton:pressed {{ background-color: {theme.ACCENT_PRESS}; }}
+        """)
         self.btn_home.clicked.connect(lambda: self._switch_tab(0))
         layout.addWidget(self.btn_home)
+
         return bar
 
     def _on_profile_applied(self, profile_id: str):
@@ -218,8 +280,9 @@ class MainWindow(QMainWindow):
         self.refresh_sidebar_counts()
 
     def showEvent(self, event):
+        """Обновляет числа в сайдбаре при каждом показе окна."""
         super().showEvent(event)
-        self._switch_tab(0)
+        self._build_tab_lazy(0)
         try:
             self.refresh_sidebar_counts()
         except Exception:
@@ -232,31 +295,38 @@ class MainWindow(QMainWindow):
         self.sidebar.set_active(index)
 
     def refresh_sidebar_counts(self):
-        # (index, extractor): NvidiaTab держит _rows как dict
+        """
+        Показывает в сайдбаре, сколько настроек включено в разделах.
+
+        Счётчик только читает уже построенные вкладки: если человек
+        ещё не заходил в раздел — числа не будет, иначе он не
+        поверил бы счётчику.
+        """
         counts = {}
+
         try:
-            tab = self.tabs.widget(1)
+            tab = self.tabs.widget(14)      # Профили NVIDIA
             if tab is not None and hasattr(tab, "_rows"):
-                counts[1] = sum(
-                    1 for row in tab._rows.values()
-                    if not getattr(row, "_is_default", True))
+                n = sum(1 for k, row in tab._rows.items()
+                        if not getattr(row, "_is_default", True))
+                counts[14] = n
         except Exception:
             pass
+
         try:
-            tab = self.tabs.widget(2)
+            tab = self.tabs.widget(16)      # Простые настройки
             if tab is not None and hasattr(tab, "_rows"):
                 n = 0
                 for row in tab._rows:
                     try:
-                        if hasattr(row, "is_applied") and row.is_applied():
-                            n += 1
-                        elif hasattr(row, "toggle") and row.toggle.isChecked():
+                        if row.is_applied():
                             n += 1
                     except Exception:
                         pass
-                counts[2] = n
+                counts[16] = n
         except Exception:
             pass
+
         for idx, n in counts.items():
             self.sidebar.set_count(idx, n)
 

@@ -6,7 +6,15 @@ from PyQt6.QtCore import QObject, pyqtSignal
 DARK = {
     "BG_MAIN": "#0a0a0c",
     "BG_SIDEBAR": "#050506",
+    # ⚠ Эти цвета были вырезаны из темы, а вкладки их используют:
+    # ProcessesTab падал с AttributeError просто на клике по фильтру.
     "BG_CARD": "rgba(14, 14, 18, 0.72)",
+    "BG_HOVER": "rgba(0, 234, 255, 0.09)",
+    "BG_ACTIVE": "rgba(0, 234, 255, 0.14)",
+    "BG_INPUT": "#111116",
+    "GLASS_1": "rgba(0, 234, 255, 0.04)",
+    "GLASS_2": "rgba(0, 234, 255, 0.08)",
+    "GLASS_HOVER": "rgba(0, 234, 255, 0.15)",
     "BORDER": "rgba(0, 234, 255, 0.25)",
     "BORDER_FOCUS": "rgba(0, 234, 255, 0.9)",
     "TEXT": "#e6ffff",
@@ -19,6 +27,7 @@ DARK = {
     "SUCCESS": "#00ff9d",
     "WARNING": "#ffd93b",
     "DANGER": "#ff3366",
+    "DANGER_HOVER": "#ff5c85",
 }
 
 WINDOW_WIDTH = 1280
