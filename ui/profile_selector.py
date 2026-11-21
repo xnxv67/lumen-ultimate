@@ -62,17 +62,17 @@ class ProfileSelector(QWidget):
         self.btn.setFixedHeight(30)
         self.btn.setStyleSheet(f"""
             QPushButton {{
-                background-color: rgba(139, 92, 246, 0.1);
+                background-color: rgba(99, 102, 241, 0.1);
                 color: {theme.TEXT};
-                border: 1px solid rgba(139, 92, 246, 0.35);
+                border: 1px solid rgba(99, 102, 241, 0.35);
                 border-radius: {theme.RADIUS_SM}px;
                 padding: 4px 14px;
                 font-weight: 600;
                 font-size: {theme.FONT_SMALL}px;
             }}
             QPushButton:hover {{
-                background-color: rgba(139, 92, 246, 0.22);
-                border-color: rgba(139, 92, 246, 0.35);
+                background-color: rgba(99, 102, 241, 0.22);
+                border-color: rgba(99, 102, 241, 0.35);
             }}
             QPushButton::menu-indicator {{ width: 0; }}
         """)
@@ -92,7 +92,7 @@ class ProfileSelector(QWidget):
         menu.setStyleSheet(f"""
             QMenu {{
                 background-color: #1f1f1f;
-                border: 1px solid rgba(139, 92, 246, 0.28);
+                border: 1px solid rgba(99, 102, 241, 0.28);
                 border-radius: {theme.RADIUS_SM}px;
                 padding: 6px;
             }}
@@ -103,7 +103,7 @@ class ProfileSelector(QWidget):
                 font-size: {theme.FONT_MAIN}px;
             }}
             QMenu::item:selected {{
-                background-color: rgba(139, 92, 246, 0.22);
+                background-color: rgba(99, 102, 241, 0.22);
             }}
         """)
 

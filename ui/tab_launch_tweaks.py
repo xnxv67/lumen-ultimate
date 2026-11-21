@@ -27,8 +27,8 @@ class TweakCard(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.05);
+                border: 1px solid rgba(99, 102, 241, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -125,8 +125,8 @@ class Win32PriorityCard(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.05);
+                border: 1px solid rgba(99, 102, 241, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -177,15 +177,15 @@ class Win32PriorityCard(QFrame):
         self.combo.setMinimumHeight(34)
         self.combo.setStyleSheet(f"""
             QComboBox {{
-                background-color: rgba(139, 92, 246, 0.1);
+                background-color: rgba(99, 102, 241, 0.1);
                 color: {theme.TEXT};
-                border: 1px solid rgba(139, 92, 246, 0.28);
+                border: 1px solid rgba(99, 102, 241, 0.28);
                 border-radius: {theme.RADIUS_SM}px;
                 padding: 4px 12px;
                 font-size: {theme.FONT_MAIN}px;
             }}
             QComboBox:hover {{
-                border-color: rgba(139, 92, 246, 0.35);
+                border-color: rgba(99, 102, 241, 0.35);
             }}
             QComboBox::drop-down {{
                 border: none;
@@ -194,8 +194,8 @@ class Win32PriorityCard(QFrame):
             QComboBox QAbstractItemView {{
                 background-color: #1f1f1f;
                 color: {theme.TEXT};
-                border: 1px solid rgba(139, 92, 246, 0.28);
-                selection-background-color: rgba(139, 92, 246, 0.22);
+                border: 1px solid rgba(99, 102, 241, 0.28);
+                selection-background-color: rgba(99, 102, 241, 0.22);
                 padding: 4px;
             }}
         """)
@@ -218,9 +218,9 @@ class Win32PriorityCard(QFrame):
         self.spin.setVisible(False)
         self.spin.setStyleSheet(f"""
             QSpinBox {{
-                background-color: rgba(139, 92, 246, 0.1);
+                background-color: rgba(99, 102, 241, 0.1);
                 color: {theme.TEXT};
-                border: 1px solid rgba(139, 92, 246, 0.28);
+                border: 1px solid rgba(99, 102, 241, 0.28);
                 border-radius: {theme.RADIUS_SM}px;
                 padding: 4px 10px;
                 font-size: {theme.FONT_MAIN}px;

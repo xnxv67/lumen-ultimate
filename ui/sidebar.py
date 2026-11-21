@@ -135,7 +135,7 @@ class SidebarGroup(QFrame):
                     letter-spacing: 0.5px;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(139, 92, 246, 0.1);
+                    background-color: rgba(99, 102, 241, 0.1);
                 }}
             """)
         else:
@@ -152,7 +152,7 @@ class SidebarGroup(QFrame):
                     letter-spacing: 0.5px;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(139, 92, 246, 0.1);
+                    background-color: rgba(99, 102, 241, 0.1);
                     color: {theme.TEXT};
                 }}
             """)
@@ -260,6 +260,13 @@ class Sidebar(QFrame):
                 ("🔧", "Настройки программы", 12),
             ]),
 
+            # ---------- ОПТИМИЗАЦИЯ BOOSTERX ----------
+            ("✨", "Оптимизация", [
+                ("⚡", "Оптимизация и твики", 17),
+                ("🧰", "Исправления", 18),
+                ("💾", "Восстановление", 19),
+            ]),
+
             # ---------- ПРИВАТНОСТЬ И ЧИСТКА ----------
             ("🔒", "Приватность и чистка", [
                 ("🔒", "Приватность, службы, Debloat", 7),
@@ -293,7 +300,7 @@ class Sidebar(QFrame):
 
         sep = QFrame()
         sep.setFixedHeight(1)
-        sep.setStyleSheet("background-color: rgba(139, 92, 246, 0.16);")
+        sep.setStyleSheet("background-color: rgba(99, 102, 241, 0.16);")
         layout.addWidget(sep)
 
         # ⚠ Здесь стояли две отдельные кнопки внизу — «Мастер» и
@@ -310,6 +317,18 @@ class Sidebar(QFrame):
     def set_active(self, tab_index: int):
         for grp in self._groups:
             grp.set_active_item(tab_index)
+
+    def set_group_visible(self, title: str, visible: bool):
+        """
+        Скрыть или показать группу по её названию.
+
+        ⚠ Скрываются только кнопки, а не вкладки: индексы в стеке
+        не меняются, и включение возвращает группу на прежнее место
+        без пересборки интерфейса.
+        """
+        for grp in self._groups:
+            if grp._title == title:
+                grp.setVisible(bool(visible))
 
     def set_count(self, tab_index: int, n: int):
         """

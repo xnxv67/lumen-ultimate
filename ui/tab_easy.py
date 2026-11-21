@@ -352,7 +352,7 @@ class EasyRow(QFrame):
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon.setStyleSheet(f"""
             font-size: 24px;
-            background: rgba(139, 92, 246, 0.12);
+            background: rgba(99, 102, 241, 0.12);
             border-radius: 10px;
         """)
         h.addWidget(icon)
@@ -545,8 +545,8 @@ class EasyRow(QFrame):
         return {
             "fps": "#4ade80",
             "hardware": "#4ade80",
-            "smooth": "#a78bfa",
-            "safe": "#a78bfa",
+            "smooth": "#818cf8",
+            "safe": "#818cf8",
             "quality": "#fbbf24",
         }.get(kind, theme.TEXT_DIM)
 

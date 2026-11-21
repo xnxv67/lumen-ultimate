@@ -184,7 +184,7 @@ def apply_profile(name: str, progress_callback=None) -> dict:
         backup_manager.create_backup(f"Профиль: {profile['label']}")
         log.info("Бэкап создан")
     except Exception as e:
-        log.error(f"backup: {e}", e)
+        log.error(f"backup: {e}")
 
     result = {"profile": name, "ok": [], "errors": [], "bypass_fixed": [],
               # ⚠ Добавлено. Настройки, которые не применились без
@@ -196,8 +196,11 @@ def apply_profile(name: str, progress_callback=None) -> dict:
     results_skipped = result["skipped_tweaks"]
     modules = list(profile["modules"])
 
-    # Профиль ULTIMATE дополнительно подключает модули редакции Ultimate
-    if profile.get("ultimate_modules"):
+    # Профиль ULTIMATE дополнительно подключает модули редакции Ultimate.
+    # Без действующего ключа они не запускаются — иначе профиль обходил
+    # бы заблокированные вкладки и включал платные службы.
+    from . import licensing
+    if profile.get("ultimate_modules") and licensing.is_activated():
         try:
             from . import nvidia_tweaks as _nv
             if _nv.has_nvidia():
@@ -252,7 +255,7 @@ def apply_profile(name: str, progress_callback=None) -> dict:
 
         except Exception as e:
             result["errors"].append((mname, str(e)))
-            log.error(f"[PROFILE] {mname}: {e}", e)
+            log.error(f"[PROFILE] {mname}: {e}")
 
     if profile.get("safe_after"):
         try:
@@ -264,7 +267,7 @@ def apply_profile(name: str, progress_callback=None) -> dict:
                 result["bypass_fixed"] = fixed
                 log.info(f"[PROFILE] bypass fixed: {fixed}")
         except Exception as e:
-            log.error(f"[PROFILE] bypass: {e}", e)
+            log.error(f"[PROFILE] bypass: {e}")
 
     set_active_profile(name)
     log.info("=" * 60)

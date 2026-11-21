@@ -47,6 +47,18 @@ PRIVACY_TWEAKS = [
      "short": "Не сохраняет историю активности",
      "path": r"HKLM\SOFTWARE\Policies\Microsoft\Windows\System",
      "default": "1 (включено)", "restart": False},
+    {"id": "setting_sync", "emoji": "🔁", "name": "Синхронизация настроек OFF",
+     "short": "Не переносит параметры между устройствами",
+     "path": r"HKLM\...\Policies\Microsoft\Windows\SettingSync",
+     "default": "0 (разрешено)", "restart": False},
+    {"id": "steps_recorder", "emoji": "🖥", "name": "Запись действий OFF",
+     "short": "Отключает мастер записи проблемы",
+     "path": r"HKLM\SOFTWARE\Policies\Microsoft\Windows\AppCompat",
+     "default": "0 (разрешено)", "restart": False},
+    {"id": "mobility_center", "emoji": "📱", "name": "Центр мобильности OFF",
+     "short": "Убирает панель для ноутбуков",
+     "path": r"HKCU\...\Policies\MobilityCenter",
+     "default": "0 (показан)", "restart": False},
     {"id": "wer", "emoji": "🐞", "name": "Windows Error Reporting OFF",
      "short": "Не отправляет отчёты об ошибках",
      "path": r"HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting",
@@ -97,6 +109,9 @@ APPLY_FUNC = {
     "handwriting": (privacy_tweaks.handwriting_off, privacy_tweaks.handwriting_on),
     "feedback": (privacy_tweaks.feedback_off, privacy_tweaks.feedback_on),
     "activity": (privacy_tweaks.activity_off, privacy_tweaks.activity_on),
+    "setting_sync": (privacy_tweaks.setting_sync_off, privacy_tweaks.setting_sync_on),
+    "steps_recorder": (privacy_tweaks.steps_recorder_off, privacy_tweaks.steps_recorder_on),
+    "mobility_center": (privacy_tweaks.mobility_center_off, privacy_tweaks.mobility_center_on),
     "wer": (privacy_tweaks.wer_off, privacy_tweaks.wer_on),
 }
 
@@ -234,8 +249,8 @@ class PrivacyTab(QWidget):
             card = QFrame()
             card.setStyleSheet(f"""
                 QFrame {{
-                    background-color: rgba(139, 92, 246, 0.05);
-                    border: 1px solid rgba(139, 92, 246, 0.16);
+                    background-color: rgba(99, 102, 241, 0.05);
+                    border: 1px solid rgba(99, 102, 241, 0.16);
                     border-radius: {theme.RADIUS}px;
                 }}
             """)

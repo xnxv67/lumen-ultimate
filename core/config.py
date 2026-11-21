@@ -59,6 +59,35 @@ DEFAULT_SETTINGS = {
     #
     # show_system оставлен: он читается в ui/main_window.py.
     "show_system": True,
+    # ============================================================
+    # ЭТАП 3: что бэкапить и что показывать
+    # ============================================================
+    # ⚠ Восстановление точки Windows и дамп BIOS выключены по
+    # умолчанию: первое Windows делает не чаще раза в сутки и это
+    # долго, второе зависит от наличия SCEWIN и модели платы.
+    # Остальные снимки дешёвые, поэтому включены.
+    "backup_windows_restore": False,
+    "backup_updates": True,
+    "backup_drivers": True,
+    "backup_processes": True,
+    "backup_memory": True,
+    "backup_services": True,
+    "backup_autostart": True,
+    "backup_bios": False,
+    # Продвинутые разделы. «Инструменты» скрываются из боковой
+    # панели, но вкладки остаются в стеке — индексы не съезжают.
+    # По умолчанию включено: иначе у существующих пользователей
+    # пропали бы четыре раздела, которыми они пользуются.
+    "advanced_mode": True,
+    # Интерфейс
+    "low_end_ui": False,
+    "show_hardware_home": True,
+    "skip_intro": False,
+    # Lumen
+    "discord_rpc": True,
+    "auto_update": True,
+    "send_errors": False,
+    "pin_hash": "",
 }
 
 

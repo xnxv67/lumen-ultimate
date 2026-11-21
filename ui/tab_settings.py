@@ -5,14 +5,15 @@ ui/tab_settings.py
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame,
-    QScrollArea, QMessageBox, QApplication, QFileDialog
+    QScrollArea, QMessageBox, QApplication, QFileDialog,
+    QInputDialog, QLineEdit
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QUrl
 from PyQt6.QtGui import QDesktopServices
 
 from . import theme
 from .widgets import Card, LineButton, PrimaryButton, SectionTitle, ToggleSwitch
-from core import config, logger
+from core import config, logger, licensing
 from core import report as _report
 
 
@@ -24,8 +25,8 @@ class SettingRow(QFrame):
         super().__init__(parent)
         self.setStyleSheet(f"""
             SettingRow {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.05);
+                border: 1px solid rgba(99, 102, 241, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -70,6 +71,11 @@ class SettingRow(QFrame):
 class SettingsTab(QWidget):
     compact_changed = pyqtSignal(bool)
     tray_changed = pyqtSignal(bool)
+    # ⚠ Сигналы, а не прямая правка главного окна: вкладка не знает
+    # о MainWindow и не должна импортировать его. Окно само решает,
+    # что перечитать из настроек.
+    appearance_changed = pyqtSignal()
+    advanced_changed = pyqtSignal(bool)
 
     def __init__(self):
         super().__init__()
@@ -131,8 +137,8 @@ class SettingsTab(QWidget):
         export_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         export_card.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.05);
+                border: 1px solid rgba(99, 102, 241, 0.16);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -237,6 +243,29 @@ class SettingsTab(QWidget):
         row_compact.add_control(self.sw_compact)
         lay.addWidget(row_compact)
 
+        # ⚠ «Слабый ПК» — не косметика. Здесь выключаются анимации
+        # переходов вкладок и фона: на встроенной графике именно они
+        # дают заметные подвисания при переключении разделов.
+        row_low = SettingRow(
+            "🪶", "Режим слабого ПК",
+            "Выключает анимации переходов. Полезно на встроенной "
+            "графике и старых ноутбуках")
+        self.sw_low_end = ToggleSwitch(checked=False)
+        self.sw_low_end.toggled.connect(self._on_low_end_toggle)
+        row_low.add_control(self.sw_low_end)
+        lay.addWidget(row_low)
+
+        # ⚠ Честно: это подпись на главном экране, а не «мониторинг».
+        # Никаких температур и загрузки здесь не читается — только
+        # то, что уже известно из реестра и psutil.
+        row_home_hw = SettingRow(
+            "🖥", "Железо на главном экране",
+            "Строка с процессором, видеокартой и объёмом памяти")
+        self.sw_home_hw = ToggleSwitch(checked=True)
+        self.sw_home_hw.toggled.connect(self._on_home_hw_toggle)
+        row_home_hw.add_control(self.sw_home_hw)
+        lay.addWidget(row_home_hw)
+
         # ============================================================
         # ПОВЕДЕНИЕ
         # ============================================================
@@ -255,6 +284,18 @@ class SettingsTab(QWidget):
         self.sw_autostart.toggled.connect(self._on_autostart_toggle)
         row_autostart.add_control(self.sw_autostart)
         lay.addWidget(row_autostart)
+
+        # ⚠ Визард первого запуска остаётся, пока его не прошли.
+        # «Пропускать» относится к уже пройденному: иначе человек
+        # выключит подсказки и потеряет выбор профиля на новой машине.
+        row_skip = SettingRow(
+            "⏭", "Пропускать приветствие",
+            "Не показывать окно первого запуска. Точка "
+            "восстановления создаётся всё равно")
+        self.sw_skip_intro = ToggleSwitch(checked=False)
+        self.sw_skip_intro.toggled.connect(self._on_skip_intro_toggle)
+        row_skip.add_control(self.sw_skip_intro)
+        lay.addWidget(row_skip)
 
         # ⚠ Добавлено. core_isolation.on_game_started() existed с
         # самого начала, но тумблера не было нигде, и ключ
@@ -296,6 +337,108 @@ class SettingsTab(QWidget):
         self.sw_guard.toggled.connect(self._on_guard_toggle)
         row_guard.add_control(self.sw_guard)
         lay.addWidget(row_guard)
+
+        # ============================================================
+        # ПРОДВИНУТЫЙ РЕЖИМ
+        # ============================================================
+        lay.addWidget(SectionTitle("🧩 Продвинутый режим"))
+
+        # ⚠ Это не «сменить тему». Выключение убирает из боковой
+        # панели группу «Инструменты» (Ping, прерывания, сводка о
+        # системе, твики запуска). Вкладки при этом остаются в стеке:
+        # включение возвращает кнопки на место, ничего не строится
+        # заново и индексы не съезжают.
+        row_adv = SettingRow(
+            "🧩", "Показывать инструменты",
+            "Группа «Инструменты» в боковой панели: Ping, "
+            "прерывания, информация о системе, твики запуска")
+        self.sw_advanced = ToggleSwitch(checked=True)
+        self.sw_advanced.toggled.connect(self._on_advanced_toggle)
+        row_adv.add_control(self.sw_advanced)
+        lay.addWidget(row_adv)
+
+        self.lbl_advanced = QLabel("")
+        self.lbl_advanced.setWordWrap(True)
+        self.lbl_advanced.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: {theme.FONT_SMALL}px;
+            background: transparent;
+            padding: 2px 0 6px 28px;
+        """)
+        lay.addWidget(self.lbl_advanced)
+
+        # ============================================================
+        # LUMEN В СЕТИ
+        # ============================================================
+        lay.addWidget(SectionTitle("🌐 Lumen в сети"))
+
+        row_rpc = SettingRow(
+            "💬", "Discord Rich Presence",
+            "Показывает в профиле Discord, что открыт Lumen, и "
+            "сколько твиков включено")
+        self.sw_rpc = ToggleSwitch(checked=True)
+        self.sw_rpc.toggled.connect(self._on_rpc_toggle)
+        row_rpc.add_control(self.sw_rpc)
+        lay.addWidget(row_rpc)
+
+        row_update = SettingRow(
+            "🔄", "Проверять обновления",
+            "При запуске спрашивает у GitHub последнюю версию. "
+            "Ничего не скачивает без подтверждения")
+        self.sw_auto_update = ToggleSwitch(checked=True)
+        self.sw_auto_update.toggled.connect(self._on_auto_update_toggle)
+        row_update.add_control(self.sw_auto_update)
+        lay.addWidget(row_update)
+
+        row_check_update = SettingRow(
+            "📦", "Проверить сейчас",
+            "Разовый запрос к GitHub. Если релиз новее — предложит "
+            "запустить update.ps1")
+        btn_check_update = LineButton("Проверить")
+        btn_check_update.setMinimumHeight(32)
+        btn_check_update.clicked.connect(self._check_updates)
+        row_check_update.add_control(btn_check_update)
+        lay.addWidget(row_check_update)
+
+        # ⚠ Честная подпись. Автоматической отправки нет: чтобы
+        # отправить отчёт, человек сам прикладывает файл. Называть
+        # это «телеметрией» значило бы обещать то, чего не написано.
+        row_errors = SettingRow(
+            "🐞", "Подробные отчёты об ошибках",
+            "При сбое сохраняет отдельный файл с трассировкой в "
+            "logs/errors. Автоматически никуда не отправляется")
+        self.sw_errors = ToggleSwitch(checked=False)
+        self.sw_errors.toggled.connect(self._on_errors_toggle)
+        row_errors.add_control(self.sw_errors)
+        lay.addWidget(row_errors)
+
+        # ============================================================
+        # PIN
+        # ============================================================
+        lay.addWidget(SectionTitle("🔒 PIN при запуске"))
+
+        row_pin = SettingRow(
+            "🔒", "Запрашивать PIN",
+            "Код спрашивается до открытия окна. Хранится только "
+            "хеш; забытый PIN убирается правкой settings.json")
+        self.lbl_pin_state = QLabel("")
+        self.lbl_pin_state.setStyleSheet(f"""
+            color: {theme.TEXT_MUTED};
+            font-size: {theme.FONT_SMALL}px;
+            background: transparent;
+        """)
+        row_pin.add_control(self.lbl_pin_state)
+
+        btn_pin_set = LineButton("Задать")
+        btn_pin_set.setMinimumHeight(30)
+        btn_pin_set.clicked.connect(self._set_pin)
+        row_pin.add_control(btn_pin_set)
+
+        btn_pin_clear = LineButton("Убрать", danger=True)
+        btn_pin_clear.setMinimumHeight(30)
+        btn_pin_clear.clicked.connect(self._clear_pin)
+        row_pin.add_control(btn_pin_clear)
+        lay.addWidget(row_pin)
 
         # ============================================================
         # ЛОГИ
@@ -353,6 +496,28 @@ class SettingsTab(QWidget):
             self.sw_guard.setChecked(settings.get("auto_rollback", True))
             self.sw_guard.blockSignals(False)
 
+        # ⚠ blockSignals обязателен: setChecked без него не эмитит,
+        # но привычка важнее — при будущей правке ToggleSwitch
+        # загрузка настроек не должна запускать обработчики записи.
+        for name, key, default in (
+            ("sw_low_end", "low_end_ui", False),
+            ("sw_home_hw", "show_hardware_home", True),
+            ("sw_skip_intro", "skip_intro", False),
+            ("sw_advanced", "advanced_mode", True),
+            ("sw_rpc", "discord_rpc", True),
+            ("sw_auto_update", "auto_update", True),
+            ("sw_errors", "send_errors", False),
+        ):
+            switch = getattr(self, name, None)
+            if switch is None:
+                continue
+            switch.blockSignals(True)
+            switch.setChecked(bool(settings.get(key, default)))
+            switch.blockSignals(False)
+
+        self._refresh_advanced_info()
+        self._refresh_pin_state()
+
         if hasattr(self, "sw_isolation"):
             try:
                 from core import game_profiles as _gp
@@ -376,6 +541,25 @@ class SettingsTab(QWidget):
         систему сильнее, чем до изоляции. Теперь такая машина
         сообщает об этом до включения, а тумблер блокируется.
         """
+        # Изоляция ядер — премиум-функция. Без ключа тумблер не
+        # должен даже выглядеть рабочим.
+        if not licensing.is_activated():
+            self.sw_isolation.blockSignals(True)
+            self.sw_isolation.setChecked(False)
+            self.sw_isolation.blockSignals(False)
+            self.sw_isolation.setEnabled(False)
+            self.lbl_isolation.setText(
+                "🔒  Изоляция ядер доступна после активации Ultimate. "
+                "Положите license.key рядом с LumenUltimate.exe и "
+                "перезапустите программу.")
+            self.lbl_isolation.setStyleSheet(f"""
+                color: {theme.TEXT_MUTED};
+                font-size: {theme.FONT_SMALL}px;
+                background: transparent;
+                padding: 2px 0 6px 28px;
+            """)
+            return
+
         try:
             from core import core_isolation as iso
         except Exception as e:
@@ -560,6 +744,17 @@ class SettingsTab(QWidget):
         во время игры) — сразу снимаем её, иначе ядра останутся
         уведёнными до перезагрузки.
         """
+        if not licensing.is_activated():
+            self.sw_isolation.blockSignals(True)
+            self.sw_isolation.setChecked(False)
+            self.sw_isolation.blockSignals(False)
+            QMessageBox.information(
+                self, "Lumen Ultimate",
+                "Изоляция ядер доступна после активации Ultimate.\n\n"
+                "Положите файл license.key рядом с LumenUltimate.exe "
+                "и перезапустите программу.")
+            return
+
         from core import game_profiles as _gp
         from core import core_isolation as iso
 
@@ -596,6 +791,171 @@ class SettingsTab(QWidget):
                 autostart.disable()
         except Exception as e:
             logger.log_error(f"autostart: {e}", e)
+
+    # ============================================================
+    # ЭТАП 3: интерфейс, Lumen, PIN
+    # ============================================================
+    def _on_low_end_toggle(self, state: bool):
+        config.set_setting("low_end_ui", bool(state))
+        self.appearance_changed.emit()
+
+    def _on_home_hw_toggle(self, state: bool):
+        config.set_setting("show_hardware_home", bool(state))
+        self.appearance_changed.emit()
+
+    def _on_skip_intro_toggle(self, state: bool):
+        config.set_setting("skip_intro", bool(state))
+
+    def _on_advanced_toggle(self, state: bool):
+        config.set_setting("advanced_mode", bool(state))
+        self._refresh_advanced_info()
+        self.advanced_changed.emit(bool(state))
+
+    def _refresh_advanced_info(self):
+        if not hasattr(self, "lbl_advanced"):
+            return
+        if self.sw_advanced.isChecked():
+            self.lbl_advanced.setText(
+                "Инструменты видны в боковой панели. Выключи, если "
+                "не пользуешься ими — остальные разделы не меняются.")
+        else:
+            self.lbl_advanced.setText(
+                "Группа «Инструменты» скрыта из боковой панели. "
+                "Вкладки остались в программе: включи обратно, и "
+                "кнопки вернутся на те же места.")
+
+    def _on_rpc_toggle(self, state: bool):
+        config.set_setting("discord_rpc", bool(state))
+        try:
+            from core import discord_rpc
+            discord_rpc.set_enabled(bool(state))
+        except Exception as e:
+            logger.log_error(f"discord_rpc: {e}", e)
+
+    def _on_auto_update_toggle(self, state: bool):
+        config.set_setting("auto_update", bool(state))
+
+    def _on_errors_toggle(self, state: bool):
+        config.set_setting("send_errors", bool(state))
+
+    def _check_updates(self):
+        try:
+            from core import updater
+        except Exception as e:
+            QMessageBox.warning(self, "Обновления", str(e))
+            return
+
+        try:
+            result = updater.check()
+        except Exception as e:
+            QMessageBox.warning(
+                self, "Обновления",
+                f"Не удалось проверить: {type(e).__name__}: {e}")
+            return
+
+        if not result.get("ok"):
+            QMessageBox.warning(
+                self, "Обновления",
+                result.get("reason") or "GitHub не ответил")
+            return
+
+        if not result.get("update"):
+            QMessageBox.information(
+                self, "Обновления",
+                f"Установлена последняя версия: "
+                f"{result.get('current', '?')}")
+            return
+
+        answer = QMessageBox.question(
+            self, "Доступно обновление",
+            f"Установлена {result.get('current')}, "
+            f"на GitHub — {result.get('latest')}.\n\n"
+            f"Запустить update.ps1? Он закроет Lumen, скачает "
+            f"новую версию и запустит её.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        started = updater.run_update()
+        if started.get("ok"):
+            QMessageBox.information(
+                self, "Обновление",
+                "update.ps1 запущен. Lumen закроется и откроется "
+                "заново после загрузки.")
+            QApplication.quit()
+        else:
+            QMessageBox.warning(
+                self, "Обновление",
+                started.get("reason") or "Не удалось запустить update.ps1")
+
+    def _refresh_pin_state(self):
+        if not hasattr(self, "lbl_pin_state"):
+            return
+        try:
+            from core import pin
+            if pin.has_pin():
+                self.lbl_pin_state.setText("задан")
+                self.lbl_pin_state.setStyleSheet(
+                    f"color: {theme.SUCCESS}; background: transparent; "
+                    f"font-size: {theme.FONT_SMALL}px;")
+            else:
+                self.lbl_pin_state.setText("не задан")
+                self.lbl_pin_state.setStyleSheet(
+                    f"color: {theme.TEXT_MUTED}; background: transparent; "
+                    f"font-size: {theme.FONT_SMALL}px;")
+        except Exception as e:
+            self.lbl_pin_state.setText("ошибка чтения")
+
+    def _set_pin(self):
+        first, ok = QInputDialog.getText(
+            self, "PIN при запуске",
+            "Новый PIN (4–12 цифр):",
+            QLineEdit.EchoMode.Password)
+        if not ok:
+            return
+        if not (first.isdigit() and 4 <= len(first) <= 12):
+            QMessageBox.warning(
+                self, "PIN", "PIN — только цифры, от 4 до 12 знаков.")
+            return
+
+        second, ok = QInputDialog.getText(
+            self, "PIN при запуске",
+            "Повтори PIN:",
+            QLineEdit.EchoMode.Password)
+        if not ok:
+            return
+        if second != first:
+            QMessageBox.warning(self, "PIN", "PIN не совпал.")
+            return
+
+        try:
+            from core import pin
+            pin.set_pin(first)
+        except Exception as e:
+            QMessageBox.warning(self, "PIN", f"Не сохранено: {e}")
+            return
+        self._refresh_pin_state()
+        QMessageBox.information(
+            self, "PIN",
+            "PIN задан. Он будет запрошен при следующем запуске.")
+
+    def _clear_pin(self):
+        if QMessageBox.question(
+                self, "Убрать PIN",
+                "Запрашивать PIN при запуске больше не будем?",
+                QMessageBox.StandardButton.Yes |
+                QMessageBox.StandardButton.No
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from core import pin
+            pin.clear_pin()
+        except Exception as e:
+            QMessageBox.warning(self, "PIN", f"Не удалено: {e}")
+            return
+        self._refresh_pin_state()
+
 
     def _rollback_factory(self):
         a = QMessageBox.question(
@@ -635,4 +995,17 @@ class SettingsTab(QWidget):
         config.save_settings(keep)
 
         self._load_settings()
+        # ⚠ Сброс — это тоже изменение настроек. Без этих сигналов
+        # окно осталось бы с прежними анимациями и прежней видимой
+        # группой «Инструменты» до перезапуска, хотя в settings.json
+        # уже дефолты. Интерфейс и файл разошлись бы.
+        self.appearance_changed.emit()
+        self.advanced_changed.emit(
+            bool(config.get_setting("advanced_mode", True)))
+        try:
+            from core import discord_rpc
+            discord_rpc.set_enabled(
+                bool(config.get_setting("discord_rpc", True)))
+        except Exception as e:
+            logger.log_error(f"discord_rpc reset: {e}", e)
         QMessageBox.information(self, "Готово", "Настройки приложения сброшены.")

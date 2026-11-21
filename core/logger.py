@@ -93,6 +93,45 @@ def get_logger() -> logging.Logger:
     return _logger
 
 
+def save_crash_report(exc_type, exc_value, exc_tb):
+    """
+    Сохранить отдельный файл с падением, если человек включил
+    подробные отчёты.
+
+    ⚠ Это именно файл на диске, а не отправка. Называть его
+    «телеметрией» нельзя: никуда он не уходит, пока человек сам
+    не приложит его к сообщению.
+    """
+    try:
+        if not bool(config.get_setting("send_errors", False)):
+            return None
+    except Exception:
+        return None
+
+    try:
+        import platform
+        folder = LOGS_DIR / "errors"
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        path = folder / f"error_{stamp}.txt"
+
+        lines = [
+            "Lumen Ultimate — отчёт о сбое",
+            f"Дата: {datetime.now().isoformat(timespec='seconds')}",
+            f"Python: {platform.python_version()}",
+            f"Система: {platform.platform()}",
+            "",
+            "=" * 60,
+        ]
+        lines += [line.rstrip() for line in traceback.format_exception(
+            exc_type, exc_value, exc_tb)]
+        path.write_text("\n".join(lines), encoding="utf-8")
+        return path
+    except Exception as e:
+        print(f"[logger] crash report: {e}")
+        return None
+
+
 def install_excepthook():
     def _hook(exc_type, exc_value, exc_tb):
         logger = get_logger()
@@ -101,6 +140,9 @@ def install_excepthook():
         logger.error("=" * 60)
         for line in traceback.format_exception(exc_type, exc_value, exc_tb):
             logger.error(line.rstrip())
+        report = save_crash_report(exc_type, exc_value, exc_tb)
+        if report is not None:
+            logger.error(f"Отчёт сохранён: {report}")
         logger.error("=" * 60)
 
     sys.excepthook = _hook

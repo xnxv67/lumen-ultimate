@@ -119,7 +119,7 @@ import signal
 fix_temp_dir()
 
 from PyQt6.QtWidgets import QApplication, QMessageBox
-from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtCore import QTimer, Qt, QThread, pyqtSignal
 
 from core import config, backup_manager, state_snapshot
 from core import logger
@@ -192,7 +192,7 @@ def _remember_chosen_profile(profile_id: str, log):
         except Exception:
             pass
     except Exception as e:
-        log.error(f"[onboarding] remember profile: {e}", e)
+        log.error(f"[onboarding] remember profile: {e}")
 
 
 def main():
@@ -202,6 +202,18 @@ def main():
     log = logger.init()
     logger.install_excepthook()
     logger.log_system_info()
+
+    # Лицензия проверяется до создания окна: от неё зависит, какие
+    # вкладки строить и запускать ли премиум-службы.
+    try:
+        from core import licensing
+        _license_state = licensing.status()
+        if _license_state.get("active"):
+            log.info(f"[license] ключ принят: {_license_state.get('path')}")
+        else:
+            log.info(f"[license] демо-режим: {_license_state.get('reason')}")
+    except Exception as e:
+        log.warning(f"[license] проверка не удалась: {e}")
 
     # Инициализируем dry-run хук
     try:
@@ -234,11 +246,32 @@ def main():
             if _dt.ensure_crash_dumps():
                 log.info("[dumps] запись дампов при краше включена")
         except Exception as e:
-            log.error(f"[dumps] {e}", e)
+            log.error(f"[dumps] {e}")
 
     app = QApplication(sys.argv)
     app.setApplicationName("Lumen Ultimate")
     app.setQuitOnLastWindowClosed(False)
+
+    # ⚠ PIN спрашивается до всего остального: до визарда, до
+    # создания снимка и до главного окна. Пока код не введён,
+    # интерфейс не должен показывать ни профиль, ни твики.
+    try:
+        from core import pin as _pin
+        if _pin.has_pin():
+            from ui.pin_dialog import ask_pin
+            if not ask_pin():
+                log.info("[pin] вход отменён")
+                return
+            log.info("[pin] вход подтверждён")
+    except Exception as e:
+        log.error(f"[pin] {e}")
+        QMessageBox.critical(
+            None, "Lumen — PIN",
+            "Не удалось проверить PIN. Приложение не откроется, "
+            "чтобы не обходить защиту.\n\n"
+            f"{type(e).__name__}: {e}\n\n"
+            "Убрать PIN можно, очистив pin_hash в settings.json.")
+        return
 
     # Discord Rich Presence
     try:
@@ -246,7 +279,7 @@ def main():
         discord_rpc.init()
         log.info("[discord] RPC инициализация запущена")
     except Exception as e:
-        log.error(f"[discord] init: {e}", e)
+        log.error(f"[discord] init: {e}")
 
     settings = config.load_settings()
 
@@ -255,19 +288,22 @@ def main():
             state_snapshot.create_snapshot()
             log.info("Создан снимок состояния")
     except Exception as e:
-        log.error(f"snapshot: {e}", e)
+        log.error(f"snapshot: {e}")
 
     if not backup_manager.has_original():
-        QMessageBox.information(
-            None, "Lumen — первый запуск",
-            "Добро пожаловать!\n\n"
-            "Сейчас создам ОРИГИНАЛЬНУЮ точку восстановления."
-        )
+        # ⚠ «Пропускать вступление» скрывает именно это окно, а не
+        # создание точки: без ORIGINAL откат не к чему привязать.
+        if not config.get_setting("skip_intro", False):
+            QMessageBox.information(
+                None, "Lumen — первый запуск",
+                "Добро пожаловать!\n\n"
+                "Сейчас создам ОРИГИНАЛЬНУЮ точку восстановления."
+            )
         try:
             backup_manager.create_original()
             log.info("Создан ОРИГИНАЛ")
         except Exception as e:
-            log.error(f"create_original: {e}", e)
+            log.error(f"create_original: {e}")
 
     refs = {"window": None, "onboarding": None, "main_opened": False}
 
@@ -291,34 +327,89 @@ def main():
                             pass
                 log.info("[ultimate] проверка железа завершена")
             except Exception as e:
-                log.error(f"hw done: {e}", e)
+                log.error(f"hw done: {e}")
 
         try:
             from core import verify
             verify.verify_hardware_full(on_done=_hw_done)
         except Exception as e:
-            log.error(f"hw start: {e}", e)
+            log.error(f"hw start: {e}")
+
+        # ⚠ Премиум-службы — только с действующим ключом. Без него
+        # Ultimate работает как Free: бустер, монитор игр и
+        # планировщик не должны крутиться в фоне в демо-режиме.
+        from core import licensing
+        if not licensing.is_activated():
+            log.info("[license] премиум-службы не запускаются: нет ключа")
+            return
+
         try:
             from core import game_booster_ultimate as booster
             res = booster.check_stale_on_startup()
             if res.get("ok"):
                 log.info(f"[ultimate] {res['msg']}")
         except Exception as e:
-            log.error(f"[ultimate] booster recovery: {e}", e)
+            log.error(f"[ultimate] booster recovery: {e}")
 
         try:
             from core import game_profiles as gp
             if gp.restart_monitor_on_startup():
                 log.info("[ultimate] монитор игр запущен")
         except Exception as e:
-            log.error(f"[ultimate] game profiles: {e}", e)
+            log.error(f"[ultimate] game profiles: {e}")
 
         try:
             from core import scheduler as sched
             if sched.start_on_boot():
                 log.info("[ultimate] планировщик запущен")
         except Exception as e:
-            log.error(f"[ultimate] scheduler: {e}", e)
+            log.error(f"[ultimate] scheduler: {e}")
+
+    def _start_update_check(window, log):
+        """
+        Фоновая проверка обновлений при запуске.
+
+        ⚠ В отдельном потоке: urllib с таймаутом 8 секунд в
+        UI-потоке замораживал бы окно на старте. Результат
+        возвращается сигналом, а не прямым вызовом QMessageBox
+        из рабочего потока.
+        """
+        class _Checker(QThread):
+            found = pyqtSignal(object)
+
+            def run(self):
+                try:
+                    from core import updater
+                    result = updater.check()
+                except Exception as e:
+                    result = {"ok": False,
+                              "reason": f"{type(e).__name__}: {e}"}
+                self.found.emit(result)
+
+        checker = _Checker()
+
+        def done(result):
+            try:
+                if result.get("ok") and result.get("update"):
+                    log.info(f"[update] доступна {result.get('latest')}")
+                    QMessageBox.information(
+                        window, "Доступно обновление",
+                        f"Установлена {result.get('current')}, на "
+                        f"GitHub — {result.get('latest')}.\n\n"
+                        f"Обновить можно в «Настройки программы» → "
+                        f"«Проверить сейчас».")
+                elif result.get("ok"):
+                    log.info("[update] версия свежая")
+                else:
+                    log.info("[update] проверка не удалась: "
+                             + str(result.get("reason", "")))
+            except Exception as e:
+                log.error(f"[update] ui: {e}")
+
+        checker.found.connect(done)
+        checker.finished.connect(checker.deleteLater)
+        window._update_checker = checker   # держим ссылку
+        checker.start()
 
     def open_main():
         # Визард шлёт два сигнала (profile_chosen и finished), поэтому
@@ -359,8 +450,11 @@ def main():
                 discord_rpc.update()
             except Exception:
                 pass
+
+            if config.get_setting("auto_update", True):
+                _start_update_check(window, log)
         except Exception as e:
-            log.error(f"open_main: {e}", e)
+            log.error(f"open_main: {e}")
             import traceback
             traceback.print_exc()
             refs["main_opened"] = False   # разрешаем повторную попытку
@@ -393,7 +487,7 @@ def main():
             wizard.activateWindow()
             wizard.exec()
         except Exception as e:
-            log.error(f"onboarding: {e}", e)
+            log.error(f"onboarding: {e}")
             import traceback
             traceback.print_exc()
             QTimer.singleShot(100, open_main)

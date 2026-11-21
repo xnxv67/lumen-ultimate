@@ -356,6 +356,23 @@ try:
     else:
         ok(f"у всех {mt.count()} ручных твиков есть функции on/off")
 
+    # 6.2b У каждого твика из карты есть правило проверки.
+    #
+    # ⚠ Зачем: новая настройка без правила получает в интерфейсе
+    # «не проверено — спроси разработчика». Это честно, но
+    # бесполезно: человек не понимает, что именно он включает.
+    # Проверка ловит забытое правило сразу, а не на глазах у
+    # пользователя.
+    from core import master as _master
+    from core import verify as _verify
+    no_rule = [t for t in _master.TWEAK_MODULE_MAP
+               if _verify.verify(t)["status"] == "unknown"]
+    if no_rule:
+        fail(f"нет правила проверки у твиков: {no_rule}")
+    else:
+        ok(f"у всех {len(_master.TWEAK_MODULE_MAP)} твиков карты "
+           f"есть правило проверки")
+
     # 6.3 apply() не обходит blocked ни при каком allow_warnings
     from core import compat
     real_check = compat.check_tweak
@@ -469,6 +486,190 @@ try:
             fail("панель NVIDIA: точка отката не раньше записи")
     except Exception as e:
         fail(f"точка отката до записи: {type(e).__name__}: {e}")
+
+    # 6.8 Первый этап: каталог разделов и откат у каждого твика
+    try:
+        from core import stage1 as _s1
+        from core import tweak_spec as _ts
+
+        section_ids = [s["id"] for s in _s1.SECTIONS]
+        if len(section_ids) != 11 or len(set(section_ids)) != 11:
+            fail(f"разделов первого этапа не 11 или есть дубли: "
+                 f"{section_ids}")
+        else:
+            ok("первый этап: 11 разделов, идентификаторы уникальны")
+
+        allowed_kinds = {"tweaks", "debloat", "cleanup", "background",
+                         "devices", "audio", "tasks"}
+        bad_kind = [s["id"] for s in _s1.SECTIONS
+                    if s.get("kind") not in allowed_kinds]
+        if bad_kind:
+            fail(f"разделы с неизвестным типом: {bad_kind}")
+        else:
+            ok("первый этап: у всех разделов известный тип")
+
+        tweaks = _s1.all_tweaks()
+        ids = [t.id for t in tweaks]
+        if len(ids) != len(set(ids)):
+            fail("первый этап: повторяющиеся id твиков")
+        else:
+            ok(f"первый этап: {len(ids)} твиков, id уникальны")
+
+        orphan = [t.id for t in tweaks if t.section not in section_ids]
+        if orphan:
+            fail(f"твики ссылаются на несуществующий раздел: {orphan[:5]}")
+        else:
+            ok("первый этап: все твики привязаны к существующим разделам")
+
+        # ⚠ Твик с командой и без обратной команды обязан быть
+        # помечен необратимым. Иначе кнопка «Откатить раздел»
+        # промолчит, а человек будет думать, что вернул.
+        no_revert = [
+            t.id for t in tweaks
+            if t.apply_cmds and not t.revert_cmds and not t.irreversible
+        ]
+        if no_revert:
+            fail(f"команда без отката и без пометки: {no_revert[:5]}")
+        else:
+            ok("первый этап: командные твики имеют откат или пометку")
+
+        # Покрытие снимка: всё, что движок пишет или удаляет,
+        # должно быть в ключах отката.
+        _covered = {(h, p.lower(), n.lower())
+                    for h, p, n in bm._registry_keys_to_backup()}
+        _stage_targets = {(h, p.lower(), n.lower())
+                          for h, p, n in _ts.all_registry_targets()}
+        _miss = _stage_targets - _covered
+        if _miss:
+            fail(f"первый этап: снимок не покрывает {len(_miss)} ключей: "
+                 + ", ".join(f"{h}|{p}|{n}"
+                             for h, p, n in sorted(_miss)[:3]))
+        else:
+            ok(f"первый этап: снимок покрывает все "
+               f"{len(_stage_targets)} ключей твиков")
+    except Exception as e:
+        fail(f"первый этап: {type(e).__name__}: {e}")
+
+    # 6.9 Второй этап: каталог ремонтов и точка отката до записи
+    try:
+        import inspect as _inspect
+        from core import repairs as _rep
+
+        rids = [r["id"] for r in _rep.REPAIRS]
+        if len(rids) != len(set(rids)):
+            fail("ремонты: повторяющиеся id")
+        else:
+            ok(f"ремонты: {len(rids)} штук, id уникальны")
+
+        bad_rep = [r["id"] for r in _rep.REPAIRS
+                   if not callable(r.get("apply"))
+                   or r.get("risk") not in ("safe", "caution", "danger")
+                   or not r.get("title") or not r.get("hint")]
+        if bad_rep:
+            fail(f"ремонты с отсутствующими полями: {bad_rep[:5]}")
+        else:
+            ok("ремонты: у всех есть функция, риск, название и причина")
+
+        src = _inspect.getsource(_rep.apply)
+        if src.find("create_backup") == -1 or \
+                src.find("create_backup") > src.find('spec["apply"](sess)'):
+            fail("ремонты: точка отката не раньше запуска ремонта")
+        else:
+            ok("ремонты: точка отката раньше запуска")
+    except Exception as e:
+        fail(f"ремонты: {type(e).__name__}: {e}")
+
+    # 6.10 Движок первого этапа: backup раньше записи
+    try:
+        import inspect as _inspect
+        from core import tweak_spec as _ts
+
+        src = _inspect.getsource(_ts.apply)
+        if src.find("create_backup") == -1 or \
+                src.find("create_backup") > src.find("reg.set_value"):
+            fail("движок твиков: точка отката не раньше записи")
+        else:
+            ok("движок твиков: точка отката раньше записи")
+
+        src_many = _inspect.getsource(_ts.apply_many)
+        if src_many.find("create_backup") == -1 or \
+                src_many.find("create_backup") > src_many.find("r = apply("):
+            fail("пакет твиков: точка отката не раньше применения")
+        else:
+            ok("пакет твиков: одна точка отката до применения")
+    except Exception as e:
+        fail(f"движок твиков: {type(e).__name__}: {e}")
+
+    # 6.11 Третий этап: настройки существуют и бэкап-опции полны
+    try:
+        from core import config as _cfg
+        from core import backup_manager as _bm
+
+        settings = _cfg.DEFAULT_SETTINGS
+        needed = ("low_end_ui", "show_hardware_home", "skip_intro",
+                  "advanced_mode", "discord_rpc", "auto_update",
+                  "send_errors", "pin_hash")
+        missing = [k for k in needed if k not in settings]
+        if missing:
+            fail(f"этап 3: нет настроек {missing}")
+        else:
+            ok(f"этап 3: все {len(needed)} настроек объявлены")
+
+        opts = _bm._backup_options()
+        backup_keys = ("windows_restore", "updates", "drivers",
+                       "processes", "memory", "services", "autostart",
+                       "bios")
+        absent = [k for k in backup_keys if k not in opts]
+        if absent:
+            fail(f"бэкап: нет категорий {absent}")
+        else:
+            ok(f"бэкап: {len(backup_keys)} категорий читаются из настроек")
+    except Exception as e:
+        fail(f"этап 3: {type(e).__name__}: {e}")
+
+    # 6.12 Ремонт после отката не считается применённым
+    try:
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+        from core import repairs as _rep, tweak_store as _store
+        from core import backup_manager as _bm2
+
+        # ⚠ Подменяем файл памяти на временный: проверка не должна
+        # трогать tweak_state.json пользователя.
+        _old_store = _store.STORE_FILE
+        try:
+            with _tempfile.TemporaryDirectory() as _td:
+                _store.STORE_FILE = _Path(_td) / "tweak_state.json"
+                _fake = {
+                    "id": "__smoke__", "title": "проверка",
+                    "hint": "ничего", "risk": "safe", "group": "проверка",
+                    "apply": lambda sess: "готово", "undoable": True,
+                }
+                _rep._BY_ID[_fake["id"]] = _fake
+                _real_backup = _bm2.create_backup
+                _bm2.create_backup = lambda name="": "stub"
+                try:
+                    _r = _rep.apply(_fake["id"])
+                    _u = _rep.undo(_fake["id"])
+                    _st = _store.recall("repair::__smoke__") or {}
+                    _again = _rep.undo(_fake["id"])
+                    if not _r.get("ok") or not _u.get("ok"):
+                        fail(f"ремонт: применение/откат вернули "
+                             f"{_r} / {_u}")
+                    elif _st.get("applied") is not False:
+                        fail("ремонт: после отката всё ещё помечен "
+                             "применённым")
+                    elif _again.get("ok"):
+                        fail("ремонт: повторный откат снова доложил успех")
+                    else:
+                        ok("ремонт: откат снимает отметку «применён»")
+                finally:
+                    _bm2.create_backup = _real_backup
+                    _rep._BY_ID.pop(_fake["id"], None)
+        finally:
+            _store.STORE_FILE = _old_store
+    except Exception as e:
+        fail(f"ремонт-откат: {type(e).__name__}: {e}")
 
 except Exception as e:
     fail(f"инварианты: {type(e).__name__}: {e}")

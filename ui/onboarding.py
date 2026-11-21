@@ -87,8 +87,8 @@ class Onboarding(QDialog):
         header.setFixedHeight(64)
         header.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border-bottom: 1px solid rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.05);
+                border-bottom: 1px solid rgba(99, 102, 241, 0.16);
             }}
         """)
         hl = QHBoxLayout(header)
@@ -144,8 +144,8 @@ class Onboarding(QDialog):
         footer.setFixedHeight(72)
         footer.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border-top: 1px solid rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.05);
+                border-top: 1px solid rgba(99, 102, 241, 0.16);
             }}
         """)
         fl = QHBoxLayout(footer)
@@ -161,7 +161,7 @@ class Onboarding(QDialog):
             QPushButton {{
                 background-color: transparent;
                 color: {theme.TEXT_MUTED};
-                border: 1px solid rgba(139, 92, 246, 0.22);
+                border: 1px solid rgba(99, 102, 241, 0.22);
                 border-radius: 8px;
                 padding: 6px 18px;
                 font-size: {theme.FONT_MAIN}px;
@@ -169,7 +169,7 @@ class Onboarding(QDialog):
             }}
             QPushButton:hover {{
                 color: {theme.TEXT};
-                border-color: rgba(139, 92, 246, 0.35);
+                border-color: rgba(99, 102, 241, 0.35);
             }}
         """)
         fl.addWidget(self.btn_skip)
@@ -183,17 +183,17 @@ class Onboarding(QDialog):
         self.btn_back.clicked.connect(self._back)
         self.btn_back.setStyleSheet(f"""
             QPushButton {{
-                background-color: rgba(139, 92, 246, 0.1);
+                background-color: rgba(99, 102, 241, 0.1);
                 color: {theme.TEXT};
-                border: 1px solid rgba(139, 92, 246, 0.28);
+                border: 1px solid rgba(99, 102, 241, 0.28);
                 border-radius: 8px;
                 padding: 6px 18px;
                 font-size: {theme.FONT_MAIN}px;
                 font-weight: 500;
             }}
             QPushButton:hover {{
-                background-color: rgba(139, 92, 246, 0.22);
-                border-color: rgba(139, 92, 246, 0.35);
+                background-color: rgba(99, 102, 241, 0.22);
+                border-color: rgba(99, 102, 241, 0.35);
             }}
         """)
         fl.addWidget(self.btn_back)
@@ -231,8 +231,8 @@ class Onboarding(QDialog):
         f.setFixedSize(150, 120)
         f.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(139, 92, 246, 0.1);
-                border: 1px solid rgba(139, 92, 246, 0.22);
+                background-color: rgba(99, 102, 241, 0.1);
+                border: 1px solid rgba(99, 102, 241, 0.22);
                 border-radius: 12px;
             }}
         """)
@@ -380,20 +380,20 @@ class Onboarding(QDialog):
             if selected:
                 return f"""
                     QFrame {{
-                        background-color: rgba(139, 92, 246, 0.22);
+                        background-color: rgba(99, 102, 241, 0.22);
                         border: 2px solid {theme.ACCENT};
                         border-radius: 12px;
                     }}
                 """
             return f"""
                 QFrame {{
-                    background-color: rgba(139, 92, 246, 0.1);
-                    border: 1px solid rgba(139, 92, 246, 0.22);
+                    background-color: rgba(99, 102, 241, 0.1);
+                    border: 1px solid rgba(99, 102, 241, 0.22);
                     border-radius: 12px;
                 }}
                 QFrame:hover {{
-                    background-color: rgba(139, 92, 246, 0.16);
-                    border-color: rgba(139, 92, 246, 0.35);
+                    background-color: rgba(99, 102, 241, 0.16);
+                    border-color: rgba(99, 102, 241, 0.35);
                 }}
             """
 

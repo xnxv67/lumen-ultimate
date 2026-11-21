@@ -495,14 +495,14 @@ class ProfilesTab(QWidget):
         row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         row.setStyleSheet(f"""
             QFrame {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.05);
+                border: 1px solid rgba(99, 102, 241, 0.16);
                 border-left: 3px solid {p['color']};
                 border-radius: {theme.RADIUS}px;
             }}
             QFrame:hover {{
-                background-color: rgba(139, 92, 246, 0.16);
-                border-color: rgba(139, 92, 246, 0.35);
+                background-color: rgba(99, 102, 241, 0.16);
+                border-color: rgba(99, 102, 241, 0.35);
                 border-left-color: {p['color']};
             }}
         """)

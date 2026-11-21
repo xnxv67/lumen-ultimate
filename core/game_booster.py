@@ -770,6 +770,16 @@ def msi_get() -> bool:
 
 
 def msi_on():
+    # MSI Mode — премиум-функция. Без ключа не включаем даже при
+    # вызове из «Применить всё» или профиля, а не только из UI.
+    try:
+        from . import licensing
+        if not licensing.is_activated():
+            print("[booster] MSI Mode: требуется лицензия Lumen Ultimate")
+            return False
+    except Exception:
+        pass
+
     ids = _get_gpu_instance_ids()
     if not ids:
         print("[booster] GPU не найдены")
@@ -868,6 +878,7 @@ def apply_all(allow_warnings: bool = False) -> dict:
     """
     from . import compat
     from . import safe_guard as guard
+    from . import licensing
 
     result = {}
     invalidate_read_cache()   # статус изменится — старый кэш больше не верен
@@ -880,7 +891,10 @@ def apply_all(allow_warnings: bool = False) -> dict:
     result["gamemode"] = _report(gamemode_on())
     result["win32_priority"] = _report(win32_on())
     result["system_responsiveness"] = _report(sysresp_on())
-    result["msi_mode"] = _report(msi_on())
+    if licensing.is_activated():
+        result["msi_mode"] = _report(msi_on())
+    else:
+        result["msi_mode"] = "пропущено: требуется лицензия Lumen Ultimate"
 
     # ⚠ Раньше стоял безусловный _report(iopagelock_on()).
     # Функция iopagelock_on() внутри проверяет RAM и молча

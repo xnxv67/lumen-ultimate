@@ -170,6 +170,17 @@ TWEAK_TARGETS = {
     "activity": [
         ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities"),
         ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "UploadUserActivities"),
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "EnableActivityFeed"),
+    ],
+    "setting_sync": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\SettingSync", "DisableSettingSync"),
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\SettingSync", "DisableSettingSyncUserOverride"),
+    ],
+    "steps_recorder": [
+        ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "DisableUAR"),
+    ],
+    "mobility_center": [
+        ("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Policies\MobilityCenter", "NoMobilityCenter"),
     ],
     "wer": [
         ("HKLM", r"SOFTWARE\Microsoft\Windows\Windows Error Reporting", "Disabled"),

@@ -110,6 +110,9 @@ TWEAK_MODULE_MAP = {
     "handwriting": privacy_tweaks,
     "feedback": privacy_tweaks,
     "activity": privacy_tweaks,
+    "setting_sync": privacy_tweaks,
+    "steps_recorder": privacy_tweaks,
+    "mobility_center": privacy_tweaks,
     "wer": privacy_tweaks,
 
     "prefetch": disk_tweaks,
@@ -227,6 +230,15 @@ def apply_premium(enable_core0: bool = False, enable_msi: bool = False, progress
     log = logger.get_logger()
     results = {"ok": [], "errors": [], "premium": []}
 
+    # Премиум-опции — только с действующей лицензией. Проверка здесь,
+    # а не только в интерфейсе: мастер можно вызвать из профиля или
+    # другого модуля в обход заблокированной вкладки.
+    from . import licensing
+    if not licensing.is_activated():
+        results["errors"].append(
+            ("Premium", "требуется действующая лицензия Lumen Ultimate"))
+        return results
+
     if enable_core0 and core0_unloader is not None:
         try:
             if progress_callback:
@@ -300,7 +312,7 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
         backup_manager.create_backup("Мастер: применить всё")
         log.info("Бэкап создан")
     except Exception as e:
-        log.error(f"backup: {e}", e)
+        log.error(f"backup: {e}")
 
     results = {
         "ok": [],
@@ -389,7 +401,7 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
                 log.info(f"[APPLY] {name} — OK")
         except Exception as e:
             results["errors"].append((name, str(e)))
-            log.error(f"[APPLY] {name}: {e}", e)
+            log.error(f"[APPLY] {name}: {e}")
 
     # Финальный шаг: чиним обход блокировок на случай конфликтов
     #
@@ -408,7 +420,7 @@ def apply_all(progress_callback=None, allow_warnings: bool = True) -> dict:
                 log.info(f"[BYPASS] восстановлено: {fixed}")
                 results["bypass_fixed"] = fixed
     except Exception as e:
-        log.error(f"[BYPASS] {e}", e)
+        log.error(f"[BYPASS] {e}")
 
     if progress_callback:
         progress_callback("Готово", total + 1, total + 1)
@@ -476,7 +488,7 @@ def revert_all(progress_callback=None) -> dict:
                 log.info(f"[REVERT] {name} — OK")
         except Exception as e:
             results["errors"].append((name, str(e)))
-            log.error(f"[REVERT] {name}: {e}", e)
+            log.error(f"[REVERT] {name}: {e}")
 
     # ⚠ Раньше здесь вызывался game_booster.stop_power_watchdog() —
     # функция была пустой (pass) и не делала ровно ничего. Вызов

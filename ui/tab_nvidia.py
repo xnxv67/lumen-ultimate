@@ -49,13 +49,13 @@ class ParamRow(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             ParamRow {{
-                background-color: rgba(139, 92, 246, 0.05);
-                border: 1px solid rgba(139, 92, 246, 0.14);
+                background-color: rgba(99, 102, 241, 0.05);
+                border: 1px solid rgba(99, 102, 241, 0.14);
                 border-radius: {theme.RADIUS_SM}px;
             }}
             ParamRow:hover {{
-                background-color: rgba(139, 92, 246, 0.12);
-                border: 1px solid rgba(139, 92, 246, 0.35);
+                background-color: rgba(99, 102, 241, 0.12);
+                border: 1px solid rgba(99, 102, 241, 0.35);
             }}
         """)
 
@@ -515,7 +515,7 @@ class NvidiaTab(QWidget):
         box.setStyleSheet(f"""
             QLineEdit {{
                 background-color: rgba(20, 18, 32, 0.8);
-                border: 1px solid rgba(139, 92, 246, 0.25);
+                border: 1px solid rgba(99, 102, 241, 0.25);
                 border-radius: {theme.RADIUS_SM}px;
                 color: {theme.TEXT};
                 padding: 4px 10px;
@@ -691,9 +691,9 @@ class NvidiaTab(QWidget):
             btn.setToolTip(preset["desc"])
             btn.setStyleSheet(f"""
                 QPushButton {{
-                    background-color: rgba(139, 92, 246, 0.10);
+                    background-color: rgba(99, 102, 241, 0.10);
                     color: {theme.TEXT};
-                    border: 1px solid rgba(139, 92, 246, 0.25);
+                    border: 1px solid rgba(99, 102, 241, 0.25);
                     border-radius: {theme.RADIUS_SM}px;
                     padding: 6px 14px;
                     font-size: {theme.FONT_MAIN}px;
@@ -701,7 +701,7 @@ class NvidiaTab(QWidget):
                     text-align: left;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(139, 92, 246, 0.20);
+                    background-color: rgba(99, 102, 241, 0.20);
                 }}
                 QPushButton:checked {{
                     background-color: {theme.ACCENT};

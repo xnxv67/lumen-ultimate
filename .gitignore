@@ -92,3 +92,9 @@ desktop.ini
 *.lib
 *.idb
 dist_new2/
+
+# --- Лицензии ---
+keys.json
+license.key
+dist/license.key
+dist/**/license.key

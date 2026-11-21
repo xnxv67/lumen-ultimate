@@ -392,6 +392,86 @@ def boot_timeout_on():
     return _run("bcdedit /timeout 30")
 
 
+# ============================================================
+# ДИСК: РЕЗЕРВНОЕ ХРАНИЛИЩЕ
+# ============================================================
+# Windows держит 7–8 ГБ «на обновления». На маленьком SSD это
+# заметная потеря, а обновления всё равно требуют места только
+# на время установки. Настройка меняется штатным cmdlet, поэтому
+# откат — такая же команда, а не догадка о реестре.
+def _ps_text(cmd: str, timeout: int = 60) -> str:
+    try:
+        r = shell.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+            capture_output=True, timeout=timeout)
+        raw = r.stdout or b""
+        for enc in ("utf-8", "cp866", "cp1251"):
+            try:
+                out = raw.decode(enc)
+                if out.strip():
+                    return out
+            except Exception:
+                continue
+        return raw.decode("utf-8", errors="ignore")
+    except Exception as e:
+        print(f"[extra] {e}")
+        return ""
+
+
+def reserved_storage_get() -> bool:
+    out = _ps_text("(Get-WindowsReservedStorageState).State", timeout=30)
+    low = out.lower()
+    return "disabled" in low or "отключ" in low
+
+
+def reserved_storage_off():
+    r = shell.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "Set-WindowsReservedStorageState -State Disabled"],
+        capture_output=True, timeout=120)
+    if r.returncode != 0:
+        err = (r.stderr or b"").decode("cp866", errors="ignore")
+        print(f"[extra] reserved storage off: {err.strip()}")
+        return False
+    return True
+
+
+def reserved_storage_on():
+    r = shell.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "Set-WindowsReservedStorageState -State Enabled"],
+        capture_output=True, timeout=120)
+    if r.returncode != 0:
+        err = (r.stderr or b"").decode("cp866", errors="ignore")
+        print(f"[extra] reserved storage on: {err.strip()}")
+        return False
+    return True
+
+
+# ============================================================
+# ЗВУК: ПРИГЛУШЕНИЕ ПРИ СВЯЗИ
+# ============================================================
+# Панель «Звук» → «Связь» умеет глушить остальные звуки при
+# звонке. Значение 3 — «ничего не делать»: уведомления и игра
+# не проседают, когда активен микрофон.
+def audio_ducking_get() -> bool:
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 r"Software\Microsoft\Multimedia\Audio",
+                 "UserDuckingPreference", 1)
+    return v == 3
+
+
+def audio_ducking_off():
+    return _reg_set(r"HKCU:\Software\Microsoft\Multimedia\Audio",
+                    "UserDuckingPreference", 3)
+
+
+def audio_ducking_on():
+    return _reg_del(r"HKCU:\Software\Microsoft\Multimedia\Audio",
+                    "UserDuckingPreference")
+
+
+
 def numlock_get() -> bool:
     v = _reg_get(winreg.HKEY_USERS,
                  r".DEFAULT\Control Panel\Keyboard",

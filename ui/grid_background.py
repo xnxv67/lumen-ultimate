@@ -11,8 +11,8 @@ from PyQt6.QtGui import QPainter, QPen, QColor, QRadialGradient
 class GridBackground(QWidget):
     def __init__(self, parent=None,
                  cell_size: int = 55,
-                 bg_color: str = "#191a1a",
-                 line_color: str = "rgba(120,120,120,0.18)",
+                 bg_color: str = "#0b0d14",
+                 line_color: str = "rgba(148,163,184,0.06)",
                  aurora: bool = True):
         super().__init__(parent)
         self.cell_size = cell_size
@@ -61,14 +61,22 @@ class GridBackground(QWidget):
         if self._aurora:
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-            g1 = QRadialGradient(w * 0.12, h * 0.08, max(w, h) * 0.65)
-            g1.setColorAt(0.0, QColor(160, 160, 160, 22))
-            g1.setColorAt(1.0, QColor(160, 160, 160, 0))
+            # Aurora: мягкие пятна — индиго слева сверху, холодный
+            # бирюзовый справа снизу. Прозрачность низкая, чтобы
+            # фон оставался фоном, а не dominating картинкой.
+            g1 = QRadialGradient(w * 0.15, h * 0.05, max(w, h) * 0.7)
+            g1.setColorAt(0.0, QColor(99, 102, 241, 34))
+            g1.setColorAt(1.0, QColor(99, 102, 241, 0))
             p.fillRect(self.rect(), g1)
 
-            g2 = QRadialGradient(w * 0.92, h * 0.9, max(w, h) * 0.55)
-            g2.setColorAt(0.0, QColor(80, 80, 90, 30))
-            g2.setColorAt(1.0, QColor(80, 80, 90, 0))
+            g2 = QRadialGradient(w * 0.92, h * 0.92, max(w, h) * 0.6)
+            g2.setColorAt(0.0, QColor(34, 211, 238, 22))
+            g2.setColorAt(1.0, QColor(34, 211, 238, 0))
             p.fillRect(self.rect(), g2)
+
+            g3 = QRadialGradient(w * 0.55, h * 1.15, max(w, h) * 0.55)
+            g3.setColorAt(0.0, QColor(129, 140, 248, 18))
+            g3.setColorAt(1.0, QColor(129, 140, 248, 0))
+            p.fillRect(self.rect(), g3)
 
         p.end()

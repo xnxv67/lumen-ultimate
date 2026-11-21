@@ -73,19 +73,42 @@ def _clean_profile(profile: str) -> str:
     )
 
 
+def _enabled_in_settings() -> bool:
+    try:
+        from . import config
+        return bool(config.get_setting("discord_rpc", True))
+    except Exception:
+        return True
+
+
 def init():
     global _initialized
     if _initialized:
         return
-    _initialized = True
 
     if not APP_ID:
         print("[discord_rpc] APP_ID не указан — presence отключён")
         return
-    if not _enabled:
+    if not _enabled or not _enabled_in_settings():
+        # ⚠ _initialized остаётся False: если человек включит
+        # тумблер позже, set_enabled() сможет подключиться. Раньше
+        # флаг ставился до проверки, и повторный init молчал.
         return
 
+    _initialized = True
     threading.Thread(target=_connect_worker, daemon=True).start()
+
+
+def set_enabled(enabled: bool):
+    """Включить или выключить presence без перезапуска Lumen."""
+    global _enabled, _initialized
+    _enabled = bool(enabled)
+    if not _enabled:
+        close()
+        _initialized = False
+        return
+    _initialized = False
+    init()
 
 
 def _connect_worker():
@@ -100,6 +123,15 @@ def _connect_worker():
     try:
         rpc = Presence(APP_ID)
         rpc.connect()
+        # ⚠ Пока шло подключение, тумблер могли выключить.
+        # Без этой проверки поток дописывал _rpc уже после
+        # close(), и presence оставался жить при «выключено».
+        if not _enabled or not _enabled_in_settings():
+            try:
+                rpc.close()
+            except Exception:
+                pass
+            return
         _start_time = time.time()
         with _lock:
             _rpc = rpc

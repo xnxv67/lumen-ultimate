@@ -470,7 +470,7 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
         backup_manager.create_backup("Безопасная оптимизация")
         log.info("Бэкап создан — можно откатить")
     except Exception as e:
-        log.error(f"backup: {e}", e)
+        log.error(f"backup: {e}")
 
     results = {"ok": [], "errors": [], "skipped": [], "cancelled": False,
                # ⚠ Добавлено: список настроек, которые модуль
@@ -502,7 +502,7 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
             log.info("[SAFE] датчика температуры нет — "
                      "перегрев проверить нечем")
     except Exception as e:
-        log.error(f"[SAFE] замер температуры: {e}", e)
+        log.error(f"[SAFE] замер температуры: {e}")
 
     # Профиль этой машины.
     #
@@ -528,7 +528,7 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
         }
         log.info(f"[SAFE] профиль: {_profile['label']} — {prof_reason}")
     except Exception as e:
-        log.error(f"[SAFE] определение профиля: {e}", e)
+        log.error(f"[SAFE] определение профиля: {e}")
 
 
     # Шаг 0. Убираем твики, которые мешают FPS.
@@ -559,7 +559,7 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
                 log.info(f"[SAFE] {title} — чинить нечего, уже корректно")
                 results["ok"].append(title)
         except Exception as e:
-            log.error(f"[SAFE] {title}: {e}", e)
+            log.error(f"[SAFE] {title}: {e}")
 
     # ⚠ Раньше здесь стоял цикл по SAFE_MODULES — по 12 пунктам, из
     # которых 6 были повторами. game_booster.apply_all() отрабатывал
@@ -627,7 +627,7 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
                 results["ok"].append(title)
         except Exception as e:
             results["errors"].append((title, str(e)))
-            log.error(f"[SAFE] {title}: {e}", e)
+            log.error(f"[SAFE] {title}: {e}")
 
     # NVIDIA — только безопасные параметры
     if _nv is not None and _nv.has_nvidia():
@@ -661,7 +661,7 @@ def apply(progress_callback=None, cancel_check=None) -> dict:
                 results["ok"].append("Видеокарта")
         except Exception as e:
             results["errors"].append(("Видеокарта", str(e)))
-            log.error(f"[SAFE] NVIDIA: {e}", e)
+            log.error(f"[SAFE] NVIDIA: {e}")
 
     if progress_callback:
         progress_callback("Готово", total, total)
@@ -712,7 +712,7 @@ def _add_effect_report(results: dict) -> dict:
     try:
         from . import tweak_effect as te
     except Exception as e:
-        _lg().error(f"[SAFE] разбивка по эффекту: {e}", e)
+        _lg().error(f"[SAFE] разбивка по эффекту: {e}")
         return {}
 
     buckets = {"real": [], "lab": [], "background": [], "placebo": [],
@@ -769,7 +769,7 @@ def _add_thermal_report(results: dict, before) -> None:
         after = _tg.snapshot()
         cmp_ = _tg.compare(before or {}, after)
     except Exception as e:
-        log.error(f"[SAFE] температура: {e}", e)
+        log.error(f"[SAFE] температура: {e}")
         return
 
     results["thermal"] = {"before": before or {}, "after": after,

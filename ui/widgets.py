@@ -23,8 +23,8 @@ class Card(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             Card {{
-                background-color: rgba(139, 92, 246, 0.1);
-                border: 1px solid rgba(139, 92, 246, 0.22);
+                background-color: rgba(99, 102, 241, 0.1);
+                border: 1px solid rgba(99, 102, 241, 0.22);
                 border-radius: {theme.RADIUS}px;
             }}
         """)
@@ -69,17 +69,17 @@ class LineButton(QPushButton):
         else:
             self.setStyleSheet(f"""
                 QPushButton {{
-                    background-color: rgba(139, 92, 246, 0.1);
+                    background-color: rgba(99, 102, 241, 0.1);
                     color: {theme.TEXT};
-                    border: 1px solid rgba(139, 92, 246, 0.28);
+                    border: 1px solid rgba(99, 102, 241, 0.28);
                     border-radius: {theme.RADIUS_SM}px;
                     padding: 7px 16px;
                     font-size: {theme.FONT_MAIN}px;
                     font-weight: 500;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(139, 92, 246, 0.22);
-                    border-color: rgba(139, 92, 246, 0.35);
+                    background-color: rgba(99, 102, 241, 0.22);
+                    border-color: rgba(99, 102, 241, 0.35);
                 }}
             """)
 
@@ -186,17 +186,18 @@ class ToggleSwitch(QWidget):
         h = rect.height()
         radius = h / 2
 
-        on_color = QColor("#ffffff")
-        off_color = QColor("#3a3a3a")
+        on_color = QColor(theme.ACCENT)
+        off_color = QColor("#2b2f45")
 
         p = self._progress
         track_color = QColor(
             int(off_color.red() + (on_color.red() - off_color.red()) * p),
             int(off_color.green() + (on_color.green() - off_color.green()) * p),
             int(off_color.blue() + (on_color.blue() - off_color.blue()) * p),
+            int(255 * max(0.35, p)),
         )
 
-        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setPen(QColor(theme.BORDER))
         painter.setBrush(track_color)
         painter.drawRoundedRect(rect, radius, radius)
 
@@ -207,7 +208,7 @@ class ToggleSwitch(QWidget):
         knob_x = x_off + (x_on - x_off) * self._progress
         knob_y = (h - knob) / 2
 
-        knob_color = QColor("#111111") if self.isChecked() else QColor("#e0e0e0")
+        knob_color = QColor("#ffffff") if self.isChecked() else QColor("#c8cde0")
         painter.setBrush(knob_color)
         painter.drawEllipse(int(knob_x), int(knob_y), knob, knob)
         painter.end()
@@ -350,7 +351,7 @@ class HoverTip(QWidget):
         self.setStyleSheet("""
             HoverTip {
                 background-color: #1f1f1f;
-                border: 1px solid rgba(139, 92, 246, 0.35);
+                border: 1px solid rgba(99, 102, 241, 0.35);
                 border-radius: 6px;
             }
         """)
@@ -388,18 +389,18 @@ class InfoButton(QPushButton):
 
         self.setStyleSheet(f"""
             QPushButton {{
-                background-color: rgba(139, 92, 246, 0.16);
+                background-color: rgba(99, 102, 241, 0.16);
                 color: {theme.TEXT_DIM};
-                border: 1px solid rgba(139, 92, 246, 0.35);
+                border: 1px solid rgba(99, 102, 241, 0.35);
                 border-radius: 10px;
                 font-size: 11px;
                 font-weight: 700;
                 padding: 0;
             }}
             QPushButton:hover {{
-                background-color: rgba(139, 92, 246, 0.35);
+                background-color: rgba(99, 102, 241, 0.35);
                 color: {theme.TEXT};
-                border-color: rgba(139, 92, 246, 0.35);
+                border-color: rgba(99, 102, 241, 0.35);
             }}
         """)
 
@@ -474,10 +475,10 @@ class SidebarButton(QPushButton):
         if active:
             self.setStyleSheet(f"""
                 QPushButton {{
-                    background-color: rgba(139, 92, 246, 0.28);
+                    background-color: rgba(99, 102, 241, 0.28);
                     color: {theme.TEXT};
                     border: none;
-                    border-left: 2px solid #8b5cf6;
+                    border-left: 2px solid #6366f1;
                     border-radius: {theme.RADIUS_SM}px;
                     padding: 4px 10px;
                     text-align: left;
@@ -498,7 +499,7 @@ class SidebarButton(QPushButton):
                     font-size: {theme.FONT_MAIN}px;
                 }}
                 QPushButton:hover {{
-                    background-color: rgba(139, 92, 246, 0.16);
+                    background-color: rgba(99, 102, 241, 0.16);
                     color: {theme.TEXT};
                 }}
             """)
@@ -506,6 +507,25 @@ class SidebarButton(QPushButton):
 
 
 # ANIMATED STACK
+_ANIMATIONS_ENABLED = True
+
+
+def set_animations(enabled: bool):
+    """
+    Глобальный выключатель переходов.
+
+    ⚠ Нужен «режиму слабого ПК»: QGraphicsOpacityEffect считает
+    отдельную текстуру при каждом переключении вкладки, и на
+    встроенной графике это заметные подвисания.
+    """
+    global _ANIMATIONS_ENABLED
+    _ANIMATIONS_ENABLED = bool(enabled)
+
+
+def animations_enabled() -> bool:
+    return _ANIMATIONS_ENABLED
+
+
 def _can_fade(widget) -> bool:
     """
     Стоит ли анимировать появление этой вкладки.
@@ -539,6 +559,11 @@ class AnimatedStack(QStackedWidget):
             return
 
         super().setCurrentIndex(index)
+
+        # ⚠ «Режим слабого ПК» выключает эффект целиком: без него
+        # вкладка показывается сразу, без текстуры и таймера.
+        if not _ANIMATIONS_ENABLED:
+            return
 
         widget = self.widget(index)
         if widget is None:
@@ -634,13 +659,13 @@ class TweakRow(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             TweakRow {{
-                background-color: rgba(139, 92, 246, 0.1);
-                border: 1px solid rgba(139, 92, 246, 0.22);
+                background-color: rgba(99, 102, 241, 0.1);
+                border: 1px solid rgba(99, 102, 241, 0.22);
                 border-radius: {theme.RADIUS}px;
             }}
             TweakRow:hover {{
-                background-color: rgba(139, 92, 246, 0.16);
-                border-color: rgba(139, 92, 246, 0.35);
+                background-color: rgba(99, 102, 241, 0.16);
+                border-color: rgba(99, 102, 241, 0.35);
             }}
         """)
 
@@ -841,7 +866,7 @@ def build_tooltip(tweak: dict) -> str:
                     change_html = "<br>".join(_esc(c) for c in changes)
                     diff_block = f"""
                     <div style="margin-top:10px; padding:8px 10px;
-                                background:rgba(139, 92, 246, 0.1);
+                                background:rgba(99, 102, 241, 0.1);
                                 border-left:2px solid #7a7a7a;
                                 border-radius:3px;
                                 font-family:Consolas,'Courier New',monospace;

@@ -134,7 +134,14 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=str(ROOT / "assets" / "icon.ico") if (ROOT / "assets" / "icon.ico").exists() else None,
-    manifest="Lumen.manifest",   # UAC манифест
+    # ⚠ PyInstaller 6 сам управляет уровнем запроса прав в манифесте.
+    # Параметр manifest= только подставляет XML, а requestedExecutionLevel
+    # перезаписывается по флагу uac_admin. Поэтому requireAdministrator
+    # в Lumen.manifest игнорировался, и exe запускался как обычный
+    # пользователь. uac_admin=True — единственный рабочий способ
+    # получить UAC-запрос при старте.
+    uac_admin=True,
+    manifest="Lumen.manifest",   # DPI-awareness и compatibility
 )
 
 # ============================================================

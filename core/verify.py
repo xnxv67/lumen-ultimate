@@ -923,6 +923,28 @@ def _r_diag(hw_, spec):
     return ("ok", "Экономит немного ресурсов + приватность", "на FPS не влияет")
 
 
+@rule("setting_sync")
+def _r_setting_sync(hw_, spec):
+    return ("ok", "Не отправляет параметры системы на другие устройства",
+            "на FPS не влияет")
+
+
+@rule("steps_recorder")
+def _r_steps(hw_, spec):
+    return ("ok", "Запись действий не нужна вне разбора проблемы",
+            "на FPS не влияет")
+
+
+@rule("mobility_center")
+def _r_mobility(hw_, spec):
+    if hw_["is_laptop"]:
+        return ("limited", "На ноутбуке панель может понадобиться",
+                "на FPS не влияет")
+    return ("ok", "На настольном ПК панель не нужна",
+            "на FPS не влияет")
+
+
+
 def _is_ssd(hw_) -> bool | None:
     """
     SSD ли системный диск. None — определить не удалось.

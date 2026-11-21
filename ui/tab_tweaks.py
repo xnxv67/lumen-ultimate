@@ -103,7 +103,8 @@ TOPIC_KEYWORDS = {
         "handwriting", "onedrive", "accessibility", "clipboard",
         "nearby", "location", "copilot", "suggest", "startup",
         "notification", "lanman", "svchost", "recall",
-        "delivery_opt", "uwp_background",
+        "delivery_opt", "uwp_background", "sync", "steps",
+        "mobility", "recorder",
     ),
 }
 
@@ -142,6 +143,7 @@ CLEAN_HINTS = (
     "content", "activity", "junk", "print", "xbox", "camera",
     "mic", "sensors", "privacy", "tracking", "diagtrack",
     "background", "spotify", "consumer", "tailored", "advertis",
+    "sync", "steps", "mobility", "recorder",
     # ⚠ Добавлено: автозагрузка — это тоже чистка.
     #
     # Раньше autorun попадал в плацебо и скрывался, хотя
@@ -205,9 +207,9 @@ def _make_value_spin(tid: str, parent=None):
     spin.setAlignment(Qt.AlignmentFlag.AlignRight)
     spin.setStyleSheet(f"""
         QSpinBox {{
-            background-color: rgba(139, 92, 246, 0.1);
+            background-color: rgba(99, 102, 241, 0.1);
             color: {theme.TEXT};
-            border: 1px solid rgba(139, 92, 246, 0.28);
+            border: 1px solid rgba(99, 102, 241, 0.28);
             border-radius: {theme.RADIUS_SM}px;
             padding: 4px 10px;
             font-size: {theme.FONT_MAIN}px;

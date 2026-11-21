@@ -194,6 +194,28 @@ MANUAL_TWEAKS = [
         "get": "usb_suspend_get", "on": "usb_suspend_off", "off": "usb_suspend_on",
     },
     {
+        "id": "reserved_storage",
+        "emoji": "🗄",
+        "label": "Резервное хранилище OFF",
+        "reason": "Освобождает 7–8 ГБ (место вернётся после "
+                  "перезагрузки), но обновлениям нужно место "
+                  "на время установки",
+        "risk": "🟡",
+        "module": "extra_tweaks",
+        "get": "reserved_storage_get",
+        "on": "reserved_storage_off", "off": "reserved_storage_on",
+    },
+    {
+        "id": "audio_ducking",
+        "emoji": "🔊",
+        "label": "Приглушение звука при связи OFF",
+        "reason": "Меняет громкость остальных звуков во время звонков",
+        "risk": "🟡",
+        "module": "extra_tweaks",
+        "get": "audio_ducking_get",
+        "on": "audio_ducking_off", "off": "audio_ducking_on",
+    },
+    {
         "id": "boot_timeout",
         "emoji": "⏳",
         "label": "Boot Timeout = 3с",
@@ -299,6 +321,11 @@ MANUAL_REGISTRY_TARGETS = {
         ("HKU", r".DEFAULT\Control Panel\Keyboard",
          "InitialKeyboardIndicators"),
     ],
+    # audio_ducking
+    "audio_ducking": [
+        ("HKCU", r"Software\Microsoft\Multimedia\Audio",
+         "UserDuckingPreference"),
+    ],
     # auto_reboot
     "auto_reboot": [
         ("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU",
@@ -339,6 +366,7 @@ MANUAL_COMMAND_TARGETS = [
     ("timer_resolution", "bcdedit /set disabledynamictick"),
     ("hibernate", "powercfg /h off"),
     ("usb_suspend", "powercfg /setacvalueindex (USB)"),
+    ("reserved_storage", "Set-WindowsReservedStorageState -State ..."),
     ("boot_timeout", "bcdedit /timeout"),
 ]
 

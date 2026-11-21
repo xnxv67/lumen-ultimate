@@ -66,7 +66,7 @@ class Card(QFrame):
             }}
             Card:hover {{
                 border: 1px solid {theme.BORDER_FOCUS};
-                background-color: rgba(0, 234, 255, 0.07);
+                background-color: rgba(99, 102, 241, 0.09);
             }}
         """)
         layout = QVBoxLayout(self)
@@ -141,6 +141,17 @@ class HomeTab(QWidget):
             "background: transparent;")
         root.addWidget(sub)
 
+        # ⚠ Подпись, а не «мониторинг»: только модель CPU, GPU,
+        # объём RAM и версия Windows. Никаких температур и
+        # «попугаев» здесь нет — их нечем честно измерить в этом
+        # месте без WMI-запроса на секунду.
+        self._hw_label = QLabel("")
+        self._hw_label.setWordWrap(True)
+        self._hw_label.setStyleSheet(
+            f"color: {theme.TEXT_MUTED}; font-size: 12px;"
+            "background: transparent;")
+        root.addWidget(self._hw_label)
+
         grid_wrap = QWidget()
         grid_wrap.setStyleSheet("background: transparent;")
         grid = QGridLayout(grid_wrap)
@@ -179,7 +190,7 @@ class HomeTab(QWidget):
         btn.setStyleSheet(f"""
             QPushButton {{
                 background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-                    stop:0 {theme.ACCENT}, stop:1 #0066ff);
+                    stop:0 {theme.ACCENT}, stop:1 #4f46e5);
                 color: #000000;
                 font-size: 21px;
                 font-weight: 900;
@@ -235,6 +246,52 @@ class HomeTab(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scroll)
+
+        self.apply_settings()
+
+    # ============================================================
+    # ЖЕЛЕЗО НА ГЛАВНОМ
+    # ============================================================
+    def apply_settings(self):
+        """Показать или скрыть строку с железом по настройке."""
+        from core import config
+        show = bool(config.get_setting("show_hardware_home", True))
+        self._hw_label.setVisible(show)
+        if not show:
+            return
+
+        if not self._hw_label.text():
+            self._hw_label.setText(self._hardware_text())
+
+    @staticmethod
+    def _hardware_text() -> str:
+        parts = []
+        try:
+            from core import reg
+            cpu = reg.get_value(
+                r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                "ProcessorNameString", "") or ""
+            if cpu:
+                parts.append(str(cpu).strip())
+        except Exception:
+            pass
+        try:
+            from core import sysinfo
+            gpu = (sysinfo.get_gpu_fast() or {}).get("name", "")
+            if gpu:
+                parts.append(str(gpu))
+            ram = (sysinfo.get_ram_fast() or {}).get("total", "")
+            if ram:
+                parts.append(f"{ram} RAM")
+            win = sysinfo.get_windows_fast() or {}
+            name = win.get("name", "")
+            build = win.get("build", "")
+            if name:
+                parts.append(f"{name} {build}".strip())
+        except Exception:
+            pass
+        return "  ·  ".join(parts)
+
 
     # ============================================================
     # ОПТИМИЗИРОВАТЬ ПК

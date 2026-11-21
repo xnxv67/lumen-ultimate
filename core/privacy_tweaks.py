@@ -356,33 +356,130 @@ def feedback_on():
 
 
 # #8. Activity History
+#
+# ⚠ Список ключей один на включение и откат. Раньше off
+# выключал два значения, а on возвращал те же два — но сама
+# лента активности (Timeline) управляется ещё и
+# EnableActivityFeed. Без него история перестаёт публиковаться,
+# однако лента продолжает собирать локальные записи.
+_ACTIVITY_PATH = r"SOFTWARE\Policies\Microsoft\Windows\System"
+_ACTIVITY_KEYS = (
+    "PublishUserActivities",
+    "UploadUserActivities",
+    "EnableActivityFeed",
+)
+
+
 def activity_get() -> bool:
     if not HAS_WINREG:
         return False
-    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
-                 r"SOFTWARE\Policies\Microsoft\Windows\System",
-                 "PublishUserActivities", 1)
-    return v == 0
+    publish = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                       _ACTIVITY_PATH, "PublishUserActivities", 1)
+    feed = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                    _ACTIVITY_PATH, "EnableActivityFeed", None)
+    # Отсутствие EnableActivityFeed — нормальное состояние старых
+    # сборок. Тогда достаточно PublishUserActivities.
+    return publish == 0 and feed in (None, 0)
 
 
 def activity_off():
-    ok = _ps_reg_set(
-        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-        "PublishUserActivities", 0)
-    ok = _ps_reg_set(
-        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-        "UploadUserActivities", 0) or ok
+    ok = True
+    for name in _ACTIVITY_KEYS:
+        ok = _ps_reg_set("HKLM:" + "\\" + _ACTIVITY_PATH, name, 0) or ok
     return ok
 
 
 def activity_on():
-    ok = _ps_reg_del(
-        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-        "PublishUserActivities")
-    ok = _ps_reg_del(
-        r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System",
-        "UploadUserActivities") or ok
+    ok = True
+    for name in _ACTIVITY_KEYS:
+        ok = _ps_reg_del("HKLM:" + "\\" + _ACTIVITY_PATH, name) or ok
     return ok
+
+
+# #8a. Setting Sync
+#
+# Политика «Не синхронизировать»: DisableSettingSync = 2 полностью
+# выключает синхронизацию параметров, а DisableSettingSyncUserOverride
+# = 1 запрещает пользователю включить её обратно в Параметрах.
+# Оба значения живут в одной ветке, поэтому и включаются, и
+# откатываются вместе.
+_SETTING_SYNC_PATH = r"SOFTWARE\Policies\Microsoft\Windows\SettingSync"
+
+
+def setting_sync_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 _SETTING_SYNC_PATH, "DisableSettingSync", 0)
+    return v == 2
+
+
+def setting_sync_off():
+    ok = _ps_reg_set("HKLM:\\" + _SETTING_SYNC_PATH,
+                     "DisableSettingSync", 2)
+    ok = _ps_reg_set("HKLM:\\" + _SETTING_SYNC_PATH,
+                     "DisableSettingSyncUserOverride", 1) or ok
+    return ok
+
+
+def setting_sync_on():
+    ok = _ps_reg_del("HKLM:\\" + _SETTING_SYNC_PATH,
+                     "DisableSettingSync")
+    ok = _ps_reg_del("HKLM:\\" + _SETTING_SYNC_PATH,
+                     "DisableSettingSyncUserOverride") or ok
+    return ok
+
+
+# #8b. Steps Recorder / Action Recording
+#
+# «Записывать действия для воспроизведения проблемы» — мастер
+# записи экрана, который Windows держит в фоне. Политика
+# DisableUAR = 1 выключает его целиком. Откат удаляет значение:
+# так возвращается заводское поведение, а не жёсткий 0.
+_STEPS_PATH = r"SOFTWARE\Policies\Microsoft\Windows\AppCompat"
+
+
+def steps_recorder_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_LOCAL_MACHINE,
+                 _STEPS_PATH, "DisableUAR", 0)
+    return v == 1
+
+
+def steps_recorder_off():
+    return bool(_ps_reg_set("HKLM:\\" + _STEPS_PATH, "DisableUAR", 1))
+
+
+def steps_recorder_on():
+    return bool(_ps_reg_del("HKLM:\\" + _STEPS_PATH, "DisableUAR"))
+
+
+# #8c. Mobility Center
+#
+# Панель «Центр мобильности Windows» на настольном ПК не нужна:
+# она дублирует настройки яркости, звука и проектора. Политика
+# лежит в HKCU, поэтому не требует прав администратора.
+_MOBILITY_PATH = (r"SOFTWARE\Microsoft\Windows\CurrentVersion"
+                  r"\Policies\MobilityCenter")
+
+
+def mobility_center_get() -> bool:
+    if not HAS_WINREG:
+        return False
+    v = _reg_get(winreg.HKEY_CURRENT_USER,
+                 _MOBILITY_PATH, "NoMobilityCenter", 0)
+    return v == 1
+
+
+def mobility_center_off():
+    return bool(_ps_reg_set("HKCU:\\" + _MOBILITY_PATH,
+                            "NoMobilityCenter", 1))
+
+
+def mobility_center_on():
+    return bool(_ps_reg_del("HKCU:\\" + _MOBILITY_PATH,
+                            "NoMobilityCenter"))
 
 
 # #9. Windows Error Reporting
@@ -418,6 +515,9 @@ def get_all_status() -> dict:
             "handwriting": handwriting_get(),
             "feedback": feedback_get(),
             "activity": activity_get(),
+            "setting_sync": setting_sync_get(),
+            "steps_recorder": steps_recorder_get(),
+            "mobility_center": mobility_center_get(),
             "wer": wer_get(),
         }
     except Exception as e:
@@ -435,6 +535,9 @@ def apply_all() -> dict:
     result["handwriting"] = _report(handwriting_off())
     result["feedback"] = _report(feedback_off())
     result["activity"] = _report(activity_off())
+    result["setting_sync"] = _report(setting_sync_off())
+    result["steps_recorder"] = _report(steps_recorder_off())
+    result["mobility_center"] = _report(mobility_center_off())
     result["wer"] = _report(wer_off())
     return result
 
@@ -449,5 +552,8 @@ def revert_all() -> dict:
     result["handwriting"] = _report(handwriting_on())
     result["feedback"] = _report(feedback_on())
     result["activity"] = _report(activity_on())
+    result["setting_sync"] = _report(setting_sync_on())
+    result["steps_recorder"] = _report(steps_recorder_on())
+    result["mobility_center"] = _report(mobility_center_on())
     result["wer"] = _report(wer_on())
     return result

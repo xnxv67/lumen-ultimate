@@ -124,6 +124,23 @@ def _registry_keys_to_backup() -> list:
     except Exception as e:
         print(f"[backup] ручные твики недоступны: {e}")
 
+    # ⚠ Добавлено: декларативный каталог первого этапа.
+    # Он живёт в core/stage1, и его ключи не попадают ни в
+    # TWEAK_TARGETS, ни в ручные: разделы «Оптимизация» —
+    # отдельный путь. Без этой строки они писались бы в реестр,
+    # а «Откатить всё» о них не знал бы.
+    try:
+        from core import tweak_spec as _ts
+        for item in _ts.all_registry_targets():
+            hive, path, name = item
+            key = (hive, path.lower(), name.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            keys.append(item)
+    except Exception as e:
+        print(f"[backup] каталог этапа 1 недоступен: {e}")
+
     # ⚠ Добавлено: ветки адаптеров под DNS. Их нельзя зашить
     # списком — имя ветки это GUID, он свой на каждой машине.
     # Поэтому они читаются в момент снимка. Без этого переключение
@@ -288,6 +305,17 @@ def _command_tweaks() -> list:
     except Exception as e:
         print(f"[backup] команды ручных твиков: {e}")
 
+    # ⚠ Командные твики первого этапа (BitLocker, телеметрия
+    # через переменные окружения). Они тоже не возвращаются
+    # записью в реестр, и отчёт об откате обязан это говорить.
+    try:
+        from core import stage1 as _s1
+        for spec in _s1.all_tweaks():
+            if spec.apply_cmds and spec.id not in {t for t, _ in out}:
+                out.append((spec.id, spec.title))
+    except Exception as e:
+        print(f"[backup] команды этапа 1: {e}")
+
     return out
 
 
@@ -408,7 +436,8 @@ def _read_power_plan() -> str:
 
 def _collect_snapshot() -> dict:
     """Собирает полный снимок системы."""
-    return {
+    opts = _backup_options()
+    snap = {
         "timestamp": datetime.now().isoformat(),
         "windows_version": _get_win_version(),
         # ⚠ Отпечаток машины. Точка ORIGINAL — обещание вернуть
@@ -418,14 +447,34 @@ def _collect_snapshot() -> dict:
         # становилась обещанием откатить чужой компьютер.
         "machine_id": _machine_id(),
         "registry": _read_registry_snapshot(),
-        # ⚠ Добавлено. Приложение отключает 77 служб, и их тип
-        # запуска записывался только начиная с этого коммита.
-        # Раньше снимок состоял из 14 ключей реестра и обещал
-        # откат, который не мог вернуть службы.
-        "services": _read_services_snapshot(),
         "power_plan": _read_power_plan(),
-        "processes": _read_processes_snapshot(),
+        "backup_options": opts,
     }
+
+    # ⚠ Поля добавляются только если человек их включил. Пустой
+    # список — это «сняли, там ничего не было», а отсутствие поля
+    # — «не снимали». restore() различает эти случаи в заметках.
+    if opts["services"]:
+        snap["services"] = _read_services_snapshot()
+    if opts["processes"]:
+        snap["processes"] = _read_processes_snapshot()
+    if opts["updates"]:
+        snap["updates"] = _read_updates_snapshot()
+    if opts["drivers"]:
+        snap["drivers"] = _read_drivers_snapshot()
+    if opts["memory"]:
+        snap["memory"] = _read_memory_snapshot()
+    if opts["autostart"]:
+        snap["autostart"] = _read_autostart_snapshot()
+    if opts["bios"]:
+        snap["bios"] = _read_bios_snapshot(True)
+
+    # ⚠ Список UWP-пакетов. Удаление пакета нельзя откатить
+    # записью в реестр, но точка должна хотя бы знать, что
+    # было установлено: без этого «откатить всё» обещает
+    # вернуть систему, не зная, чего в ней не хватает.
+    snap["packages"] = _read_packages_snapshot()
+    return snap
 
 
 def _machine_id() -> str:
@@ -442,6 +491,189 @@ def _machine_id() -> str:
 def _get_win_version() -> str:
     import platform
     return f"{platform.system()} {platform.release()} {platform.version()}"
+
+
+def _read_packages_snapshot() -> list:
+    """
+    Имена установленных UWP-пакетов.
+
+    ⚠ Это не «откат», а справка. Пакет нельзя вернуть записью в
+    реестр: файлы удаляются из WindowsApps, и если их там больше
+    нет, восстановить нечего. Но точка обязана помнить, что было
+    установлено, иначе «вернуть как было» звучит уверенно, а
+    сверить не с чем.
+
+    Чтение идёт из реестра, а не через Get-AppxPackage: снимок
+    создаётся перед каждым твиком, и секундный запуск PowerShell
+    в нём не нужен.
+    """
+    try:
+        from . import appx_manager
+        return appx_manager.installed_names()
+    except Exception as e:
+        print(f"[backup] список пакетов: {e}")
+        return []
+
+
+def _read_memory_snapshot() -> dict:
+    """Сколько памяти было в момент снимка."""
+    try:
+        import psutil
+        vm = psutil.virtual_memory()
+        return {
+            "total": getattr(vm, "total", 0),
+            "available": getattr(vm, "available", 0),
+            "percent": getattr(vm, "percent", 0),
+        }
+    except Exception as e:
+        print(f"[backup] память: {e}")
+        return {}
+
+
+def _read_updates_snapshot() -> list:
+    """
+    Установленные пакеты обслуживания.
+
+    ⚠ Это не «список горячих исправлений» в терминах Get-HotFix:
+    тот запускает PowerShell и WMI. Здесь читается ветка CBS —
+    она есть всегда и не требует процессов. Имена пакетов длинные,
+    но по ним видно, что стояло на момент точки.
+    """
+    base = (r"SOFTWARE\Microsoft\Windows\CurrentVersion"
+            r"\Component Based Servicing\Packages")
+    out = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as k:
+            i = 0
+            while True:
+                try:
+                    name = winreg.EnumKey(k, i)
+                except OSError:
+                    break
+                i += 1
+                low = name.lower()
+                if "kb" in low or "rollup" in low or "cumulative" in low:
+                    out.append(name)
+                if len(out) >= 500:
+                    break
+    except FileNotFoundError:
+        return []
+    except Exception as e:
+        print(f"[backup] обновления: {e}")
+    return sorted(set(out))
+
+
+def _read_drivers_snapshot() -> list:
+    """Сторонние и системные драйверы: имя, путь, тип запуска."""
+    base = r"SYSTEM\CurrentControlSet\Services"
+    out = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, base) as root:
+            i = 0
+            while True:
+                try:
+                    name = winreg.EnumKey(root, i)
+                except OSError:
+                    break
+                i += 1
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                        base + "\\" + name) as k:
+                        try:
+                            kind, _ = winreg.QueryValueEx(k, "Type")
+                        except OSError:
+                            continue
+                        if int(kind) != 1:      # 1 = kernel driver
+                            continue
+                        try:
+                            image, _ = winreg.QueryValueEx(k, "ImagePath")
+                        except OSError:
+                            image = ""
+                        try:
+                            start, _ = winreg.QueryValueEx(k, "Start")
+                        except OSError:
+                            start = None
+                        out.append({"name": name,
+                                    "image": str(image),
+                                    "start": start})
+                except OSError:
+                    continue
+    except Exception as e:
+        print(f"[backup] драйверы: {e}")
+    out.sort(key=lambda d: d["name"].lower())
+    return out
+
+
+def _read_autostart_snapshot() -> list:
+    try:
+        from . import autostart_manager
+        items = autostart_manager.get_all()
+        return [
+            {"name": i.get("name", ""),
+             "location": i.get("location", ""),
+             "enabled": bool(i.get("enabled")),
+             "type": i.get("type", "")}
+            for i in items
+        ]
+    except Exception as e:
+        print(f"[backup] автозагрузка: {e}")
+        return []
+
+
+def _read_bios_snapshot(write_dump: bool) -> dict:
+    """
+    Снимок настроек BIOS через SCEWIN, если инструмент есть.
+
+    ⚠ Без SCEWIN честно возвращается «инструмента нет». Придумать
+    дамп BIOS из реестра нельзя, а делать вид, что он снят, —
+    значит обещать восстановление, которого не будет.
+    """
+    if not write_dump:
+        return {"available": False, "reason": "выключено в настройках"}
+
+    root = config.BASE_DIR / "tools"
+    candidates = list(root.rglob("SCEWIN*.exe")) if root.exists() else []
+    if not candidates:
+        return {"available": False, "reason": "SCEWIN не найден в tools"}
+
+    exe = candidates[0]
+    out_dir = BACKUP_DIR / "bios"
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        target = out_dir / f"SCEWIN_{stamp}.txt"
+        r = shell.run([str(exe), "/S", "/ASI"], shell=False,
+                      capture_output=True, text=True, timeout=120,
+                      cwd=str(out_dir))
+        text = (getattr(r, "stdout", "") or "")
+        if text.strip():
+            target.write_text(text, encoding="utf-8", errors="ignore")
+            return {"available": True, "file": target.name,
+                    "tool": exe.name}
+        return {"available": False,
+                "reason": "SCEWIN не вернул данные (код "
+                          f"{getattr(r, 'returncode', '?')})"}
+    except Exception as e:
+        return {"available": False, "reason": f"{type(e).__name__}: {e}"}
+
+
+def _backup_options() -> dict:
+    try:
+        s = config.load_settings()
+    except Exception:
+        s = {}
+    return {
+        "windows_restore": bool(s.get("backup_windows_restore", False)),
+        "updates": bool(s.get("backup_updates", True)),
+        "drivers": bool(s.get("backup_drivers", True)),
+        "processes": bool(s.get("backup_processes", True)),
+        "memory": bool(s.get("backup_memory", True)),
+        "services": bool(s.get("backup_services", True)),
+        "autostart": bool(s.get("backup_autostart", True)),
+        "bios": bool(s.get("backup_bios", False)),
+    }
 
 
 def _read_processes_snapshot() -> list:
@@ -632,12 +864,27 @@ def create_backup(name: str = "") -> str:
     Возвращает имя файла.
     """
     _ensure_dir()
+    opts = _backup_options()
+
+    # ⚠ Точка Windows — отдельно от нашей. Она нужна, когда
+    # трогаем драйверы/обновления: наш JSON возвращает реестр,
+    # но не файлы. Windows ограничивает частоту, поэтому
+    # неудача не отменяет нашу точку, а попадает в снимок.
+    win_point = False
+    if opts["windows_restore"]:
+        try:
+            win_point = create_windows_restore_point(
+                f"Lumen: {name or 'перед изменениями'}")
+        except Exception as e:
+            print(f"[backup] restore point: {e}")
+
     ts = _timestamp()
     filename = f"{ts}.json"
     path = BACKUP_DIR / filename
 
     snapshot = _collect_snapshot()
     snapshot["name"] = name  # добавляем название
+    snapshot["windows_restore_point"] = win_point
     path.write_text(
         json.dumps(snapshot, ensure_ascii=False, indent=2),
         encoding="utf-8"
@@ -849,6 +1096,29 @@ def restore(filename: str) -> tuple[bool, str]:
     else:
         notes.append("службы в этой точке не записаны — снимок сделан "
                      "до их появления; вернуть их отсюда нечем")
+
+    # ⚠ Удалённые UWP-пакеты точкой не возвращаются. Список в
+    # снимке нужен, чтобы отчёт сказал правду, а не чтобы
+    # пообещать восстановление, которого нет.
+    packages = data.get("packages")
+    if packages:
+        notes.append(f"пакеты не восстанавливаются автоматически "
+                     f"(в снимке их {len(packages)}) — ставь из Store")
+
+    # Драйверы, обновления и BIOS — справка, а не файлы.
+    if data.get("drivers"):
+        notes.append("драйверы в снимке только списком — файлы не "
+                     "копировались")
+    if data.get("updates"):
+        notes.append("обновления в снимке только списком — удалить "
+                     "или вернуть их из точки нельзя")
+    if data.get("bios"):
+        bios = data.get("bios") or {}
+        if bios.get("available"):
+            notes.append(f"дамп BIOS: {bios.get('file')} — вернуть его "
+                         f"можно только через SCEWIN вручную")
+        else:
+            notes.append("BIOS не снят: " + str(bios.get("reason", "нет")))
 
     # Восстанавливаем план питания
     plan = data.get("power_plan", "")

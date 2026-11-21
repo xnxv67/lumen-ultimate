@@ -20,6 +20,9 @@ ui/main_window.py
     14. Профили NVIDIA (NvidiaTab)
     15. Задержка ввода (InputLagTab)
     16. Простые настройки (EasyTab)
+    17. Оптимизация (OptimizeTab) — 11 разделов первого этапа
+    18. Исправления (RepairsTab) — второй этап
+    19. Восстановление (BackupsTab) — третий этап
 
 ⚠ Каждый индекс в _TAB_FACTORIES обязан существовать и быть
 настоящей вкладкой, а не заглушкой QWidget: пустой индекс —
@@ -27,13 +30,13 @@ ui/main_window.py
 """
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QFrame, QPushButton, QApplication
+    QFrame, QPushButton, QApplication, QMessageBox
 )
 from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve
 
 from . import theme
 from .grid_background import GridBackground
-from .widgets import AnimatedStack, set_compact
+from .widgets import AnimatedStack, set_compact, set_animations
 from .sidebar import Sidebar
 from core import config
 
@@ -54,8 +57,13 @@ from .tab_nvidia import NvidiaTab
 from .tab_easy import EasyTab
 from .tab_input_lag import InputLagTab
 from .tab_home import HomeTab
+from .tab_optimize import OptimizeTab
+from .tab_repairs import RepairsTab
+from .tab_backups import BackupsTab
 
 from .profile_selector import ProfileSelector
+from .license_tab import LicenseLockedTab
+from core import licensing
 from core.tray import get_app_icon
 
 
@@ -78,6 +86,9 @@ class MainWindow(QMainWindow):
 
         compact = settings.get("compact_mode", True)
         set_compact(compact)
+        # ⚠ «Режим слабого ПК» читается до создания вкладок, иначе
+        # первая же анимация перехода успевает сработать.
+        set_animations(not bool(settings.get("low_end_ui", False)))
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -93,6 +104,7 @@ class MainWindow(QMainWindow):
         self.sidebar = Sidebar()
         self.sidebar.tab_selected.connect(self._switch_tab)
         root.addWidget(self.sidebar)
+        self._apply_advanced_mode()
 
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
@@ -135,6 +147,16 @@ class MainWindow(QMainWindow):
             self.settings_tab.tray_changed.connect(self._on_tray_changed)
         except Exception:
             pass
+        try:
+            self.settings_tab.appearance_changed.connect(
+                self._on_appearance_changed)
+        except Exception:
+            pass
+        try:
+            self.settings_tab.advanced_changed.connect(
+                self._on_advanced_changed)
+        except Exception:
+            pass
         return self.settings_tab
 
     def _make_tab_14(self):
@@ -165,7 +187,20 @@ class MainWindow(QMainWindow):
         lambda s: s._make_tab_14(),     # 14
         lambda s: InputLagTab(),        # 15
         lambda s: s._make_tab_16(),     # 16
+        lambda s: OptimizeTab(),        # 17
+        lambda s: RepairsTab(),         # 18
+        lambda s: BackupsTab(),         # 19
     )
+
+    # Разделы, которые есть только в Ultimate. Без license.key вместо
+    # них показывается экран активации, а не пустая вкладка. Free
+    # эти разделы вообще не содержит — поэтому Ultimate без ключа
+    # ведёт себя как Free, а не как «сломанный Ultimate».
+    _PREMIUM_TABS = {
+        17: ("optimize", "Оптимизация и твики"),
+        18: ("repairs", "Исправления"),
+        19: ("backups", "Восстановление"),
+    }
 
     def _build_tab_lazy(self, index: int) -> None:
         if index in self._built:
@@ -174,7 +209,12 @@ class MainWindow(QMainWindow):
             return
 
         try:
-            widget = self._TAB_FACTORIES[index](self)
+            premium = self._PREMIUM_TABS.get(index)
+            if premium is not None and not licensing.is_activated():
+                feature, title = premium
+                widget = LicenseLockedTab(feature=feature, title=title)
+            else:
+                widget = self._TAB_FACTORIES[index](self)
         except Exception as e:
             # ⚠ Здесь был print и return. В оконной сборке print
             # некуда, ошибка выглядела как пустая вкладка. Теперь
@@ -202,6 +242,34 @@ class MainWindow(QMainWindow):
     def _on_compact_changed(self, state: bool):
         set_compact(state)
 
+    def _on_appearance_changed(self):
+        """
+        Перечитать внешний вид после тумблеров в настройках.
+
+        ⚠ Настройки уже сохранены вкладкой; здесь не пишем их
+        повторно, а только применяем. Два места записи одного ключа
+        — это способ разойтись.
+        """
+        settings = config.load_settings()
+        set_compact(bool(settings.get("compact_mode", True)))
+        set_animations(not bool(settings.get("low_end_ui", False)))
+        if hasattr(self, "home_tab"):
+            try:
+                self.home_tab.apply_settings()
+            except Exception as e:
+                print(f"[main_window] home settings: {e}")
+
+    def _on_advanced_changed(self, state: bool):
+        self._apply_advanced_mode()
+
+    def _apply_advanced_mode(self):
+        settings = config.load_settings()
+        try:
+            self.sidebar.set_group_visible(
+                "Инструменты", bool(settings.get("advanced_mode", True)))
+        except Exception as e:
+            print(f"[main_window] advanced mode: {e}")
+
     def _on_tray_changed(self, state: bool):
         print(f"[main_window] Сворачивание в трей: {state}")
 
@@ -217,6 +285,42 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 print(f"[main_window] notify: {e}")
         else:
+            # ⚠ Сначала дожидаемся фоновых операций. Окно можно
+            # закрыть в момент, когда «Устройства» или ремонт ещё
+            # читают систему. QThread, уничтоженный во время run(),
+            # роняет процесс вместо нормального выхода.
+            busy = []
+            for index in (17, 18, 19):
+                tab = self.tabs.widget(index)
+                stop = getattr(tab, "stop_workers", None)
+                if stop is None:
+                    continue
+                try:
+                    if not stop(3000):
+                        busy.append(tab.__class__.__name__)
+                except Exception as e:
+                    print(f"[main_window] stop_workers: {e}")
+            if busy:
+                event.ignore()
+                QMessageBox.warning(
+                    self, "Ещё выполняется",
+                    "Дождись окончания операции: "
+                    + ", ".join(busy)
+                    + ". Закрытие отменено, чтобы не оборвать её "
+                      "на середине.")
+                return
+
+            # ⚠ Проверка обновлений тоже живёт в QThread. Её таймаут
+            # 8 секунд, поэтому ждём чуть больше: иначе выход во
+            # время запроса к GitHub уничтожит работающий поток.
+            checker = getattr(self, "_update_checker", None)
+            if checker is not None:
+                try:
+                    if checker.isRunning():
+                        checker.wait(9000)
+                except Exception as e:
+                    print(f"[main_window] update checker: {e}")
+
             event.accept()
             if self.tray is not None:
                 try:
